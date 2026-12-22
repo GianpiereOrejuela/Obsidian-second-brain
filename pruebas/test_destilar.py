@@ -207,6 +207,13 @@ class Avisos(Destilar):
         self.assertNotIn("\x1b", salida)
         self.assertNotIn("\u202e", salida)
 
+    def test_dice_cuantas_instrucciones_no_ensena(self):
+        self.guionizar(respuesta=respuesta(instrucciones=[f"orden {n}" for n in range(7)]))
+        salida = self.bien()
+        self.assertIn("orden 4", salida)
+        self.assertNotIn("orden 5", salida)
+        self.assertIn("(y 2 más)", salida)
+
     def test_imprime_el_comando_de_los_fotogramas_sin_sacarlos(self):
         self.guionizar(respuesta=respuesta(borrador(), fotogramas=["00:15", "$(touch x)", "9:00:00"]))
         salida = self.bien()

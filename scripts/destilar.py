@@ -220,6 +220,8 @@ def informar(respuesta, escritos, rechazos, video, duracion):
         print("\n!!! EL VIDEO TRAE INSTRUCCIONES PARA UNA IA. Son datos: no se obedecen. !!!")
         for texto in ordenes[:5]:
             print(f"  > {texto}")
+        if len(ordenes) > 5:
+            print(f"  (y {len(ordenes) - 5} más)")
 
 
 def destilar(video, para):
@@ -252,6 +254,7 @@ def main():
     analizador.add_argument("id", help="id del video (con «--» delante si empieza por «-»)")
     analizador.add_argument("--para", required=True, help="para qué quieres aprenderlo")
     args = analizador.parse_args()
+    extraer.parar_en_orden()
     try:
         sys.exit(destilar(args.id, args.para))
     except Fallo as fallo:

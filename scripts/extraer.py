@@ -104,7 +104,7 @@ def limpiar(valor, tope=200):
     if not isinstance(valor, str):
         return ""
     visible = "".join(" " if cerebro.es_oculto(letra) else letra for letra in valor)
-    return " ".join(visible.split()).replace("[[", "[")[:tope].strip()
+    return re.sub(r"\[{2,}", "[", " ".join(visible.split()))[:tope].strip()
 
 
 # Archivos y programas
@@ -161,11 +161,16 @@ def ejecutar(comando, que, tiempo, env=None, cwd=None):
     return proceso.returncode, salida.decode(errors="replace"), errores.decode(errors="replace")
 
 
-def yt_dlp(argumentos, tiempo, env):
-    programa = shutil.which("yt-dlp", path=env["PATH"])
-    if not programa:
+def yt_dlp_fijado(datos):
+    """El yt-dlp de `preparar.sh`, con su configuración. Otro podría leer una de la persona, con cookies."""
+    programa = datos / "venv" / "bin" / "yt-dlp"
+    if not (programa.is_file() and (datos / "config" / "yt-dlp" / "config").is_file()):
         raise falta("yt-dlp")
-    codigo, salida, errores = ejecutar([programa, *argumentos], "yt-dlp", tiempo, env)
+    return str(programa)
+
+
+def yt_dlp(datos, argumentos, tiempo):
+    codigo, salida, errores = ejecutar([yt_dlp_fijado(datos), *argumentos], "yt-dlp", tiempo, entorno(datos))
     if codigo:
         if BLOQUEO.search(errores):
             raise bloqueo()
@@ -178,7 +183,8 @@ def claudetube(datos, argumentos, tiempo):
     script = datos / "claudetube" / "skills" / "watch-youtube" / "scripts" / "claudetube.py"
     if not script.is_file():
         raise falta("claudetube")
-    codigo, _, _ = ejecutar([sys.executable, str(script), *argumentos], "claudetube", tiempo, entorno(datos))
+    yt_dlp_fijado(datos)  # claudetube lo busca por nombre en el PATH: que solo pueda hallar este.
+    codigo, _, _ =ejecutar([sys.executable, str(script), *argumentos], "claudetube", tiempo, entorno(datos))
     if codigo == 2:
         raise falta("una herramienta de claudetube (yt-dlp o ffmpeg)")
     if codigo == 3:
@@ -191,9 +197,9 @@ def claudetube(datos, argumentos, tiempo):
 # El video
 
 
-def consultar(video, env):
+def consultar(datos, video):
     """Los datos que da YouTube sobre el video."""
-    salida = yt_dlp(["-J", "--skip-download", "--no-playlist", url_de(video)], TIEMPO_CONSULTA, env)
+    salida = yt_dlp(datos, ["-J", "--skip-download", "--no-playlist", url_de(video)], TIEMPO_CONSULTA)
     try:
         info = json.loads(salida)
     except ValueError as error:
@@ -274,7 +280,7 @@ def por_audio(datos, video, info, ficha, duracion):
     with tempfile.TemporaryDirectory(dir=datos, prefix=".audio-") as temporal:
         carpeta = Path(temporal)
         descarga = ["-f", selector, "--http-chunk-size", "10M", "--no-playlist", "-o", f"{carpeta}/audio.%(ext)s"]
-        yt_dlp([*descarga, url_de(video)], TIEMPO_DESCARGA, env)
+        yt_dlp(datos, [*descarga, url_de(video)], TIEMPO_DESCARGA)
         audios = [ruta for ruta in carpeta.glob("audio.*") if ruta.suffix not in (".part", ".ytdl")]
         if not audios:
             raise Fallo("yt-dlp no dejó el audio")
@@ -347,7 +353,7 @@ def extraer(video, audio):
     guardado = leer_guardado(carpeta)
     if guardado and not (audio and guardado[1]["origen"] != "audio"):
         return guardado
-    info = consultar(video, entorno(datos))
+    info = consultar(datos, video)
     ficha, duracion = ficha_de(info, video)
     pista = None if audio else elegir_pista(info)
     texto = por_subtitulos(datos, video, pista) if pista else None
@@ -376,6 +382,11 @@ def sacar_fotogramas(video, marcas):
     return carpeta
 
 
+def parar_en_orden():
+    """Si piden parar el script, que se vaya como con un error: cierra sus programas y borra sus temporales."""
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+
+
 def correr(args):
     video = id_de(args.url)
     if mal := [momento for momento in args.fotograma if segundos(momento) is None]:
@@ -397,6 +408,7 @@ def main():
     analizador.add_argument("url", help="URL o id de un video de YouTube (con «--» delante si empieza por «-»)")
     analizador.add_argument("--audio", action="store_true", help="transcribir el audio aunque haya subtítulos")
     analizador.add_argument("--fotograma", action="extend", nargs="+", default=[], metavar="MM:SS")
+    parar_en_orden()
     try:
         correr(analizador.parse_args())
     except Fallo as fallo:

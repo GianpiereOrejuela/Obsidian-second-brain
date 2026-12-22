@@ -2,7 +2,9 @@
 
 import json
 import os
+import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -69,6 +71,9 @@ class Extraer(Maquina):
         self.yt_dlp = self.falso("yt-dlp", YT_DLP, self.datos / "venv" / "bin")
         self.claudetube = self.falso("claudetube.py", CLAUDETUBE, self.datos / "claudetube/skills/watch-youtube/scripts")
         self.whisper = self.falso("whisper", WHISPER, self.datos / "whisper" / "bin")
+        self.config = self.datos / "config" / "yt-dlp" / "config"
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text("--js-runtimes node\n", encoding="utf-8")
         self.entorno["CLAUDETUBE_BROWSER"] = "chrome"
         self.guionizar(info=INFO, ct_transcripcion=TRANSCRIPCION, ct_ruido=f"{DICHO}\n{ANZUELO}", segmentos=SEGMENTOS)
         self.trabajo = self.datos / "trabajo" / VIDEO
@@ -210,7 +215,7 @@ class Subtitulos(Extraer):
         self.assertEqual(self.foto(self.trabajo), antes)
 
     def test_el_titulo_llega_en_una_linea_y_sin_caracteres_ocultos(self):
-        self.guionizar(info={**INFO, "title": "Uno\x1b[31m\ndos\u202e [[otra]]"})
+        self.guionizar(info={**INFO, "title": "Uno\x1b[31m\ndos\u202e [[[otra]]"})
         resultado = self.bien()
         self.assertIn("título: Uno [31m dos [otra]]\n", resultado.stdout)
         self.assertEqual(json.loads(self.leer("ficha.json"))["title"], "Uno [31m dos [otra]]")
@@ -316,6 +321,34 @@ class Fallos(Extraer):
         self.setUp()
         self.yt_dlp.unlink()
         self.falla(2, "yt-dlp", "preparar.sh")
+
+    def test_no_usa_un_yt_dlp_de_fuera_del_entorno(self):
+        """El del sistema no está fijado y podría leer una configuración con cookies."""
+        self.falso("yt-dlp", YT_DLP)
+        self.yt_dlp.unlink()
+        self.falla(2, "yt-dlp", "preparar.sh")
+        self.setUp()
+        self.config.unlink()
+        self.falla(2, "yt-dlp", "preparar.sh")
+        self.assertEqual(self.llamadas(), [])
+
+    def test_si_lo_detienen_no_deja_programas_corriendo_ni_restos(self):
+        lento = "if '-J' in argv:\n    print(json.dumps(guion['info']))\nelse:\n"
+        lento += "    (base / 'pid').write_text(str(os.getpid()))\n    time.sleep(60)\n"
+        self.falso("yt-dlp", lento, self.datos / "venv" / "bin")
+        orden = [sys.executable, str(self.repo / "scripts" / "extraer.py"), URL, "--audio"]
+        proceso = subprocess.Popen(orden, env=self.entorno, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(proceso.kill)
+        pid = self.base / "pid"
+        limite = time.monotonic() + 30
+        while not (pid.exists() and pid.read_text()) and time.monotonic() < limite:
+            time.sleep(0.05)
+        proceso.terminate()
+        proceso.communicate(timeout=30)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid.read_text()), 0)
+        self.assertEqual(self.sobras(), [])
+        self.assertFalse(self.trabajo.exists())
 
     def test_tiempo_agotado(self):
         self.falso("yt-dlp", "time.sleep(30)\n", self.datos / "venv" / "bin")
