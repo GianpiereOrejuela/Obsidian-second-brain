@@ -171,6 +171,33 @@ class Borradores(Destilar):
                 self.assertEqual(self.escritos(), [f"fuentes/{VIDEO}.md", "reintentar-con-espera.md"])
                 self.assertFalse((self.repo / "x.md").exists())
 
+    def test_un_cuando_no_vacio_no_pierde_la_nota(self):
+        for nombre, vacio in {"vacío": "", "solo espacios": "   "}.items():
+            with self.subTest(nombre):
+                self.setUp()
+                self.guionizar(respuesta=respuesta(borrador(cuando_no=vacio)))
+                self.bien()
+                self.assertEqual(self.cabecera("reintentar-con-espera.md")["cuando_no"], "El video no lo dice.")
+                validacion = self.script("cerebro.py", "validar", "reintentar-con-espera")
+                self.assertEqual(validacion.returncode, 0, validacion.stderr)
+
+    def test_solo_se_rellena_un_cuando_no_vacio(self):
+        malos = {
+            "cuando_no ausente": {k: v for k, v in borrador().items() if k != "cuando_no"},
+            "cuando_no que no es texto": borrador(cuando_no=None),
+            "cuando_no de varias líneas": borrador(cuando_no="dos\nlíneas"),
+            "cuando_no de líneas en blanco": borrador(cuando_no=" \n "),
+            "title vacío": borrador(title=""),
+            "para_que vacío": borrador(para_que=""),
+            "cuando_usar vacío": borrador(cuando_usar=""),
+        }
+        for nombre, malo in malos.items():
+            with self.subTest(nombre):
+                self.setUp()
+                self.guionizar(respuesta=respuesta(malo))
+                self.assertEqual(self.destilar().returncode, 1)
+                self.assertEqual(self.escritos(), [])
+
     def test_si_todos_se_rechazan_no_escribe_nada_y_sale_con_error(self):
         self.guionizar(respuesta=respuesta(borrador(slug="../x")))
         resultado = self.destilar()
