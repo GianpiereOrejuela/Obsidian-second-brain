@@ -546,6 +546,90 @@ def restaurar(antes, previos):
         git("reset", "-q", antes, "--", *preparados)
 
 
+# Antes de cada push
+
+
+def texto_de_objeto(tipo, sha, terminos):
+    """Fallos en autor, committer y mensaje de un commit o etiqueta. Sin los identificadores, que son hexadecimales."""
+    lineas = git("cat-file", tipo, sha).decode().split("\n")
+    corte = lineas.index("") if "" in lineas else len(lineas)
+    cabecera = [linea for linea in lineas[:corte] if not linea.startswith(("tree ", "parent ", "object "))]
+    return privado("\n".join(cabecera + lineas[corte:]), terminos)
+
+
+def revisar_cambios(commit, terminos):
+    """Fallos en cada archivo que el commit añade o cambia: su nombre y su contenido."""
+    salida = git("diff-tree", "-r", "-m", "-z", "--root", "--no-commit-id", "--no-renames", commit).split(b"\0")
+    fallos = []
+    for datos, ruta_cruda in zip(salida[::2], salida[1::2]):
+        _, modo, _, sha, accion = datos.decode().split()
+        if accion == "D":
+            continue
+        ruta = ruta_cruda.decode()
+        motivos = privado(ruta, terminos)
+        if modo == "160000":
+            motivos.append("es un submódulo: no se puede comprobar")
+        else:
+            contenido = git("cat-file", "blob", sha)
+            try:
+                texto = contenido.decode()
+            except UnicodeDecodeError:
+                texto = "\0"
+            motivos += ["no es texto: no se puede comprobar"] if "\0" in texto else privado(texto, terminos)
+        if modo == "120000" and ruta.split("/")[0] in (*CARPETAS, "INDICE.md"):
+            motivos.append("es un enlace simbólico")
+        fallos += [f"{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
+    return fallos
+
+
+def revisar_arbol(commit, terminos):
+    """Fallos de cabecera en las notas tal como quedarían en el remoto."""
+    fallos = []
+    for entrada in git("ls-tree", "-r", "-z", commit, "--", "conocimientos").split(b"\0"):
+        if not entrada:
+            continue
+        datos, ruta_cruda = entrada.split(b"\t", 1)
+        ruta = Path(ruta_cruda.decode())
+        if ruta.suffix != ".md" or any(parte.startswith(".") for parte in ruta.parts):
+            continue
+        texto = git("cat-file", "blob", datos.split()[2].decode()).decode().replace("\r\n", "\n")
+        campos, motivo = leer_cabecera(texto.removeprefix("\ufeff"))
+        motivos = [motivo] if campos is None else revisar_nota(campos, terminos)
+        if str(ruta.parent) != "conocimientos" or not re.fullmatch(SLUG, ruta.stem):
+            motivos.append("slug mal formado")
+        fallos += [f"{nombrar(str(ruta), terminos)}: {motivo}" for motivo in motivos]
+    return fallos
+
+
+def pre_push(remoto):
+    """Revisa todo lo que git va a subir. Recibe por la entrada las líneas que git da a su hook `pre-push`."""
+    terminos = cargar_privadas()
+    fallos, revisados = [], set()
+    for linea in sys.stdin.read().splitlines():
+        partes = linea.rsplit(" ", 3)
+        if len(partes) != 4 or not all(re.fullmatch(r"[0-9a-f]{40,64}", sha) for sha in partes[1::2]):
+            raise Rechazo("entrada de git que no se entiende: no se puede comprobar")
+        ref_local, sha, ref_remota, sha_remoto = partes
+        if set(sha) == {"0"}:  # borrar una rama no sube nada
+            continue
+        fallos += [f"nombre de la rama: {motivo}" for ref in (ref_local, ref_remota) for motivo in privado(ref, terminos)]
+        while (tipo := git("cat-file", "-t", sha).decode().strip()) == "tag":
+            fallos += [f"etiqueta {sha[:8]}: {motivo}" for motivo in texto_de_objeto("tag", sha, terminos)]
+            sha = git("cat-file", "tag", sha).split(maxsplit=2)[1].decode()
+        if tipo != "commit":
+            raise Rechazo("se intenta subir algo que no es un commit: no se puede comprobar")
+        # Lo que ya está en el remoto no vuelve a subir. Si no se conoce aquí su punta, rev-list falla y se bloquea.
+        conocidos = [f"--remotes={remoto}"] + ([] if set(sha_remoto) == {"0"} else [sha_remoto])
+        for commit in git("rev-list", sha, "--not", *conocidos).decode().split():
+            if commit not in revisados:
+                revisados.add(commit)
+                problemas = texto_de_objeto("commit", commit, terminos) + revisar_cambios(commit, terminos)
+                fallos += [f"commit {commit[:8]}: {problema}" for problema in problemas]
+        fallos += revisar_arbol(sha, terminos)
+    if fallos:
+        raise Rechazo(*dict.fromkeys(fallos), "push detenido")
+
+
 # Órdenes
 
 
@@ -613,6 +697,9 @@ def main():
     orden_aprobar.add_argument("slug")
     orden_aprobar.add_argument("--huella", required=True)
     orden("indice", "genera INDICE.md", lambda a: indice())
+    orden_push = orden("pre-push", "lo usa .githooks/pre-push", lambda a: pre_push(a.remoto))
+    orden_push.add_argument("remoto")
+    orden_push.add_argument("url", nargs="?")
     args = analizador.parse_args()
     try:
         args.ejecutar(args)
