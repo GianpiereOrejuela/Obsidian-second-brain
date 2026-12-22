@@ -1,0 +1,11 @@
+# Lo que sale de un video y aún no está aprobado
+borradores/
+
+# Ajustes personales de Obsidian y de Claude Code
+.obsidian/
+.trash/
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Python
+__pycache__/
