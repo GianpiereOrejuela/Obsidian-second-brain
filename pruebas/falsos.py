@@ -11,7 +11,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 # Lo único real que ven las pruebas además de git: las utilidades que usa un script de consola.
-BASICOS = ("bash", "cat", "chmod", "dirname", "find", "grep", "mkdir", "mv", "rm", "tail")
+BASICOS = ("bash", "cat", "chmod", "dirname", "find", "grep", "ln", "mkdir", "mv", "rm", "tail")
 
 # Cabecera común de los programas falsos: apuntan la llamada y leen de `guion.json` qué deben hacer.
 COMUN = """#!{python}
