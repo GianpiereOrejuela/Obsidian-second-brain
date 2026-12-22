@@ -1,0 +1,4 @@
+#!/bin/sh
+# Todo el control está en scripts/cerebro.py. Si no se puede ejecutar, el push se detiene.
+raiz=$(git rev-parse --show-toplevel) || exit 1
+exec uv run -q --script "$raiz/scripts/cerebro.py" pre-push "$@"

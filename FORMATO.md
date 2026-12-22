@@ -1,0 +1,132 @@
+# Formato de una nota
+
+Una nota es un archivo Markdown en `conocimientos/` que explica **una sola técnica**, con palabras propias. Tiene una cabecera YAML
+(las propiedades de Obsidian) y un cuerpo corto. El archivo completo no pasa de **80 líneas**.
+
+## Nombre del archivo
+
+El nombre es el *slug*: minúsculas, números y guiones (`[a-z0-9]+(-[a-z0-9]+)*`), más `.md`.
+
+## Cabecera
+
+Los campos van en este orden. Los enlaces `[[…]]` van siempre entre comillas.
+
+| Campo | Valor |
+|---|---|
+| `title` | texto en una línea |
+| `tipo` | `tecnica`, `concepto`, `herramienta` o `advertencia` |
+| `tags` | lista con uno o más temas: minúsculas, sin espacios y con alguna letra; el primero agrupa la nota en el índice |
+| `para_que` | una frase |
+| `cuando_usar` | una frase |
+| `cuando_no` | una frase |
+| `requiere` | lista de `"[[slug]]"`; puede ir vacía |
+| `complementa` | lista de `"[[slug]]"`; puede ir vacía |
+| `alternativa_a` | lista de `"[[slug]]"`; puede ir vacía |
+| `fuentes` | lista de `"[[<id-video>\|MM:SS]]"` o `"[[<id-video>\|H:MM:SS]]"`: enlaza la ficha y muestra el minuto |
+| `contrastado` | una URL `https://` o `solo-video` |
+| `aprobado` | fecha; la pone `cerebro.py` |
+| `revisar` | fecha; la pone `cerebro.py` (seis meses después, salvo que el borrador ya traiga una) |
+
+No hay más campos. El id de un video son 11 caracteres (`[A-Za-z0-9_-]`) y puede empezar por `-`.
+
+## Cuerpo
+
+1. La idea en una frase.
+2. Cómo se hace.
+3. Valores exactos y versiones.
+4. Errores comunes.
+
+## Ejemplo de nota
+
+El borrador va en `borradores/reintentar-con-espera.md`:
+
+```markdown
+---
+title: Reintentar con espera creciente
+tipo: tecnica
+tags:
+  - automatizacion
+para_que: Evitar que un fallo pasajero detenga un flujo.
+cuando_usar: Cuando un servicio externo falla de vez en cuando.
+cuando_no: Cuando el error es de los datos y repetir no lo arregla.
+requiere: []
+complementa: []
+alternativa_a: []
+fuentes:
+  - "[[vid-Ejemplo|02:15]]"
+contrastado: solo-video
+---
+
+Espera cada vez más entre un intento y el siguiente, y ríndete a tiempo.
+
+## Cómo
+
+1. Reintenta solo errores pasajeros: tiempo agotado o códigos 429 y 503.
+2. Duplica la espera en cada intento.
+3. Al rendirte, guarda el caso para revisarlo.
+
+## Valores
+
+- Primera espera: 2 segundos. Máximo: 5 intentos.
+
+## Errores comunes
+
+- Reintentar una operación que cobra o envía algo sin una clave que evite repetirla.
+```
+
+## Ficha del video
+
+Si el video es nuevo, junto al borrador va su ficha en `borradores/fuentes/<id>.md`. Solo lleva la cabecera:
+
+```markdown
+---
+title: Cómo reintentar sin molestar
+canal: Canal Inventado
+fecha: 2026-01-02
+url: https://example.com/video
+---
+```
+
+Al aprobar, la ficha pasa a `fuentes/<id>.md`. La lista de notas que salieron del video la escribe `cerebro.py`.
+
+## Lo que no se publica
+
+`cerebro.py` rechaza una nota o una ficha si:
+
+- falta un campo, está vacío (salvo los tres de relación) o su valor no es el permitido, o el YAML no es válido;
+- el slug, un tema o un id de video están mal formados;
+- un `[[…]]`, en la cabecera o en el cuerpo, no lleva a una nota aprobada o a una ficha (tampoco vale un borrador). Dentro de un
+  bloque de código (entre ```` ``` ```` o `~~~`) o de código en línea no es un enlace, como en Obsidian. El código por sangría no se
+  reconoce: un `[[…]]` ahí se rechaza como enlace roto;
+- tiene caracteres que no se ven: de control (salvo salto de línea y tabulador), de ancho cero o de dirección del texto. El
+  mensaje da la línea y el código Unicode. Los emojis compuestos con un unificador de ancho cero (U+200D) tampoco pasan;
+- la nota pasa de 80 líneas;
+- contiene un correo, una clave (PEM, AWS, GitHub, OpenAI, Anthropic, Slack, Google, JWT) o una ruta de `/home/` con un nombre
+  real (`usuario`, `user`, `username` y `node` sí valen);
+- contiene una palabra de tu lista privada (no importan mayúsculas, acentos ni saltos de línea, tampoco dentro del código);
+- copia 12 o más palabras seguidas de la transcripción de uno de sus videos;
+- hay un enlace simbólico en `borradores/`, `conocimientos/` o `fuentes/`.
+
+El control antes del push detiene además cualquier commit que añada o cambie algo en `borradores/`, aunque otro posterior lo borre.
+
+## Datos locales
+
+Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` cambia la carpeta):
+
+- `privadas.txt`: una palabra o frase por línea; `#` empieza un comentario. **Sin esta lista, o si está vacía, no se publica nada.**
+  Se busca tal cual: «Cliente Ficticio» y `cliente-ficticio` van en dos líneas.
+- `trabajo/<id>/transcript.md`: la transcripción del video. Después de la línea `## Transcript` van párrafos `[MM:SS] texto` o
+  `[H:MM:SS] texto`, con títulos de capítulo `### …` entre medias. **Sin la transcripción de un video citado, la nota no se aprueba.**
+
+## Órdenes
+
+```bash
+uv run scripts/cerebro.py validar <slug>              # revisa un borrador
+uv run scripts/cerebro.py validar                     # revisa todo lo publicado y el índice
+uv run scripts/cerebro.py mostrar <slug>              # enseña lo que se publicaría y su huella; no escribe nada
+uv run scripts/cerebro.py aprobar <slug> --huella H   # publica en un commit; nunca hace push
+uv run scripts/cerebro.py indice                      # genera INDICE.md
+```
+
+La huella cubre los bytes exactos que viste. Si algo cambió desde `mostrar` (también el día), `aprobar` se niega y hay que volver a
+mostrar.
