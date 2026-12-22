@@ -7,7 +7,7 @@ tags:
 - automatizacion
 para_que: Que algo ocurra siempre en un momento dado, como avisarte cuando Claude te espera, sin depender de que se acuerde.
 cuando_usar: Para avisos, dar formato tras cada edición o bloquear cambios en archivos protegidos.
-cuando_no: Cuando hace falta criterio y no una regla fija. Para eso va mejor una instrucción en CLAUDE.md o una skill.
+cuando_no: Cuando basta con que Claude lo tenga en cuenta. Para eso va una instrucción en CLAUDE.md o una skill.
 requiere: []
 complementa:
 - '[[crear-una-skill]]'
