@@ -7,17 +7,21 @@ from falsos import Maquina
 
 COMMIT = "1c4c890b337b22e1133f7219d280e9fdd4a3f6f8"
 
+# El `python` del entorno falso solo sabe decir si el componente extra de yt-dlp está puesto.
 UV = """
 if argv[0] == "venv":
     destino = Path(argv[-1])
     (destino / "bin").mkdir(parents=True, exist_ok=True)
-    (destino / "bin" / "python").write_text("", encoding="utf-8")
+    (destino / "bin" / "python").write_text('#!/bin/sh\\n[ -e "${0%/*}/con-extra" ]\\n', encoding="utf-8")
+    (destino / "bin" / "python").chmod(0o755)
 elif argv[:2] == ["pip", "install"]:
     if guion.get("uv_falla"):
         sys.exit(1)
     destino = Path(argv[argv.index("--python") + 1]).parent
     paquete = argv[-1]
     nombre = "yt-dlp" if paquete.startswith("yt-dlp") else "whisper"
+    if "[default]" in paquete:
+        (destino / "con-extra").write_text("", encoding="utf-8")
     (destino / nombre).write_text("#!/bin/sh\\necho " + paquete.split("==")[1] + "\\n", encoding="utf-8")
     (destino / nombre).chmod(0o755)
 """
@@ -193,6 +197,36 @@ class YaHabiaAlgo(Preparar):
         resultado = self.listo()
         self.assertEqual(self.hooks(), "mis-hooks")
         self.assertIn("mis-hooks", resultado.stderr)
+
+
+class ExtraDeYtDlp(Preparar):
+    """La versión fijada puede estar instalada sin el componente que usa node."""
+
+    def setUp(self):
+        super().setUp()
+        self.listo()
+        self.venv = self.datos / "venv"
+        (self.venv / "bin" / "con-extra").unlink()
+        (self.venv / "mio").write_text("sigue aquí", encoding="utf-8")
+
+    def test_lo_anuncia_y_lo_instala_sin_rehacer_el_entorno(self):
+        anuncio = self.preparar()
+        self.assertEqual(anuncio.returncode, 1, anuncio.stderr)
+        self.assertIn("yt-dlp[default]", anuncio.stdout)
+        self.assertFalse((self.venv / "bin" / "con-extra").exists())
+        antes = len(self.llamadas("uv"))
+        self.listo()
+        nuevas = [ll["argv"] for ll in self.llamadas("uv")][antes:]
+        self.assertEqual([argv[:2] for argv in nuevas], [["pip", "install"]])
+        self.assertEqual(nuevas[0][-1], "yt-dlp[default]==2026.12.12")
+        self.assertEqual((self.venv / "mio").read_text(encoding="utf-8"), "sigue aquí")
+        self.assertIn("Todo listo", self.preparar().stdout)
+
+    def test_si_falla_no_borra_el_entorno(self):
+        self.guionizar(uv_falla=True)
+        resultado = self.preparar("--si")
+        self.assertEqual(resultado.returncode, 1)
+        self.assertEqual((self.venv / "mio").read_text(encoding="utf-8"), "sigue aquí")
 
 
 class Fallos(Preparar):

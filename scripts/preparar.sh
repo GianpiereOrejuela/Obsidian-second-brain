@@ -62,6 +62,10 @@ venv=no
 if [ "$("$datos/venv/bin/yt-dlp" --version 2>/dev/null || true)" != "$YT_DLP" ]; then
     venv=si
     plan+=("instalar yt-dlp $YT_DLP en venv/")
+# -I y -B: que no importe nada de la carpeta actual ni escriba mientras solo se está mirando.
+elif ! "$datos/venv/bin/python" -I -B -c 'import yt_dlp_ejs' 2>/dev/null; then
+    venv=si
+    plan+=("añadir a yt-dlp $YT_DLP el componente extra que le falta (yt-dlp[default]), en venv/")
 fi
 
 ajuste=no
