@@ -67,9 +67,9 @@ class Base(unittest.TestCase):
 
     def test_las_notas_van_por_tipo_con_sus_columnas(self):
         notas = self.vistas["Notas"]
-        self.assertEqual(notas["groupBy"], {"property": "note.tipo", "direction": "ASC"})
+        self.assertEqual(notas["groupBy"], {"property": "tipo", "direction": "ASC"})
         for columna in ("para_que", "cuando_usar", "tags", "contrastado", "revisar"):
-            self.assertIn(f"note.{columna}", notas["order"])
+            self.assertIn(columna, notas["order"])
 
     def test_por_revisar_mira_los_proximos_treinta_dias(self):
         self.assertIn('date(revisar) <= today() + "30d"', self.filtros("Por revisar"))
@@ -79,7 +79,10 @@ class Base(unittest.TestCase):
         for vista in self.vistas.values():
             for columna in vista["order"]:
                 with self.subTest(columna):
-                    self.assertTrue(columna.startswith(("note.", "file.")), columna)
+                    # Obsidian quita `note.` de las columnas al guardar, pero lo deja en `properties`.
+                    if not columna.startswith("file."):
+                        self.assertIn(columna, cerebro.CAMPOS_NOTA)
+                        columna = f"note.{columna}"
                     self.assertTrue(titulos[columna]["displayName"])
 
 

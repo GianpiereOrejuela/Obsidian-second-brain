@@ -1,6 +1,6 @@
 ---
 name: conocimientos
-description: Busca en el segundo cerebro las notas que aplican a una tarea y las cita. Úsala al diseñar o construir automatizaciones, flujos (n8n u otros), agentes de IA o skills, al preparar contenido o marketing, y cuando la persona pregunte qué sabe de un tema.
+description: Busca en el segundo cerebro las notas que aplican a una tarea y las cita. Úsala antes de responder cuando la persona cuente un problema o pregunte cómo trabajar mejor con Claude Code o con agentes de IA, al diseñar o construir automatizaciones, flujos (n8n u otros), agentes o skills, al preparar contenido o marketing, y cuando pregunte qué sabe de un tema.
 ---
 
 # Usar lo aprendido

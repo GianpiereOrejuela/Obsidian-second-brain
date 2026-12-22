@@ -1,4 +1,3 @@
-# Tabla de las notas para Obsidian. `file.folder` no incluye subcarpetas: así no salen las fichas ni borradores/antes/.
 filters:
   and:
     - file.ext == "md"
@@ -26,15 +25,15 @@ views:
       and:
         - file.folder == "conocimientos"
     groupBy:
-      property: note.tipo
+      property: tipo
       direction: ASC
     order:
       - file.name
-      - note.para_que
-      - note.cuando_usar
-      - note.tags
-      - note.contrastado
-      - note.revisar
+      - para_que
+      - cuando_usar
+      - tags
+      - contrastado
+      - revisar
   - type: table
     name: Por revisar
     filters:
@@ -43,11 +42,11 @@ views:
         - date(revisar) <= today() + "30d"
     order:
       - file.name
-      - note.para_que
-      - note.revisar
-      - note.contrastado
+      - para_que
+      - revisar
+      - contrastado
     sort:
-      - property: note.revisar
+      - property: revisar
         direction: ASC
   - type: table
     name: Borradores
@@ -56,8 +55,8 @@ views:
         - file.folder == "borradores"
     order:
       - file.name
-      - note.title
-      - note.tipo
-      - note.para_que
-      - note.cuando_usar
-      - note.contrastado
+      - title
+      - tipo
+      - para_que
+      - cuando_usar
+      - contrastado

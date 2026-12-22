@@ -130,6 +130,7 @@ class Conocimientos(Skill):
         ficha = yaml.safe_load(self.texto.split("---\n")[1])
         self.assertDice(
             ficha["description"],
+            "Claude Code",
             "automatizaciones",
             "flujos",
             "n8n",
@@ -137,7 +138,7 @@ class Conocimientos(Skill):
             "skills",
             "contenido",
             "marketing",
-            "qué sabe",
+            "qué sabe de un tema",
         )
 
     def test_encuentra_la_raiz_del_repo_abierta_desde_otro_proyecto(self):
