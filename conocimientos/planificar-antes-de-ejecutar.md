@@ -26,7 +26,7 @@ revisar: 2027-06-22
 edite.
 
 **Cómo se hace:**
-1. Entra en modo plan: `Shift+Tab` hasta verlo en la barra de estado (19:35), o `claude --permission-mode plan` al abrir.
+1. Entra en modo plan: `Shift+Tab` hasta verlo en la barra de estado (19:35). Si no aparece ahí, abre con `claude --permission-mode plan`.
 2. Responde sus preguntas sobre lo que dejaste abierto (20:46).
 3. Lee el plan: bibliotecas, versiones, archivos y pasos (12:22). `Ctrl+G` lo abre en tu editor para cambiarlo.
 4. Si algo no te convence, elige seguir planificando y di qué cambiar. Al aprobarlo empieza a editar (13:30).
@@ -36,7 +36,8 @@ empieza otra sesión con ella.
 
 **Errores comunes:**
 - Aprobar sin leer. En el video, el plan proponía una versión antigua de una biblioteca (12:43).
-- Creer que el modo plan no puede cambiar nada: frena las ediciones, pero un comando de terminal sí puede modificar archivos.
+- Creer que el modo plan no puede cambiar nada: normalmente frena las ediciones, pero un comando de terminal sí puede
+  modificar archivos.
 - Usar `/plan` y darlo por bloqueado. Desde la versión 2.1.346 puede abrir un panel lateral que conserva tus permisos, y ahí sí
   puede editar mientras planifica. Si quieres el bloqueo, abre con `--permission-mode plan`.
 - Quitar todos los permisos para ir más rápido (`--dangerously-skip-permissions`, 19:13). La documentación lo reserva para
