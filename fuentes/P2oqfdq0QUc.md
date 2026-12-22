@@ -8,3 +8,4 @@ url: https://www.youtube.com/watch?v=P2oqfdq0QUc
 ## Notas
 
 - [[claude-code-en-vs-code-visibilidad]]
+- [[contexto-comun-entre-proyectos]]
