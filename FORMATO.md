@@ -96,7 +96,8 @@ Al aprobar, la ficha pasa a `fuentes/<id>.md`. La lista de notas que salieron de
 - falta un campo, está vacío (salvo los tres de relación) o su valor no es el permitido, o el YAML no es válido;
 - el slug, un tema o un id de video están mal formados;
 - un `[[…]]`, en la cabecera o en el cuerpo, no lleva a una nota aprobada o a una ficha (tampoco vale un borrador). Dentro de un
-  bloque de código (entre ```` ``` ```` o `~~~`) o de código en línea no es un enlace, como en Obsidian;
+  bloque de código (entre ```` ``` ```` o `~~~`) o de código en línea no es un enlace, como en Obsidian. El código por sangría no se
+  reconoce: un `[[…]]` ahí se rechaza como enlace roto;
 - tiene caracteres que no se ven: de control (salvo salto de línea y tabulador), de ancho cero o de dirección del texto. El
   mensaje da la línea y el código Unicode. Los emojis compuestos con un unificador de ancho cero (U+200D) tampoco pasan;
 - la nota pasa de 80 líneas;
