@@ -8,3 +8,4 @@ url: https://www.youtube.com/watch?v=wfK9j_cYR_A
 ## Notas
 
 - [[crear-y-corregir-imagenes-en-flow]]
+- [[video-con-inicio-y-final-en-flow]]
