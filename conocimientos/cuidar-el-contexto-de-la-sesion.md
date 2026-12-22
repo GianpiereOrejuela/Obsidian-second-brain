@@ -39,4 +39,4 @@ revisar: 2027-06-22
 **Errores comunes:**
 - Corregir una tercera vez lo mismo. Tras dos intentos fallidos, `/clear` y un encargo mejor escrito.
 - Creer que `/clear` borra la conversación para siempre: se recupera con `/resume`.
-- Tener conectados servidores MCP que no usas: cada uno ocupa contexto (22:00).
+- Tener conectados servidores MCP que no usas: cada uno ocupa contexto.
