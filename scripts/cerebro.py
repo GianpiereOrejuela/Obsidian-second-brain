@@ -9,6 +9,7 @@ import calendar
 import datetime
 import difflib
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -410,7 +411,7 @@ def sellar(texto, campos):
 
 
 def leer_borrador(slug, terminos):
-    """(texto, campos) del borrador, tras las comprobaciones sin las que no tiene sentido seguir."""
+    """(bytes, texto, campos) del borrador, tras las comprobaciones sin las que no tiene sentido seguir."""
     if not re.fullmatch(SLUG, slug):
         raise Rechazo(f"slug mal formado: {nombrar(slug, terminos)}")
     if fallos := atajos(terminos):
@@ -419,20 +420,21 @@ def leer_borrador(slug, terminos):
     etiqueta = nombrar(f"borradores/{slug}.md", terminos)
     if not ruta.is_file():
         raise Rechazo(f"{etiqueta}: no existe el borrador")
+    datos = ruta.read_bytes()
     try:
-        texto = leer(ruta)
+        texto = decodificar(datos)
     except UnicodeDecodeError as error:
         raise Rechazo(f"{etiqueta}: no es texto UTF-8") from error
     campos, motivo = leer_cabecera(texto)
     if campos is None:
         motivos = [motivo, *revisar_contenido(f"{slug}.md", texto, {}, terminos)]
         raise Rechazo(*(f"{etiqueta}: {motivo}" for motivo in motivos))
-    return texto, campos
+    return datos, texto, campos
 
 
 def preparar(slug, terminos):
     """Valida un borrador y devuelve todo lo que publicaría `aprobar`: los bytes exactos de cada archivo."""
-    texto, campos = leer_borrador(slug, terminos)
+    datos, texto, campos = leer_borrador(slug, terminos)
     motivos = revisar_nota(campos, terminos, borrador=True)
     final = texto
     if not motivos:
@@ -484,7 +486,19 @@ def preparar(slug, terminos):
         lista = "".join(f"- [[{nota}]]\n" for nota, (datos, _) in sorted(notas.items()) if video in videos_citados(datos))
         archivos[f"fuentes/{video}.md"] = f"---\n{cabecera}---\n\n## Notas\n\n{lista}".encode()
     archivos["INDICE.md"] = generar_indice(notas).encode()
-    # Lo generado arrastra texto de otras notas: también tiene que estar limpio hoy.
+    revisar_generados(archivos, terminos)
+    return {
+        "archivos": archivos,
+        "retirar": retirar,
+        "reemplaza": anterior is not None,
+        "titulo": campos["title"].strip(),
+        "borrador": datos,
+        "contrastado": campos["contrastado"],
+    }
+
+
+def revisar_generados(archivos, terminos):
+    """Lo generado arrastra texto de otras notas: también tiene que estar limpio hoy."""
     fallos = [
         f"{nombrar(ruta, terminos)}: {motivo}"
         for ruta, datos in archivos.items()
@@ -492,7 +506,6 @@ def preparar(slug, terminos):
     ]
     if fallos:
         raise Rechazo(*fallos)
-    return {"archivos": archivos, "retirar": retirar, "reemplaza": anterior is not None, "titulo": campos["title"].strip()}
 
 
 def revisar_publicado(terminos):
@@ -727,12 +740,55 @@ def mostrar(slug):
     print(f"\nHuella: {suma}\nPara publicar: uv run scripts/cerebro.py aprobar {slug} --huella {suma}")
 
 
+def leer_verificacion(slug):
+    """Lo que dejó `verificar.py`, con la forma comprobada: sin ella no se puede publicar sin huella."""
+    ruta = carpeta_de_datos() / "verificaciones" / f"{slug}.json"
+    if not ruta.is_file():
+        raise Rechazo(f"no hay verificación de ese borrador: ejecuta antes verificar.py {slug}")
+    forma = {"huella": str, "fecha": str, "documentos": list, "recuento": dict, "avisos": int, "instrucciones_a_ia": bool}
+    try:
+        registro = json.loads(leer(ruta))
+        if all(type(registro[campo]) is tipo for campo, tipo in forma.items()):
+            if all(type(cuantas) is int for cuantas in registro["recuento"].values()):
+                return registro
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    raise Rechazo("la verificación no se puede leer: repite verificar.py")
+
+
+def comprobada(slug, plan):
+    """El cuerpo del commit, si un segundo modelo dio hoy por buenos los mismos bytes del borrador."""
+    registro = leer_verificacion(slug)
+    motivos = []
+    if registro["huella"] != hashlib.sha256(plan["borrador"]).hexdigest():
+        motivos.append("el borrador cambió desde la verificación: repite verificar.py")
+    if registro["fecha"] != datetime.date.today().isoformat():
+        motivos.append("la verificación no es de hoy: repite verificar.py")
+    if registro["avisos"] != 0:
+        motivos.append(f"la verificación dejó avisos ({registro['avisos']}): corrige el borrador y repite verificar.py")
+    if registro["instrucciones_a_ia"]:
+        motivos.append("hay órdenes para una IA: solo se publica si la persona la lee (mostrar y --huella)")
+    if plan["contrastado"] not in registro["documentos"]:
+        motivos.append("no se comprobó con la documentación de «contrastado» (con solo-video no hay ninguna)")
+    if motivos:
+        raise Rechazo(*motivos)
+    recuento = registro["recuento"]
+    return (
+        f"Comprobada por un segundo modelo: {sum(recuento.values())} líneas, {recuento.get('documentacion', 0)} con la"
+        f" documentación, {recuento.get('video', 0)} con el video, {recuento.get('consejo', 0)} consejos"
+    )
+
+
 def aprobar(slug, huella_vista):
+    """Publica con la huella de `mostrar` o, sin ella, con la comprobación de `verificar.py`."""
     terminos = cargar_privadas()
     plan = preparar(slug, terminos)
-    if huella(plan["archivos"]) != huella_vista:
+    mensaje = f"nota: {plan['titulo']}"
+    if huella_vista is None:
+        mensaje += f"\n\n{comprobada(slug, plan)}"
+    elif huella(plan["archivos"]) != huella_vista:
         raise Rechazo("la huella no coincide: algo cambió desde `mostrar`. Vuelve a mostrar y revisa")
-    publicar(plan["archivos"], f"nota: {plan['titulo']}", plan["retirar"], terminos)
+    publicar(plan["archivos"], mensaje, plan["retirar"], terminos)
     print(f"Publicada: conocimientos/{slug}.md")
 
 
@@ -757,7 +813,9 @@ def main():
     orden("mostrar", "enseña lo que se publicaría y su huella", lambda a: mostrar(a.slug)).add_argument("slug")
     orden_aprobar = orden("aprobar", "publica un borrador en un commit", lambda a: aprobar(a.slug, a.huella))
     orden_aprobar.add_argument("slug")
-    orden_aprobar.add_argument("--huella", required=True)
+    forma = orden_aprobar.add_mutually_exclusive_group(required=True)
+    forma.add_argument("--huella", help="la que enseñó `mostrar`, tras leer la nota")
+    forma.add_argument("--verificada", action="store_true", help="sin huella: exige la comprobación de verificar.py")
     orden("indice", "genera INDICE.md", lambda a: indice())
     orden_push = orden("pre-push", "lo usa .githooks/pre-push", lambda a: pre_push(a.remoto))
     orden_push.add_argument("remoto")
