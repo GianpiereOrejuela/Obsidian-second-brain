@@ -9,3 +9,4 @@ url: https://www.youtube.com/watch?v=P2oqfdq0QUc
 
 - [[claude-code-en-vs-code-visibilidad]]
 - [[contexto-comun-entre-proyectos]]
+- [[memoria-entre-sesiones]]
