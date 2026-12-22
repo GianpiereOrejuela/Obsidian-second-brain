@@ -97,8 +97,8 @@ Las notas borradas siguen en el historial de git. Si el repo no trae ninguna, gi
    borradores. Necesita una versión de Obsidian con «Bases».
 3. La vista de gráfico enseña cómo se relacionan las notas y de qué video sale cada una.
 
-Hay un plugin opcional que ayuda a Claude a escribir Markdown y bases de Obsidian. Claude Code puede ofrecértelo al abrir la
-carpeta; a mano es `claude plugin install obsidian@obsidian-skills --scope project`. Todo funciona sin él.
+Hay un plugin opcional que ayuda a Claude a escribir Markdown y bases de Obsidian. Se instala con
+`claude plugin install obsidian@obsidian-skills --scope project`. Todo funciona sin él.
 
 ## Qué se protege y qué no
 
