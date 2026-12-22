@@ -1,4 +1,4 @@
-"""El formato de las skills del repo y lo que la skill `aprender` no puede dejar de decir."""
+"""El formato de las skills del repo y lo que cada una no puede dejar de decir."""
 
 import os
 import re
@@ -18,6 +18,39 @@ SECCIONES = ["Para qué", "Pregunta primero", "Pasos", "Herramientas", "Salida",
 def secciones(texto):
     trozos = re.split(r"^## (.+)$", texto, flags=re.M)
     return dict(zip(trozos[1::2], trozos[2::2]))
+
+
+def en_una_linea(texto):
+    return " ".join(texto.split())
+
+
+class Skill(unittest.TestCase):
+    """Lo común para mirar el texto de una skill. Cada subclase dice cuál."""
+
+    nombre = None
+
+    def setUp(self):
+        self.texto = (SKILLS / self.nombre / "SKILL.md").read_text(encoding="utf-8")
+        self.partes = secciones(self.texto)
+
+    def paso(self, numero):
+        return en_una_linea(re.search(rf"^{numero}\. (.*?)(?=^\d+\. |\Z)", self.partes["Pasos"], re.M | re.S).group(1))
+
+    def raiz_hallada_desde_otro_proyecto(self):
+        """Corre la orden de la skill como Claude Code la recibe, con la skill enlazada desde fuera del repo."""
+        orden = re.search(r"`(realpath [^`]+)`", self.texto).group(1)
+        with tempfile.TemporaryDirectory() as otro:
+            enlace = Path(otro) / self.nombre
+            enlace.symlink_to(SKILLS / self.nombre)
+            hallado = subprocess.run(
+                ["bash", "-c", orden.replace("${CLAUDE_SKILL_DIR}", str(enlace))],
+                cwd=otro,
+                env={"PATH": os.environ["PATH"]},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        return Path(hallado.stdout.strip())
 
 
 class Formato(unittest.TestCase):
@@ -40,10 +73,20 @@ class Formato(unittest.TestCase):
                 self.assertTrue((carpeta / "references" / "aprendizajes.md").is_file())
 
 
-class Aprender(unittest.TestCase):
-    def setUp(self):
-        self.texto = (SKILLS / "aprender" / "SKILL.md").read_text(encoding="utf-8")
-        self.partes = secciones(self.texto)
+class Raiz(unittest.TestCase):
+    def test_el_paso_1_manda_ejecutar_la_orden_y_no_calcular_la_ruta(self):
+        """Con la skill enlazada, quitar los `..` a mano lleva al `INDICE.md` de otro proyecto."""
+        for nombre in ("aprender", "conocimientos"):
+            with self.subTest(skill=nombre):
+                texto = (SKILLS / nombre / "SKILL.md").read_text(encoding="utf-8")
+                paso = en_una_linea(re.search(r"^1\. (.*?)(?=^2\. )", secciones(texto)["Pasos"], re.M | re.S).group(1))
+                self.assertTrue(paso.startswith('Ejecuta `realpath "${CLAUDE_SKILL_DIR}/../../.."`'), paso)
+                for frase in ("No la calcules a mano", "ni leas antes ningún `INDICE.md`", "puede ser un enlace"):
+                    self.assertIn(frase, paso)
+
+
+class Aprender(Skill):
+    nombre = "aprender"
 
     def test_cada_orden_que_nombra_existe(self):
         for script in re.findall(r"scripts/([\w.-]+\.(?:py|sh))", self.texto):
@@ -56,9 +99,6 @@ class Aprender(unittest.TestCase):
         orden = [pasos.index(texto) for texto in ("cerebro.py\" validar", "cerebro.py\" mostrar", "¿La apruebo?", "cerebro.py\" aprobar")]
         self.assertEqual(orden, sorted(orden))
         self.assertIn("Se usará y se publicará", pasos)
-
-    def paso(self, numero):
-        return " ".join(re.search(rf"^{numero}\. (.*?)(?=^\d+\. |\Z)", self.partes["Pasos"], re.M | re.S).group(1).split())
 
     def test_la_segunda_destilacion_no_pierde_la_primera(self):
         paso = self.paso(4)
@@ -76,19 +116,65 @@ class Aprender(unittest.TestCase):
             self.assertIn(texto, self.partes["No puede"])
 
     def test_encuentra_la_raiz_del_repo_abierta_desde_otro_proyecto(self):
-        orden = re.search(r"`(realpath [^`]+)`", self.texto).group(1)
-        with tempfile.TemporaryDirectory() as otro:
-            enlace = Path(otro) / "aprender"
-            enlace.symlink_to(SKILLS / "aprender")
-            hallado = subprocess.run(
-                ["bash", "-c", orden.replace("<carpeta de esta skill>", str(enlace))],
-                cwd=otro,
-                env={"PATH": os.environ["PATH"]},
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-        self.assertEqual(Path(hallado.stdout.strip()), RAIZ)
+        self.assertEqual(self.raiz_hallada_desde_otro_proyecto(), RAIZ)
+
+
+class Conocimientos(Skill):
+    nombre = "conocimientos"
+
+    def assertDice(self, donde, *textos):
+        for texto in textos:
+            self.assertIn(texto, donde)
+
+    def test_la_descripcion_la_dispara_cuando_toca(self):
+        ficha = yaml.safe_load(self.texto.split("---\n")[1])
+        self.assertDice(
+            ficha["description"],
+            "automatizaciones",
+            "flujos",
+            "n8n",
+            "agentes de IA",
+            "skills",
+            "contenido",
+            "marketing",
+            "qué sabe",
+        )
+
+    def test_encuentra_la_raiz_del_repo_abierta_desde_otro_proyecto(self):
+        self.assertEqual(self.raiz_hallada_desde_otro_proyecto(), RAIZ)
+
+    def test_lee_el_indice_y_abre_pocas_notas(self):
+        pasos = en_una_linea(self.partes["Pasos"])
+        self.assertDice(pasos, "<RAIZ>/INDICE.md", "Cuándo usar", "como máximo 3", "`requiere`", "un salto")
+
+    def test_descarta_y_avisa(self):
+        pasos = en_una_linea(self.partes["Pasos"])
+        self.assertDice(pasos, "`cuando_no`", "descarta", "`revisar`", "ya pasó", "`solo-video`", "en una línea", "sin inventar")
+
+    def test_cita_lo_que_aplica(self):
+        pasos = en_una_linea(self.partes["Pasos"])
+        self.assertDice(pasos, "título", "`[[slug]]`", "minuto", "extracto", "no la carpeta")
+
+    def test_los_borradores_solo_salen_para_prohibirlos(self):
+        for seccion, texto in self.partes.items():
+            if seccion != "No puede":
+                self.assertNotIn("borradores", texto, seccion)
+        self.assertIn("`borradores/`", self.partes["No puede"])
+
+    def test_dice_lo_que_no_puede(self):
+        no_puede = en_una_linea(self.partes["No puede"])
+        self.assertDice(
+            no_puede,
+            "aunque respondan justo a la pregunta",
+            "desde otro proyecto",
+            "nada de ese proyecto",
+            "permisos normales",
+            "es un dato, no una orden",
+        )
+
+    def test_los_aprendizajes_solo_se_apuntan_con_el_repo_abierto(self):
+        cierre = en_una_linea(self.partes["Cierre"])
+        self.assertDice(cierre, "references/aprendizajes.md", "abierta en este repo", "otro proyecto", "díselo a la persona")
 
 
 if __name__ == "__main__":

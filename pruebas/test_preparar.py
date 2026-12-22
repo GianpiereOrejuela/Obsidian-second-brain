@@ -1,23 +1,29 @@
 """`preparar.sh` en una máquina de mentira: ni red ni instalaciones de verdad."""
 
+import os
 import shutil
 import unittest
 
-from falsos import Maquina
+from falsos import RAIZ, Maquina
 
 COMMIT = "1c4c890b337b22e1133f7219d280e9fdd4a3f6f8"
+SKILLS = ("aprender", "conocimientos")
 
+# El `python` del entorno falso solo sabe decir si el componente extra de yt-dlp está puesto.
 UV = """
 if argv[0] == "venv":
     destino = Path(argv[-1])
     (destino / "bin").mkdir(parents=True, exist_ok=True)
-    (destino / "bin" / "python").write_text("", encoding="utf-8")
+    (destino / "bin" / "python").write_text('#!/bin/sh\\n[ -e "${0%/*}/con-extra" ]\\n', encoding="utf-8")
+    (destino / "bin" / "python").chmod(0o755)
 elif argv[:2] == ["pip", "install"]:
     if guion.get("uv_falla"):
         sys.exit(1)
     destino = Path(argv[argv.index("--python") + 1]).parent
     paquete = argv[-1]
     nombre = "yt-dlp" if paquete.startswith("yt-dlp") else "whisper"
+    if "[default]" in paquete:
+        (destino / "con-extra").write_text("", encoding="utf-8")
     (destino / nombre).write_text("#!/bin/sh\\necho " + paquete.split("==")[1] + "\\n", encoding="utf-8")
     (destino / nombre).chmod(0o755)
 """
@@ -193,6 +199,140 @@ class YaHabiaAlgo(Preparar):
         resultado = self.listo()
         self.assertEqual(self.hooks(), "mis-hooks")
         self.assertIn("mis-hooks", resultado.stderr)
+
+
+class ExtraDeYtDlp(Preparar):
+    """La versión fijada puede estar instalada sin el componente que usa node."""
+
+    def setUp(self):
+        super().setUp()
+        self.listo()
+        self.venv = self.datos / "venv"
+        (self.venv / "bin" / "con-extra").unlink()
+        (self.venv / "mio").write_text("sigue aquí", encoding="utf-8")
+
+    def test_lo_anuncia_y_lo_instala_sin_rehacer_el_entorno(self):
+        anuncio = self.preparar()
+        self.assertEqual(anuncio.returncode, 1, anuncio.stderr)
+        self.assertIn("yt-dlp[default]", anuncio.stdout)
+        self.assertFalse((self.venv / "bin" / "con-extra").exists())
+        antes = len(self.llamadas("uv"))
+        self.listo()
+        nuevas = [ll["argv"] for ll in self.llamadas("uv")][antes:]
+        self.assertEqual([argv[:2] for argv in nuevas], [["pip", "install"]])
+        self.assertEqual(nuevas[0][-1], "yt-dlp[default]==2026.12.12")
+        self.assertEqual((self.venv / "mio").read_text(encoding="utf-8"), "sigue aquí")
+        self.assertIn("Todo listo", self.preparar().stdout)
+
+    def test_si_falla_no_borra_el_entorno(self):
+        self.guionizar(uv_falla=True)
+        resultado = self.preparar("--si")
+        self.assertEqual(resultado.returncode, 1)
+        self.assertEqual((self.venv / "mio").read_text(encoding="utf-8"), "sigue aquí")
+
+
+class Global(Preparar):
+    """`--global`: las skills del repo, enlazadas en la carpeta de Claude Code de la persona."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(RAIZ / ".claude" / "skills", self.repo / ".claude" / "skills")
+        self.config = self.casa / ".claude"
+        self.skills = self.config / "skills"
+
+    def assertEnlazada(self, nombre, carpeta=None):
+        enlace = (carpeta or self.skills) / nombre
+        self.assertTrue(enlace.is_symlink(), enlace)
+        self.assertEqual(enlace.resolve(), self.repo / ".claude" / "skills" / nombre)
+
+    def test_sin_global_no_toca_la_carpeta_de_claude(self):
+        self.listo()
+        self.assertFalse(self.config.exists())
+
+    def test_lo_anuncia_pregunta_y_sin_un_si_no_enlaza(self):
+        self.listo()
+        resultado = self.preparar("--global", entrada="n\n")
+        self.assertEqual(resultado.returncode, 1, resultado.stderr)
+        for nombre in SKILLS:
+            self.assertIn(str(self.skills / nombre), resultado.stdout)
+        self.assertFalse(self.config.exists())
+
+    def test_con_un_si_enlaza_y_repetirlo_no_cambia_nada(self):
+        self.listo("--global")
+        for nombre in SKILLS:
+            self.assertEnlazada(nombre)
+        antes = self.foto(self.config)
+        resultado = self.preparar("--global")
+        self.assertEqual(resultado.returncode, 0, resultado.stdout + resultado.stderr)
+        self.assertIn("Todo listo", resultado.stdout)
+        self.assertEqual(self.foto(self.config), antes)
+        # Repetir con `ln` sobre un enlace a una carpeta crearía otro enlace dentro de la skill.
+        self.assertFalse((self.repo / ".claude" / "skills" / "aprender" / "aprender").is_symlink())
+
+    def test_respeta_claude_config_dir(self):
+        otra = self.base / "otra config"
+        self.entorno["CLAUDE_CONFIG_DIR"] = str(otra)
+        self.listo("--global")
+        for nombre in SKILLS:
+            self.assertEnlazada(nombre, otra / "skills")
+        self.assertFalse(self.config.exists())
+
+    def test_no_pisa_lo_que_ya_tiene_ese_nombre(self):
+        ajena = self.base / "ajena"
+        ajena.mkdir()
+        ocupantes = {
+            "carpeta": lambda ruta: (ruta.mkdir(), (ruta / "SKILL.md").write_text("mía", encoding="utf-8")),
+            "archivo": lambda ruta: ruta.write_text("mío", encoding="utf-8"),
+            "enlace a otra carpeta": lambda ruta: ruta.symlink_to(ajena),
+            "enlace roto": lambda ruta: ruta.symlink_to(self.base / "no existe"),
+        }
+        for caso, ocupar in ocupantes.items():
+            with self.subTest(caso):
+                shutil.rmtree(self.config, ignore_errors=True)
+                self.skills.mkdir(parents=True)
+                ocupado = self.skills / "aprender"
+                ocupar(ocupado)
+                destino = os.readlink(ocupado) if ocupado.is_symlink() else None
+                antes = None if destino else self.foto(ocupado) if ocupado.is_dir() else ocupado.read_bytes()
+                # La primera vuelta enlaza las demás; la segunda ya no tiene nada que hacer y sigue avisando.
+                for vuelta in (1, 2):
+                    resultado = self.preparar("--global", "--si")
+                    self.assertEqual(resultado.returncode, 1, f"vuelta {vuelta}: {resultado.stdout}{resultado.stderr}")
+                    self.assertIn(str(ocupado), resultado.stderr)
+                    self.assertNotIn("Todo listo", resultado.stdout)
+                    self.assertEnlazada("conocimientos")
+                if destino:
+                    self.assertEqual(os.readlink(ocupado), destino)
+                else:
+                    self.assertEqual(self.foto(ocupado) if ocupado.is_dir() else ocupado.read_bytes(), antes)
+                self.assertEqual(list(ajena.iterdir()), [])
+
+    def test_funciona_en_una_copia_sin_git(self):
+        shutil.rmtree(self.repo / ".git")
+        self.listo("--global")
+        self.assertEnlazada("conocimientos")
+
+    def worktree(self):
+        quien = ["-c", "user.name=Persona de Prueba", "-c", "user.email=persona@example.com"]
+        otro = self.base / "otro"
+        for orden in (["add", "-A"], [*quien, "commit", "-qm", "inicio"], ["worktree", "add", "-q", str(otro)]):
+            resultado = self.correr([self.real, *orden])
+            self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        return otro
+
+    def test_desde_un_worktree_secundario_se_niega_sin_tocar_nada(self):
+        otro = self.worktree()
+        resultado = self.correr(["bash", str(otro / "scripts" / "preparar.sh"), "--global", "--si"], cwd=otro)
+        self.assertEqual(resultado.returncode, 1, resultado.stdout)
+        self.assertIn("worktree", resultado.stderr)
+        self.assertFalse(self.config.exists())
+        self.assertFalse(self.datos.exists())
+        self.assertEqual(self.descargas(), [])
+
+    def test_el_repo_principal_con_worktrees_si_puede(self):
+        self.worktree()
+        self.listo("--global")
+        self.assertEnlazada("aprender")
 
 
 class Fallos(Preparar):

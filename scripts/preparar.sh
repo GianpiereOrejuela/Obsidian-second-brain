@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prepara esta máquina para aprender de videos. Se puede repetir: solo hace lo que falte.
-# Uso: bash scripts/preparar.sh [--si] [--audio]
+# Uso: bash scripts/preparar.sh [--si] [--audio] [--global]
+# Con --global, además enlaza las skills del repo para usarlas desde cualquier proyecto.
 # Sale con 0 si queda listo, 1 si no se hizo algo y 2 si falta un programa.
 set -euo pipefail
 umask 077
@@ -18,11 +19,13 @@ morir() {
 
 si=no
 audio=no
+global=no
 for opcion in "$@"; do
     case "$opcion" in
         --si) si=si ;;
         --audio) audio=si ;;
-        *) morir "uso: bash scripts/preparar.sh [--si] [--audio]" ;;
+        --global) global=si ;;
+        *) morir "uso: bash scripts/preparar.sh [--si] [--audio] [--global]" ;;
     esac
 done
 
@@ -49,6 +52,14 @@ config=$datos/config/yt-dlp/config
 claudetube=$datos/claudetube
 privadas=$datos/privadas.txt
 
+# Un enlace a un worktree secundario se queda roto al borrarlo: solo se enlaza desde la copia principal.
+if [ "$global" = si ] && git -C "$raiz" rev-parse --git-dir >/dev/null 2>&1; then
+    propio=$(git -C "$raiz" rev-parse --absolute-git-dir)
+    comun=$(cd "$raiz" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
+    [ "$propio" = "$comun" ] ||
+        morir "$raiz es un worktree de git: usa --global desde la copia principal del repo. No se cambió nada."
+fi
+
 # Primero se mira todo y no se toca nada: así se puede decir qué se va a hacer.
 plan=()
 
@@ -62,6 +73,10 @@ venv=no
 if [ "$("$datos/venv/bin/yt-dlp" --version 2>/dev/null || true)" != "$YT_DLP" ]; then
     venv=si
     plan+=("instalar yt-dlp $YT_DLP en venv/")
+# -I y -B: que no importe nada de la carpeta actual ni escriba mientras solo se está mirando.
+elif ! "$datos/venv/bin/python" -I -B -c 'import yt_dlp_ejs' 2>/dev/null; then
+    venv=si
+    plan+=("añadir a yt-dlp $YT_DLP el componente extra que le falta (yt-dlp[default]), en venv/")
 fi
 
 ajuste=no
@@ -109,16 +124,46 @@ else
     fi
 fi
 
+enlazar=()
+ocupadas=no
+if [ "$global" = si ]; then
+    destino_skills=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills
+    for skill in "$raiz"/.claude/skills/*/; do
+        [ -d "$skill" ] || continue
+        skill=${skill%/}
+        enlace=$destino_skills/${skill##*/}
+        if [ -L "$enlace" ] && [ "$enlace" -ef "$skill" ]; then
+            continue
+        elif [ -e "$enlace" ] || [ -L "$enlace" ]; then
+            ocupadas=si
+            echo "Aviso: ya hay algo en $enlace y no lo piso. Esa skill queda sin enlazar: muévelo y repite." >&2
+        else
+            enlazar+=("$skill")
+            plan+=("enlazar $enlace a la skill de este repo, para usarla desde cualquier proyecto")
+        fi
+    done
+fi
+
 avisar_lista() {
     if [ -f "$privadas" ] && ! grep -qvE '^[[:space:]]*(#|$)' "$privadas"; then
         echo "Aviso: $privadas está vacía y así no se publica nada. Ábrela y añade tus palabras privadas."
     fi
 }
 
-if [ ${#plan[@]} -eq 0 ]; then
-    echo "Todo listo en $datos."
+# acabar <mensaje>: con alguna skill sin enlazar no se da por listo.
+acabar() {
+    if [ "$ocupadas" = no ]; then
+        echo "$1"
+    fi
     avisar_lista
+    if [ "$ocupadas" = si ]; then
+        exit 1
+    fi
     exit 0
+}
+
+if [ ${#plan[@]} -eq 0 ]; then
+    acabar "Todo listo en $datos."
 fi
 
 echo "Voy a hacer esto en $datos:"
@@ -196,5 +241,11 @@ if [ "$hooks" = si ]; then
     git -C "$raiz" config core.hooksPath .githooks
 fi
 
-echo "Listo."
-avisar_lista
+if [ ${#enlazar[@]} -gt 0 ]; then
+    mkdir -p "$destino_skills"
+    for skill in "${enlazar[@]}"; do
+        ln -s "$skill" "$destino_skills/"
+    done
+fi
+
+acabar "Listo."
