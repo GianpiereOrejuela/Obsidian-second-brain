@@ -19,7 +19,7 @@ Si no las tienes ya, pide las dos cosas antes de hacer nada:
 
 ## Pasos
 
-1. Halla la raíz del repo, aunque estés en otro proyecto: `realpath "<carpeta de esta skill>/../../.."`. Abajo es `<RAIZ>`:
+1. Halla la raíz del repo, aunque estés en otro proyecto: `realpath "${CLAUDE_SKILL_DIR}/../../.."`. Abajo es `<RAIZ>`:
    escribe la ruta entera en cada orden. La URL y el objetivo van entre comillas simples y sin otras comillas simples dentro.
 2. Prepara si falta: `bash "<RAIZ>/scripts/preparar.sh"`. Si dice «Todo listo», sigue. Si no, enséñale a la persona lo que
    va a hacer o lo que falta; con su sí, repite con `--si` (y con `--audio` si hace falta Whisper).
