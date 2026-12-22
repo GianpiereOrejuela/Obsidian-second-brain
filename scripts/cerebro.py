@@ -94,9 +94,15 @@ def privado(texto, terminos):
     return motivos
 
 
+def es_oculto(letra):
+    """Control (Cc), ancho cero y dirección del texto (Cf), y los otros saltos de línea de Unicode (Zl, Zp)."""
+    return letra not in "\n\t" and unicodedata.category(letra) in ("Cc", "Cf", "Zl", "Zp")
+
+
 def nombrar(valor, terminos):
-    """Para los mensajes: un nombre o destino que fuera privado no se repite."""
-    return "«oculto»" if privado(valor, terminos) or CORREO.search(valor) else valor
+    """Para los mensajes: un nombre o destino privado, o con caracteres ocultos, no se repite."""
+    callar = privado(valor, terminos) or CORREO.search(valor) or any(map(es_oculto, valor))
+    return "«oculto»" if callar else valor
 
 
 # Lectura y campos
@@ -237,9 +243,24 @@ def transcripcion(video):
     return hablado if len(partes) == 2 and palabras(hablado) else None
 
 
-def revisar_contenido(ruta, texto, campos, terminos):
+def revisar_ocultos(texto):
+    """Dónde hay caracteres que no se ven, escritos tal cual o como escape de YAML (`\\e`, `\\u202E`)."""
+    hallados = [(n, letra) for n, linea in enumerate(texto.split("\n"), 1) for letra in linea if es_oculto(letra)]
+    try:
+        for token in yaml.scan(partir(texto)[0] or "", Loader=yaml.SafeLoader):
+            if isinstance(token, yaml.ScalarToken):
+                linea = token.start_mark.line + 2
+                hallados += [(linea, letra) for letra in token.value if es_oculto(letra)]
+    except (yaml.YAMLError, ValueError):
+        pass  # `leer_cabecera` ya rechaza ese YAML; las líneas tal cual están miradas arriba.
+    return [f"línea {n}: carácter oculto U+{ord(letra):04X}" for n, letra in dict.fromkeys(hallados)]
+
+
+def revisar_contenido(ruta, texto, campos, terminos, original=None):
+    """`original` es el archivo tal como está escrito, si `texto` ya no tiene sus mismas líneas."""
     textos = [ruta, texto, *valores(campos)]
-    motivos = [motivo for parte in textos for motivo in privado(parte, terminos)]
+    motivos = revisar_ocultos(original or texto)
+    motivos += [motivo for parte in textos for motivo in privado(parte, terminos)]
     if any(CORREO.search(parte) for parte in textos):
         motivos.append("contiene un correo")
     return list(dict.fromkeys(motivos))
@@ -445,7 +466,7 @@ def preparar(slug, terminos):
 
     copiados, sin_transcripcion = revisar_copia(final, campos, citados)
     motivos += revisar_largo(final)
-    motivos += revisar_contenido(f"{slug}.md", final, campos, terminos)
+    motivos += revisar_contenido(f"{slug}.md", final, campos, terminos, original=texto)
     motivos += revisar_enlaces(final, campos, destinos, borradores, terminos)
     motivos += copiados + [f"falta la transcripción del video {video}: no se puede aprobar" for video in sin_transcripcion]
     etiqueta = nombrar(f"borradores/{slug}.md", terminos)

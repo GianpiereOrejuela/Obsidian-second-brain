@@ -256,6 +256,63 @@ class Contenido(Cerebro):
                 self.cuerpo(f"```\n{anadido}\n```\n\n`{anadido}`", motivo)
 
 
+class TextoOculto(Cerebro):
+    # Control, ancho cero y dirección del texto.
+    OCULTOS = "\x00\x08\x1b\r\x7f\x85\u00ad\u200b\u200d\u200f\u2028\u202e\u2060\u2066\ufeff\U000e0041"
+
+    def oculto(self, texto, caracter, ruta="borradores/reintentos.md", linea=None):
+        """El rechazo dice dónde y qué código es, sin imprimirlo, y `mostrar` no enseña nada."""
+        if linea is None:
+            linea = next(n for n, contenido in enumerate(texto.split("\n"), 1) if caracter in contenido)
+        salida = self.rechaza(f"{ruta}: línea {linea}: carácter oculto U+{ord(caracter):04X}")
+        if caracter not in "\r\x85\u2028":  # al capturar la salida, estos cuentan como saltos de línea
+            self.assertNotIn(caracter, salida)
+        mostrado = self.cerebro("mostrar", "reintentos")
+        self.assertNotEqual(mostrado.returncode, 0)
+        self.assertEqual(mostrado.stdout, "")
+
+    def test_en_el_cuerpo(self):
+        for caracter in self.OCULTOS:
+            with self.subTest(f"U+{ord(caracter):04X}"):
+                texto = nota(CUERPO + f"antes{caracter}después\n")
+                self.borrador(texto=texto)
+                self.oculto(texto, caracter)
+
+    def test_en_la_cabecera(self):
+        texto = nota().replace("espera creciente", "espera \u202ecreciente")
+        self.borrador(texto=texto)
+        self.oculto(texto, "\u202e")
+
+    def test_escrito_como_escape_de_yaml(self):
+        texto = nota().replace("para_que: Evitar que un fallo pasajero detenga el flujo.", 'para_que: "Evitar \\e[2J esto."')
+        self.borrador(texto=texto)
+        linea = next(n for n, contenido in enumerate(texto.split("\n"), 1) if contenido.startswith("para_que"))
+        self.oculto(texto, "\x1b", linea=linea)
+
+    def test_en_la_ficha(self):
+        self.borrador()
+        texto = ficha("Cómo\u200breintentar")
+        self.escribir(f"borradores/fuentes/{VIDEO}.md", texto)
+        self.oculto(texto, "\u200b", ruta=f"borradores/fuentes/{VIDEO}.md")
+
+    def test_en_una_nota_publicada(self):
+        self.borrador()
+        self.aprobar()
+        texto = self.leer("conocimientos/reintentos.md") + "final\u2066\n"
+        self.escribir("conocimientos/reintentos.md", texto)
+        self.assertIn("carácter oculto U+2066", self.cerebro("validar").stderr)
+
+    def test_un_enlace_roto_no_lo_repite(self):
+        self.borrador(texto=nota(CUERPO + "[[no\x1bexiste]]\n"))
+        salida = self.rechaza("enlace roto [[«oculto»]]")
+        self.assertNotIn("\x1b", salida)
+
+    def test_emoji_acentos_y_tabulador_pasan(self):
+        self.borrador(texto=nota(CUERPO + "Canción\tñandú 👍 ⚠️ 1️⃣ ¿sí?\n", title="Espera ⏳ y reintentos"))
+        resultado = self.cerebro("mostrar", "reintentos")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+
 class ListaPrivada(Cerebro):
     def sin_lista(self, estropear, motivo):
         self.borrador()
