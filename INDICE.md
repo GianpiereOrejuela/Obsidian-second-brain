@@ -4,6 +4,7 @@
 
 ## claude-code
 
+- [[avisos-y-reglas-con-hooks]]: Que algo ocurra siempre en un momento dado, como avisarte cuando Claude te espera, sin depender de que se acuerde. · Cuándo usar: Para avisos, dar formato tras cada edición o bloquear cambios en archivos protegidos.
 - [[claude-code-en-vs-code-visibilidad]]: Conversar con Claude Code y, a la vez, ver los archivos y el estado del proyecto. · Cuándo usar: Al desarrollar con Claude Code webs, agentes, automatizaciones u otras aplicaciones.
 - [[contexto-comun-entre-proyectos]]: Que Claude Code conozca tus reglas y tus otros proyectos sin explicárselo en cada uno. · Cuándo usar: Cuando tienes varios proyectos en tu equipo y repites en cada uno las mismas explicaciones.
 - [[crear-una-skill]]: Escribir un procedimiento una vez y lanzarlo con una orden, sin volver a explicarlo. · Cuándo usar: Cuando pegas en el chat las mismas instrucciones, una lista de control o un proceso de varios pasos.
