@@ -567,6 +567,8 @@ def revisar_cambios(commit, terminos):
             continue
         ruta = ruta_cruda.decode()
         motivos = privado(ruta, terminos)
+        if ruta.startswith("borradores/"):
+            motivos.append("es un borrador: no se sube")
         if modo == "160000":
             motivos.append("es un submódulo: no se puede comprobar")
         else:

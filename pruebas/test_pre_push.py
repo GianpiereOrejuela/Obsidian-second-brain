@@ -107,6 +107,32 @@ class Contenido(ConRemoto):
         self.bloquea("no es texto")
 
 
+class Borradores(ConRemoto):
+    def forzar(self, texto="texto limpio\n"):
+        self.escribir("borradores/idea.md", texto)
+        self.git("add", "-f", "borradores/idea.md")
+        self.git("commit", "-q", "--no-verify", "-m", "forzado")
+
+    def quitar(self):
+        self.git("rm", "-q", "borradores/idea.md")
+        self.git("commit", "-q", "--no-verify", "-m", "quitado")
+
+    def test_anadido_a_la_fuerza_aunque_se_borre_despues(self):
+        self.forzar()
+        self.bloquea("borradores/idea.md: es un borrador")
+        self.quitar()
+        self.bloquea("borradores/idea.md: es un borrador")
+
+    def test_cambiar_uno_bloquea_y_quitarlo_pasa(self):
+        self.forzar()
+        self.pasa("--no-verify", "main")
+        self.forzar("otro texto\n")
+        self.bloquea("es un borrador")
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        self.quitar()
+        self.pasa()
+
+
 class NotasDelArbolFinal(ConRemoto):
     def test_cabecera_mala(self):
         self.con_archivo("conocimientos/idea.md", nota(tipo="receta", aprobado=hoy(), revisar=hoy()))
