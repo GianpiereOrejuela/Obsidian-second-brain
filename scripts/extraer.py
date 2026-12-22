@@ -174,6 +174,8 @@ def yt_dlp(datos, argumentos, tiempo):
     if codigo:
         if BLOQUEO.search(errores):
             raise bloqueo()
+        if "-f" in argumentos and "Requested format is not available" in errores:
+            raise Fallo("YouTube no ofrece el audio original de ese video, y un doblaje no se usa")
         raise Fallo(f"yt-dlp falló (código {codigo}): comprueba que el video existe y es público, y que hay red")
     return salida
 
@@ -248,9 +250,20 @@ def elegir_pista(info):
     return next((pista for pista in (idioma, base, *del_idioma) if pista in manuales), None)
 
 
+def uso_la_pista(carpeta, pista):
+    """Si claudetube usó la pista pedida. Cuando la manual falla, puede caer en una automática traducida."""
+    try:
+        usada = json.loads((carpeta / "meta.json").read_text(encoding="utf-8"))["caption"]
+        return usada["lang"] == pista and (pista.endswith("-orig") or usada["source"] == "manual")
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def por_subtitulos(datos, video, pista):
-    """La transcripción de claudetube, o None si no hay subtítulos."""
+    """La transcripción de claudetube, o None si no hay subtítulos o no son los de esa pista."""
     if claudetube(datos, ["info", url_de(video), "--lang", pista], TIEMPO_SUBTITULOS) == 4:
+        return None
+    if not uso_la_pista(datos / "cache" / video, pista):
         return None
     try:
         texto = (datos / "cache" / video / "transcript.md").read_text(encoding="utf-8")
@@ -275,7 +288,9 @@ def por_audio(datos, video, info, ficha, duracion):
     idioma = info.get("language")
     selector = "bestaudio"
     if isinstance(idioma, str) and PISTA.fullmatch(idioma):
-        selector = f"bestaudio[language^={idioma.split('-')[0]}]/bestaudio"
+        base = idioma.split("-")[0]
+        # `^=?` admite también un audio sin idioma declarado, pero nunca uno de otro idioma: sería un doblaje.
+        selector = f"bestaudio[language^={base}]/bestaudio[language^=?{base}]"
     datos.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=datos, prefix=".audio-") as temporal:
         carpeta = Path(temporal)

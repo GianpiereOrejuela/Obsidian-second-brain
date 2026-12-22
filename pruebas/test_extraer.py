@@ -51,6 +51,10 @@ print(guion["ct_ruido"])
 if argv[0] == "info":
     video.mkdir(parents=True, exist_ok=True)
     (video / "transcript.md").write_text(guion["ct_transcripcion"], encoding="utf-8")
+    pista = argv[argv.index("--lang") + 1]
+    usada = {"file": "x.json3", "source": "auto" if pista.endswith("-orig") else "manual", "lang": pista}
+    meta = guion.get("ct_meta") or json.dumps({"caption": {**usada, **guion.get("ct_pista", {})}})
+    (video / "meta.json").write_text(meta, encoding="utf-8")
 elif codigo == 0:
     (video / "frames").mkdir(parents=True, exist_ok=True)
     (video / "frames" / (argv[2].replace(":", "-") + ".jpg")).write_bytes(b"jpg")
@@ -206,6 +210,22 @@ class Subtitulos(Extraer):
         self.assertIn("origen: audio", self.bien().stdout)
         self.assertIn("Hoy vemos reintentos.", self.leer("transcript.md"))
 
+    def test_si_claudetube_uso_otra_pista_va_al_audio(self):
+        manual = {**INFO, "automatic_captions": {"es": []}, "subtitles": {"es": []}}
+        casos = {
+            "automática en vez de la manual": dict(info=manual, ct_pista={"source": "auto"}),
+            "manual de otro idioma": dict(info=manual, ct_pista={"lang": "en"}),
+            "traducida en vez de la original": dict(ct_pista={"lang": "es"}),
+            "no dice cuál usó": dict(ct_meta='{"caption": null}'),
+            "datos que no se pueden leer": dict(ct_meta="nada"),
+        }
+        for nombre, guion in casos.items():
+            with self.subTest(nombre):
+                self.setUp()
+                self.guionizar(**guion)
+                self.assertIn("origen: audio", self.bien().stdout)
+                self.assertNotIn(DICHO, self.leer("transcript.md"))
+
     def test_reutiliza_la_transcripcion(self):
         self.bien()
         antes, llamadas = self.foto(self.trabajo), self.llamadas()
@@ -241,10 +261,15 @@ class Audio(Extraer):
     def test_baja_la_pista_del_idioma_original_por_trozos(self):
         self.bien("--audio")
         descarga = next(ll["argv"] for ll in self.llamadas("yt-dlp") if "-J" not in ll["argv"])
-        self.assertEqual(descarga[descarga.index("-f") + 1], "bestaudio[language^=es]/bestaudio")
+        self.assertEqual(descarga[descarga.index("-f") + 1], "bestaudio[language^=es]/bestaudio[language^=?es]")
         self.assertEqual(descarga[descarga.index("--http-chunk-size") + 1], "10M")
         whisper = self.llamadas("whisper")[0]["argv"]
         self.assertEqual(whisper[whisper.index("--model") + 1], "medium")
+
+    def test_si_solo_hay_un_doblaje_no_lo_usa_y_lo_dice(self):
+        self.guionizar(yt_error="x: Requested format is not available. Use --list-formats", yt_error_al_descargar=True)
+        self.falla(1, "audio original", "doblaje", args=["--audio"])
+        self.assertEqual(self.llamadas("whisper"), [])
 
     def test_pedir_audio_rehace_una_transcripcion_de_subtitulos_una_sola_vez(self):
         self.bien()
