@@ -375,6 +375,27 @@ class Fallos(Extraer):
         self.assertEqual(self.sobras(), [])
         self.assertFalse(self.trabajo.exists())
 
+    def test_una_escritura_que_falla_al_rehacer_no_se_da_por_buena(self):
+        escribir = extraer.escribir
+        for nombre in ("transcript.md", "ficha.json", "video.json"):
+            with self.subTest(nombre):
+                self.setUp()
+                self.bien()
+
+                def sin_sitio(ruta, datos):
+                    if ruta.name == nombre:
+                        raise OSError("disco lleno")
+                    escribir(ruta, datos)
+
+                with mock.patch.dict(os.environ, self.entorno, clear=True):
+                    with mock.patch.object(extraer, "escribir", sin_sitio), self.assertRaises(OSError):
+                        extraer.extraer(VIDEO, audio=True)
+                    self.assertIsNone(extraer.leer_guardado(self.trabajo))
+                antes = len(self.llamadas("yt-dlp"))
+                self.assertIn("origen: subtítulos", self.bien().stdout)
+                self.assertGreater(len(self.llamadas("yt-dlp")), antes)
+                self.assertEqual(self.leer("transcript.md"), TRANSCRIPCION)
+
     def test_tiempo_agotado(self):
         self.falso("yt-dlp", "time.sleep(30)\n", self.datos / "venv" / "bin")
         with mock.patch.dict(os.environ, self.entorno, clear=True), mock.patch.object(extraer, "TIEMPO_CONSULTA", 0.5):

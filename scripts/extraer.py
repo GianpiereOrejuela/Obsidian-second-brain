@@ -376,7 +376,8 @@ def extraer(video, audio):
     if texto is None:
         texto, origen = por_audio(datos, video, info, ficha, duracion), "audio"
     resumen = {"duracion": duracion, "origen": origen}
-    # `video.json` va el último: es lo que dice que la extracción terminó.
+    # `video.json` dice que la extracción terminó: se quita antes de tocar los otros y se escribe el último.
+    (carpeta / "video.json").unlink(missing_ok=True)
     escribir(carpeta / "transcript.md", texto)
     escribir(carpeta / "ficha.json", json.dumps(ficha, ensure_ascii=False, indent=2) + "\n")
     escribir(carpeta / "video.json", json.dumps(resumen, ensure_ascii=False) + "\n")
