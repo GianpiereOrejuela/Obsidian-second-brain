@@ -38,6 +38,6 @@ revisar: 2027-06-22
 - Trabajan en segundo plano: puedes seguir mientras tanto.
 
 **Errores comunes:**
-- Esperar una respuesta más lista: es el mismo modelo o uno menor. Ganas tiempo o una mirada nueva, no más inteligencia.
+- Esperar una respuesta más lista: por defecto es el mismo modelo o uno menor. Ganas tiempo o una mirada nueva, no más inteligencia.
 - Poner a dos a editar los mismos archivos. Sepáralos por archivos o pide una copia de trabajo (*worktree*) para cada uno.
 - Buscar el asistente de `/agents` que sale en tutoriales antiguos (1:08:41). Ahora solo recuerda que se lo pidas a Claude.
