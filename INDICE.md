@@ -15,6 +15,7 @@
 
 ## google-flow
 
+- [[cambiar-un-video-en-flow]]: Cambiar el lugar, la ropa, la luz o el personaje de un video escribiendo solo el cambio. · Cuándo usar: Cuando ya tienes un video, grabado por ti o generado, y quieres cambiar su aspecto.
 - [[crear-y-corregir-imagenes-en-flow]]: Sacar una buena imagen, como una miniatura, y corregirla sin empezar de cero. · Cuándo usar: Cuando quieres comparar varias opciones y retocar la mejor, o preparar las imágenes de un video.
 - [[misma-persona-y-voz-en-flow]]: Que la cara, los objetos y la voz sean los mismos en todas tus imágenes y videos. · Cuándo usar: Cuando haces varios clips con el mismo personaje, o quieres salir tú sin subir fotos cada vez.
 - [[video-con-inicio-y-final-en-flow]]: Controlar el principio y el final de una escena, y encadenar clips para hacer un video más largo. · Cuándo usar: Cuando ya tienes la imagen de inicio, o la de inicio y la de cierre, y quieres que el video parta de ahí.
