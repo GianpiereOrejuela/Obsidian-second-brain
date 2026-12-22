@@ -7,7 +7,7 @@ tags:
 - obsidian
 para_que: No tener que explicar de nuevo en cada sesión lo que ya le contaste a Claude Code.
 cuando_usar: Cuando repites correcciones, preferencias o decisiones que Claude Code ya debería conocer.
-cuando_no: Cuando es una regla que debe cumplirse siempre (va en CLAUDE.md o en un hook) o un dato secreto.
+cuando_no: Cuando es una regla que debe cumplirse siempre (va en un hook) o un dato secreto.
 requiere: []
 complementa:
 - '[[contexto-comun-entre-proyectos]]'
@@ -34,7 +34,7 @@ leerla y ordenarla, no un requisito.
 
 **Valores (documentación oficial, diciembre de 2026):**
 - Se guarda en `~/.claude/projects/<proyecto>/memory/`: un índice, `MEMORY.md`, y un archivo por tema.
-- Al empezar solo se cargan las primeras 200 líneas o 25 KB del índice. El resto se lee cuando hace falta.
+- Al empezar solo se cargan las primeras 200 líneas o 25 KB del índice. Los archivos por tema se leen cuando hacen falta.
 - Cada proyecto tiene la suya: lo que aprende en uno no pasa a los demás.
 
 **Errores comunes:**
