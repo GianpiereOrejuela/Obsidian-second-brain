@@ -95,19 +95,25 @@ Al aprobar, la ficha pasa a `fuentes/<id>.md`. La lista de notas que salieron de
 
 - falta un campo, está vacío (salvo los tres de relación) o su valor no es el permitido, o el YAML no es válido;
 - el slug, un tema o un id de video están mal formados;
-- un `[[…]]`, en la cabecera o en el cuerpo, no lleva a una nota aprobada o a una ficha (tampoco vale un borrador);
+- un `[[…]]`, en la cabecera o en el cuerpo, no lleva a una nota aprobada o a una ficha (tampoco vale un borrador). Dentro de un
+  bloque de código (entre ```` ``` ```` o `~~~`) o de código en línea no es un enlace, como en Obsidian;
+- tiene caracteres que no se ven: de control (salvo salto de línea y tabulador), de ancho cero o de dirección del texto. El
+  mensaje da la línea y el código Unicode. Los emojis compuestos con un unificador de ancho cero (U+200D) tampoco pasan;
 - la nota pasa de 80 líneas;
 - contiene un correo, una clave (PEM, AWS, GitHub, OpenAI, Anthropic, Slack, Google, JWT) o una ruta de `/home/` con un nombre
   real (`usuario`, `user`, `username` y `node` sí valen);
-- contiene una palabra de tu lista privada (no importan mayúsculas, acentos ni saltos de línea);
+- contiene una palabra de tu lista privada (no importan mayúsculas, acentos ni saltos de línea, tampoco dentro del código);
 - copia 12 o más palabras seguidas de la transcripción de uno de sus videos;
 - hay un enlace simbólico en `borradores/`, `conocimientos/` o `fuentes/`.
+
+El control antes del push detiene además cualquier commit que añada o cambie algo en `borradores/`, aunque otro posterior lo borre.
 
 ## Datos locales
 
 Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` cambia la carpeta):
 
 - `privadas.txt`: una palabra o frase por línea; `#` empieza un comentario. **Sin esta lista, o si está vacía, no se publica nada.**
+  Se busca tal cual: «Cliente Ficticio» y `cliente-ficticio` van en dos líneas.
 - `trabajo/<id>/transcript.md`: la transcripción del video. Después de la línea `## Transcript` van párrafos `[MM:SS] texto` o
   `[H:MM:SS] texto`, con títulos de capítulo `### …` entre medias. **Sin la transcripción de un video citado, la nota no se aprueba.**
 
