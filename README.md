@@ -67,6 +67,13 @@ Enlaza las skills del repo en `~/.claude/skills/` (o en `$CLAUDE_CONFIG_DIR/skil
   borradores. Está descrita para que Claude la use al diseñar automatizaciones, agentes o contenido. También puedes preguntar:
   «¿qué sabes de reintentos?».
 
+Las notas están fuera de tu proyecto, así que Claude puede pedirte permiso para leerlas. Con `claude -p` no hay nadie que lo dé
+y no las lee. Para darlo de una vez, abre Claude Code así:
+
+```bash
+claude --add-dir <carpeta de este repo>
+```
+
 Si ya tienes una skill con ese nombre, no la pisa y lo avisa. Ejecútalo en la copia principal del repo, no en un worktree. Si
 mueves la carpeta, borra los enlaces (mira «Desinstalar») y repite.
 
