@@ -35,8 +35,8 @@ revisar: 2027-06-22
 - Plan de pago de Claude, o una cuenta de Claude Console si pagas por uso.
 - Claude ve el archivo que tienes abierto y el texto que seleccionas.
 
-**Error común:** esperar que pida permiso antes de cada cambio. Desde la versión 2.1.283 las conversaciones empiezan en modo
-automático. Para aprobar cada edición, cambia a modo Manual.
+**Error común:** esperar que pida permiso antes de cada cambio. Desde la versión 2.1.283 las conversaciones suelen empezar en
+modo automático. Para aprobar cada edición, cambia a modo Manual.
 
 **Comparación:**
 - App de escritorio: el autor dice que solo queda un chat (04:44–05:19). La documentación actual lo desmiente: tiene paneles de
