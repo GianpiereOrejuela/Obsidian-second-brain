@@ -1,0 +1,628 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pyyaml"]
+# ///
+"""Valida, enseña y aprueba las notas del segundo cerebro. El contrato de una nota está en FORMATO.md."""
+
+import argparse
+import calendar
+import datetime
+import difflib
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import unicodedata
+from pathlib import Path
+
+import yaml
+
+RAIZ = Path(__file__).resolve().parent.parent
+CARPETAS = ("borradores", "conocimientos", "fuentes")
+MAX_LINEAS = 80
+TRAMO_COPIADO = 12
+
+SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+ID_VIDEO = r"[A-Za-z0-9_-]{11}"
+FUENTE = re.compile(rf"\[\[({ID_VIDEO})\|(?:\d{{2}}|\d{{1,2}}:[0-5]\d):[0-5]\d\]\]")
+ENLACE = re.compile(r"\[\[(.*?)\]\]")
+PARTES = re.compile(r"\A---\n(.*?\n)---[ \t]*(?:\n|\Z)(.*)\Z", re.S)
+SELLOS = re.compile(r"^(?:aprobado|revisar)[ \t]*:.*\n(?:[ \t]+.*\n)*", re.M)
+LISTA_DE_FICHA = re.compile(rf"\s*(?:## Notas\s*(?:- \[\[{SLUG}\]\]\s*)*)?")
+MARCA_DE_TIEMPO = re.compile(r"\b\d{1,3}(?::\d{2}){1,2}\b")
+CORREO = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+RUTA_HOME = re.compile(r"(?<![\w.-])/home/(\w[\w.-]*)")
+HOME_GENERICOS = {"usuario", "user", "username", "node"}
+CLAVES = {
+    "llave privada PEM": re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"),
+    "clave de AWS": re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    "token de GitHub": re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{22,})"),
+    "clave de OpenAI o Anthropic": re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),
+    "token de Slack": re.compile(r"\b(?:xox[abposr]|xapp)-[A-Za-z0-9-]{10,}|hooks\.slack\.com/services/T\w+/B\w+/\w+"),
+    "clave de Google": re.compile(r"\b(?:AIza[A-Za-z0-9_-]{35}|GOCSPX-[A-Za-z0-9_-]{20,})"),
+    "JWT": re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{8,}"),
+}
+
+
+class Rechazo(Exception):
+    """Lo que impide seguir: una línea por fallo."""
+
+
+# Qué es privado
+
+
+def sin_acentos(texto):
+    separado = unicodedata.normalize("NFKD", texto.casefold())
+    # «Cf» son caracteres invisibles (como el guion opcional) que partirían una palabra sin que se vea.
+    return "".join(letra for letra in separado if unicodedata.category(letra) not in ("Mn", "Cf"))
+
+
+def aplanar(texto):
+    return " ".join(sin_acentos(texto).split())
+
+
+def carpeta_de_datos():
+    return Path(os.environ.get("APRENDER_DIR") or "~/.local/share/aprender").expanduser()
+
+
+def cargar_privadas():
+    """Las palabras privadas como (línea, texto aplanado). Sin una lista utilizable no se puede publicar."""
+    try:
+        texto = leer(carpeta_de_datos() / "privadas.txt")
+    except (OSError, UnicodeDecodeError) as error:
+        raise Rechazo(f"privadas.txt no se puede leer ({type(error).__name__}): no se publica nada") from error
+    terminos = [(n, aplanar(re.sub(r"(?:^|(?<=\s))#.*", "", linea))) for n, linea in enumerate(texto.splitlines(), 1)]
+    terminos = [(n, termino) for n, termino in terminos if termino]
+    if not terminos or "\0" in texto:
+        raise Rechazo("privadas.txt no tiene entradas utilizables: no se publica nada")
+    return terminos
+
+
+def privado(texto, terminos):
+    """Por qué `texto` no puede salir de este equipo. Los motivos nunca incluyen el valor hallado."""
+    motivos = [f"contiene una clave ({nombre})" for nombre, patron in CLAVES.items() if patron.search(texto)]
+    if any(nombre.rstrip(".-") not in HOME_GENERICOS for nombre in RUTA_HOME.findall(texto)):
+        motivos.append("contiene una ruta de /home con un nombre real")
+    plano = aplanar(texto)
+    motivos += [
+        f"contiene una palabra de la lista privada (línea {n} de privadas.txt)" for n, termino in terminos if termino in plano
+    ]
+    return motivos
+
+
+def nombrar(valor, terminos):
+    """Para los mensajes: un nombre o destino que fuera privado no se repite."""
+    return "«oculto»" if privado(valor, terminos) or CORREO.search(valor) else valor
+
+
+# Lectura y campos
+
+
+def leer(ruta):
+    return ruta.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+
+
+def leer_bytes(ruta):
+    return ruta.read_bytes() if ruta.is_file() else None
+
+
+def partir(texto):
+    partes = PARTES.match(texto)
+    return partes.groups() if partes else (None, texto)
+
+
+def leer_cabecera(texto):
+    """(campos, None) o (None, motivo)."""
+    cruda = partir(texto)[0]
+    if cruda is None:
+        return None, "no tiene cabecera YAML entre dos líneas ---"
+    try:
+        arbol = yaml.compose(cruda, Loader=yaml.SafeLoader)
+        campos = yaml.safe_load(cruda)
+    except (yaml.YAMLError, ValueError) as error:
+        # El mensaje de PyYAML cita la línea culpable, que podría ser privada: solo se da su número.
+        marca = getattr(error, "problem_mark", None)
+        return None, "YAML inválido" + (f" (línea {marca.line + 2})" if marca else "")
+    if not isinstance(campos, dict):
+        return None, "la cabecera no es una lista de campos"
+    claves = [clave.value for clave, _ in arbol.value]
+    if len(claves) != len(set(claves)):
+        return None, "campo repetido en la cabecera"
+    return campos, None
+
+
+def es_linea(valor):
+    return isinstance(valor, str) and bool(valor.strip()) and "\n" not in valor.strip()
+
+
+def es_lista_de(valor, vale):
+    return isinstance(valor, list) and all(isinstance(elemento, str) and vale(elemento) for elemento in valor)
+
+
+def es_tema(tema):
+    return tema == tema.lower() and bool(re.fullmatch(r"[\w/-]+", tema)) and any(letra.isalpha() for letra in tema)
+
+
+def es_relacion(valor):
+    return valor is None or es_lista_de(valor, re.compile(rf"\[\[{SLUG}\]\]").fullmatch)
+
+
+def es_url(valor):
+    return isinstance(valor, str) and bool(re.fullmatch(r"https://[^\s/?#]+\S*", valor))
+
+
+def es_fecha(valor):
+    return type(valor) is datetime.date
+
+
+RELACIONES = ("requiere", "complementa", "alternativa_a")
+SELLADOS = ("aprobado", "revisar")
+CAMPOS_NOTA = {
+    "title": es_linea,
+    "tipo": lambda valor: valor in ("tecnica", "concepto", "herramienta", "advertencia"),
+    "tags": lambda valor: es_lista_de(valor, es_tema),
+    "para_que": es_linea,
+    "cuando_usar": es_linea,
+    "cuando_no": es_linea,
+    **dict.fromkeys(RELACIONES, es_relacion),
+    "fuentes": lambda valor: es_lista_de(valor, FUENTE.fullmatch),
+    "contrastado": lambda valor: valor == "solo-video" or es_url(valor),
+    **dict.fromkeys(SELLADOS, es_fecha),
+}
+CAMPOS_FICHA = {"title": es_linea, "canal": es_linea, "fecha": es_fecha, "url": es_url}
+
+
+def revisar_campos(campos, reglas, terminos, opcionales=()):
+    motivos = [f"campo «{nombrar(str(clave), terminos)}» no permitido" for clave in campos if clave not in reglas]
+    for clave, vale in reglas.items():
+        valor = campos.get(clave)
+        if valor is None and clave in opcionales:
+            continue
+        if clave not in campos:
+            motivos.append(f"falta el campo «{clave}»")
+        elif clave not in RELACIONES and (valor in (None, []) or (isinstance(valor, str) and not valor.strip())):
+            motivos.append(f"campo «{clave}» vacío")
+        elif not vale(valor):
+            motivos.append(f"campo «{clave}» con tipo o valor no permitido (ver FORMATO.md)")
+    return motivos
+
+
+def revisar_nota(campos, terminos, borrador=False):
+    motivos = revisar_campos(campos, CAMPOS_NOTA, terminos, SELLADOS if borrador else ())
+    if [clave for clave in campos if clave in CAMPOS_NOTA] != [clave for clave in CAMPOS_NOTA if clave in campos]:
+        motivos.append("los campos no van en el orden de FORMATO.md")
+    return motivos
+
+
+def videos_citados(campos):
+    fuentes = campos.get("fuentes")
+    coincidencias = [FUENTE.fullmatch(str(fuente)) for fuente in fuentes] if isinstance(fuentes, list) else []
+    return {coincidencia.group(1) for coincidencia in coincidencias if coincidencia}
+
+
+# Contenido: privacidad, enlaces y copia
+
+
+def valores(dato):
+    """Los textos ya interpretados de una cabecera: un escape de YAML no debe esconder nada."""
+    if isinstance(dato, dict):
+        dato = [*dato.keys(), *dato.values()]
+    if isinstance(dato, list):
+        return [texto for elemento in dato for texto in valores(elemento)]
+    return [dato] if isinstance(dato, str) else []
+
+
+def palabras(texto):
+    limpio = MARCA_DE_TIEMPO.sub(" ", sin_acentos(texto)).replace("'", "").replace("’", "")
+    return re.findall(r"[^\W_]+", limpio)
+
+
+def tramos(texto):
+    lista = palabras(texto)
+    return {tuple(lista[i : i + TRAMO_COPIADO]) for i in range(len(lista) - TRAMO_COPIADO + 1)}
+
+
+def transcripcion(video):
+    """El texto hablado del video, sin los títulos de capítulo, o None si no está disponible."""
+    try:
+        texto = leer(carpeta_de_datos() / "trabajo" / video / "transcript.md")
+    except (OSError, UnicodeDecodeError):
+        return None
+    partes = re.split(r"^## Transcript[ \t]*$", texto, maxsplit=1, flags=re.M)
+    hablado = "\n".join(linea for linea in partes[-1].split("\n") if not linea.startswith("#"))
+    return hablado if len(partes) == 2 and palabras(hablado) else None
+
+
+def revisar_contenido(ruta, texto, campos, terminos):
+    textos = [ruta, texto, *valores(campos)]
+    motivos = [motivo for parte in textos for motivo in privado(parte, terminos)]
+    if any(CORREO.search(parte) for parte in textos):
+        motivos.append("contiene un correo")
+    return list(dict.fromkeys(motivos))
+
+
+def revisar_enlaces(texto, campos, destinos, borradores, terminos):
+    motivos = []
+    for parte in [texto, *valores(campos)]:
+        for enlace in ENLACE.findall(parte):
+            destino = re.split(r"\\?[|#]", enlace, maxsplit=1)[0].strip()
+            if destino in destinos:
+                continue
+            oculto = nombrar(destino, terminos)
+            if destino in borradores:
+                motivos.append(f"el enlace [[{oculto}]] apunta a un borrador")
+            else:
+                motivos.append(f"enlace roto [[{oculto}]]")
+    return list(dict.fromkeys(motivos))
+
+
+def revisar_copia(texto, campos, videos):
+    """(videos copiados, videos sin transcripción con la que comparar)."""
+    propios = [tramos(parte) for parte in [texto, *valores(campos)]]
+    copiados, sin_transcripcion = [], []
+    for video in sorted(videos):
+        hablado = transcripcion(video)
+        if hablado is None:
+            sin_transcripcion.append(video)
+        else:
+            del_video = tramos(hablado)
+            if any(propio & del_video for propio in propios):
+                copiados.append(video)
+    motivos = [f"copia {TRAMO_COPIADO} o más palabras seguidas de la transcripción del video {video}" for video in copiados]
+    return motivos, sin_transcripcion
+
+
+def revisar_largo(texto):
+    lineas = len(texto.splitlines())
+    return [f"tiene {lineas} líneas; el tope es {MAX_LINEAS}"] if lineas > MAX_LINEAS else []
+
+
+def revisar_ficha(texto, campos, motivo, terminos):
+    if campos is None:
+        return [motivo, *revisar_contenido("", texto, {}, terminos)]
+    motivos = revisar_campos(campos, CAMPOS_FICHA, terminos)
+    if not LISTA_DE_FICHA.fullmatch(partir(texto)[1]):
+        motivos.append("la ficha solo lleva cabecera: la lista de notas la escribe cerebro.py")
+    return motivos + revisar_contenido("", texto, campos, terminos)
+
+
+# El repositorio
+
+
+def atajos(terminos):
+    rutas = [RAIZ / "INDICE.md", *(RAIZ / carpeta for carpeta in CARPETAS)]
+    rutas += [ruta for carpeta in CARPETAS for ruta in (RAIZ / carpeta).rglob("*")]
+    return [
+        f"{nombrar(str(ruta.relative_to(RAIZ)), terminos)}: es un enlace simbólico" for ruta in rutas if ruta.is_symlink()
+    ]
+
+
+def archivos_de(carpeta, patron, terminos):
+    """([(nombre, ruta)], fallos) de los Markdown publicados en una carpeta."""
+    validos, fallos = [], []
+    for ruta in sorted((RAIZ / carpeta).glob("*")):
+        # Los ocultos (.gitkeep, ajustes de Obsidian) no son notas; si se suben, los revisa el control del push.
+        if ruta.name.startswith("."):
+            continue
+        if ruta.is_file() and ruta.suffix == ".md" and re.fullmatch(patron, ruta.stem):
+            validos.append((ruta.stem, ruta))
+        else:
+            fallos.append(f"{carpeta}/{nombrar(ruta.name, terminos)}: nombre o tipo de archivo no permitido")
+    return validos, fallos
+
+
+def leer_publicadas(terminos):
+    """({slug: (campos, texto)}, fallos de nombre o de cabecera)."""
+    archivos, fallos = archivos_de("conocimientos", SLUG, terminos)
+    notas = {}
+    for slug, ruta in archivos:
+        etiqueta = nombrar(f"conocimientos/{slug}.md", terminos)
+        try:
+            texto = leer(ruta)
+        except UnicodeDecodeError:
+            fallos.append(f"{etiqueta}: no es texto UTF-8")
+            continue
+        campos, motivo = leer_cabecera(texto)
+        motivos = [motivo] if campos is None else revisar_nota(campos, terminos)
+        fallos += [f"{etiqueta}: {motivo}" for motivo in motivos]
+        notas[slug] = (None if motivos else campos, texto)
+    return notas, fallos
+
+
+def generar_indice(notas):
+    temas = {}
+    for slug, (campos, _) in sorted(notas.items()):
+        temas.setdefault(campos["tags"][0], []).append(
+            f"- [[{slug}]]: {campos['para_que'].strip()} · Cuándo usar: {campos['cuando_usar'].strip()}\n"
+        )
+    bloques = [f"\n## {tema}\n\n{''.join(lineas)}" for tema, lineas in sorted(temas.items())]
+    aviso = "# Índice\n\n<!-- Lo genera scripts/cerebro.py. No se edita a mano. -->\n"
+    return aviso + ("".join(bloques) or "\nTodavía no hay notas.\n")
+
+
+# Publicar
+
+
+def seis_meses_despues(fecha):
+    anios, mes = divmod(fecha.month - 1 + 6, 12)
+    anio, mes = fecha.year + anios, mes + 1
+    return fecha.replace(year=anio, month=mes, day=min(fecha.day, calendar.monthrange(anio, mes)[1]))
+
+
+def sellar(texto, campos):
+    """La nota tal como se publicará: la del borrador con sus dos fechas al final de la cabecera."""
+    cabecera, cuerpo = partir(texto)
+    hoy = datetime.date.today()
+    revisar = campos.get("revisar") or seis_meses_despues(hoy)
+    sellado = f"---\n{SELLOS.sub('', cabecera)}aprobado: {hoy}\nrevisar: {revisar}\n---\n{cuerpo}"
+    return sellado if sellado.endswith("\n") else f"{sellado}\n"
+
+
+def leer_borrador(slug, terminos):
+    """(texto, campos) del borrador, tras las comprobaciones sin las que no tiene sentido seguir."""
+    if not re.fullmatch(SLUG, slug):
+        raise Rechazo(f"slug mal formado: {nombrar(slug, terminos)}")
+    if fallos := atajos(terminos):
+        raise Rechazo(*fallos)
+    ruta = RAIZ / "borradores" / f"{slug}.md"
+    etiqueta = nombrar(f"borradores/{slug}.md", terminos)
+    if not ruta.is_file():
+        raise Rechazo(f"{etiqueta}: no existe el borrador")
+    try:
+        texto = leer(ruta)
+    except UnicodeDecodeError as error:
+        raise Rechazo(f"{etiqueta}: no es texto UTF-8") from error
+    campos, motivo = leer_cabecera(texto)
+    if campos is None:
+        motivos = [motivo, *revisar_contenido(f"{slug}.md", texto, {}, terminos)]
+        raise Rechazo(*(f"{etiqueta}: {motivo}" for motivo in motivos))
+    return texto, campos
+
+
+def preparar(slug, terminos):
+    """Valida un borrador y devuelve todo lo que publicaría `aprobar`: los bytes exactos de cada archivo."""
+    texto, campos = leer_borrador(slug, terminos)
+    motivos = revisar_nota(campos, terminos, borrador=True)
+    final = texto
+    if not motivos:
+        final = sellar(texto, campos)
+        sellados, _ = leer_cabecera(final)
+        if sellados is None or {**sellados, **dict.fromkeys(SELLADOS)} != {**campos, **dict.fromkeys(SELLADOS)}:
+            motivos.append("no se pueden añadir las fechas a esta cabecera: escríbela como en FORMATO.md")
+
+    publicadas, fallos = leer_publicadas(terminos)
+    anterior = publicadas.get(slug, (None, None))[0]
+    citados = videos_citados(campos)
+    con_ficha_nueva = {video for video in citados if (RAIZ / "borradores" / "fuentes" / f"{video}.md").is_file()}
+    destinos = set(publicadas) | {slug} | con_ficha_nueva | {ruta.stem for ruta in (RAIZ / "fuentes").glob("*.md")}
+    borradores = {ruta.stem for ruta in (RAIZ / "borradores").glob("*.md")}
+    fichas, retirar = {}, [RAIZ / "borradores" / f"{slug}.md"]
+    for video in sorted(citados | videos_citados(anterior or {})):
+        nueva = RAIZ / "borradores" / "fuentes" / f"{video}.md"
+        ruta = nueva if video in con_ficha_nueva else RAIZ / "fuentes" / f"{video}.md"
+        etiqueta = nombrar(str(ruta.relative_to(RAIZ)), terminos)
+        if not ruta.is_file():
+            if video in citados:
+                fallos.append(f"{etiqueta}: falta la ficha del video (borradores/fuentes/)")
+            continue
+        texto_ficha = leer(ruta)
+        campos_ficha, motivo = leer_cabecera(texto_ficha)
+        problemas = revisar_ficha(texto_ficha, campos_ficha, motivo, terminos)
+        # Solo la cabecera: la lista de notas de la ficha se genera de nuevo.
+        problemas += revisar_enlaces(partir(texto_ficha)[0] or "", campos_ficha, destinos, borradores, terminos)
+        if video in citados:
+            problemas += revisar_copia(texto_ficha, campos_ficha, [video])[0]
+        fallos += [f"{etiqueta}: {problema}" for problema in problemas]
+        fichas[video] = partir(texto_ficha)[0]
+        if ruta == nueva:
+            retirar.append(nueva)
+
+    copiados, sin_transcripcion = revisar_copia(final, campos, citados)
+    motivos += revisar_largo(final)
+    motivos += revisar_contenido(f"{slug}.md", final, campos, terminos)
+    motivos += revisar_enlaces(final, campos, destinos, borradores, terminos)
+    motivos += copiados + [f"falta la transcripción del video {video}: no se puede aprobar" for video in sin_transcripcion]
+    etiqueta = nombrar(f"borradores/{slug}.md", terminos)
+    fallos = [f"{etiqueta}: {motivo}" for motivo in motivos] + fallos
+    if fallos:
+        raise Rechazo(*fallos)
+
+    notas = {**publicadas, slug: (leer_cabecera(final)[0], final)}
+    archivos = {f"conocimientos/{slug}.md": final.encode()}
+    for video, cabecera in fichas.items():
+        lista = "".join(f"- [[{nota}]]\n" for nota, (datos, _) in sorted(notas.items()) if video in videos_citados(datos))
+        archivos[f"fuentes/{video}.md"] = f"---\n{cabecera}---\n\n## Notas\n\n{lista}".encode()
+    archivos["INDICE.md"] = generar_indice(notas).encode()
+    # Lo generado arrastra texto de otras notas: también tiene que estar limpio hoy.
+    fallos = [
+        f"{nombrar(ruta, terminos)}: {motivo}"
+        for ruta, datos in archivos.items()
+        for motivo in revisar_contenido(ruta, datos.decode(), {}, terminos)
+    ]
+    if fallos:
+        raise Rechazo(*fallos)
+    return {"archivos": archivos, "retirar": retirar, "reemplaza": anterior is not None, "titulo": campos["title"].strip()}
+
+
+def revisar_publicado(terminos):
+    """Todo `conocimientos/`, `fuentes/` e `INDICE.md`. Devuelve los avisos de lo que no se pudo comprobar."""
+    if fallos := atajos(terminos):
+        raise Rechazo(*fallos)
+    notas, fallos = leer_publicadas(terminos)
+    completas = all(campos is not None for campos, _ in notas.values())
+    fichas, mas_fallos = archivos_de("fuentes", ID_VIDEO, terminos)
+    fallos += mas_fallos
+    destinos = set(notas) | {video for video, _ in fichas}
+    borradores = {ruta.stem for ruta in (RAIZ / "borradores").glob("*.md")}
+    revisados, sin_transcripcion = [], set()
+    for slug, (campos, texto) in notas.items():
+        motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, campos or {}, terminos)
+        revisados.append((f"conocimientos/{slug}.md", texto, campos or {}, videos_citados(campos or {}), motivos))
+    for video, ruta in fichas:
+        try:
+            texto = leer(ruta)
+        except UnicodeDecodeError:
+            fallos.append(f"fuentes/{video}.md: no es texto UTF-8")
+            continue
+        campos, motivo = leer_cabecera(texto)
+        motivos = revisar_ficha(texto, campos, motivo, terminos)
+        revisados.append((f"fuentes/{video}.md", texto, campos or {}, {video}, motivos))
+    for ruta, texto, campos, videos, motivos in revisados:
+        copiados, faltan = revisar_copia(texto, campos, videos)
+        sin_transcripcion |= set(faltan)
+        motivos += revisar_enlaces(texto, campos, destinos, borradores, terminos) + copiados
+        fallos += [f"{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
+    if completas:
+        indice = leer_bytes(RAIZ / "INDICE.md")
+        if indice != generar_indice(notas).encode():
+            fallos.append("INDICE.md: no está al día (uv run scripts/cerebro.py indice)")
+        fallos += [f"INDICE.md: {motivo}" for motivo in privado((indice or b"").decode(errors="replace"), terminos)]
+    if fallos:
+        raise Rechazo(*fallos)
+    return [f"aviso: sin transcripción del video {video}, no se comprobó la copia" for video in sorted(sin_transcripcion)]
+
+
+def huella(archivos):
+    suma = hashlib.sha256()
+    for ruta, datos in sorted(archivos.items()):
+        suma.update(f"{ruta}\0{len(datos)}\0".encode() + datos)
+    return suma.hexdigest()
+
+
+def git(*args):
+    """La salida de git. Las rutas se toman al pie de la letra y van siempre detrás de `--`."""
+    resultado = subprocess.run(
+        ["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(RAIZ), *args], capture_output=True
+    )
+    if resultado.returncode != 0:
+        detalle = (resultado.stderr or resultado.stdout).decode(errors="replace").strip()
+        raise Rechazo(f"git {args[0]} falló: {detalle}")
+    return resultado.stdout
+
+
+def nombres(salida):
+    """Las rutas de una salida de git con `-z`."""
+    return {ruta.decode(errors="surrogateescape") for ruta in salida.split(b"\0") if ruta}
+
+
+def publicar(archivos, mensaje):
+    """Escribe y hace un solo commit con exactamente `archivos`. Si algo falla, deja todo como estaba."""
+    if nombres(git("diff", "--cached", "--name-only", "-z")):
+        raise Rechazo("hay algo en el área de preparación de git: haz su commit o retíralo antes de aprobar")
+    if git("status", "--porcelain", "-z", "--untracked-files=all", "--", "conocimientos", "fuentes", "INDICE.md"):
+        raise Rechazo("hay cambios sin commit en conocimientos/, fuentes/ o INDICE.md: el commit tocaría algo ajeno")
+    cambian = {ruta: datos for ruta, datos in archivos.items() if leer_bytes(RAIZ / ruta) != datos}
+    if not cambian:
+        raise Rechazo("no hay nada que publicar: ya está así")
+    antes = git("rev-parse", "HEAD").decode().strip()
+    previos = {ruta: leer_bytes(RAIZ / ruta) for ruta in cambian}
+    try:
+        for ruta, datos in cambian.items():
+            (RAIZ / ruta).write_bytes(datos)
+        git("add", "--", *cambian)
+        git("commit", "-q", "-m", mensaje, "--", *cambian)
+        # Un hook de git puede reescribir o añadir archivos: lo que quedó tiene que ser lo que se aprobó.
+        tocados = nombres(git("diff", "--name-only", "-z", "--no-renames", antes, "HEAD"))
+        if tocados != set(cambian) or any(git("cat-file", "blob", f"HEAD:{r}") != datos for r, datos in cambian.items()):
+            raise Rechazo("el commit no quedó como se aprobó (¿lo cambia un hook de git?): no se publica")
+    except BaseException:
+        restaurar(antes, previos)
+        raise
+
+
+def restaurar(antes, previos):
+    for ruta, datos in previos.items():
+        if leer_bytes(RAIZ / ruta) == datos:
+            continue
+        if datos is None:
+            (RAIZ / ruta).unlink()
+        else:
+            (RAIZ / ruta).write_bytes(datos)
+    if git("rev-parse", "HEAD").decode().strip() != antes:
+        git("update-ref", "HEAD", antes)
+    # El área de preparación estaba vacía antes de empezar: lo que haya ahora es de este intento.
+    if preparados := nombres(git("diff", "--cached", "--name-only", "-z", "--no-renames")):
+        git("reset", "-q", antes, "--", *preparados)
+
+
+# Órdenes
+
+
+def validar(slug):
+    terminos = cargar_privadas()
+    if slug:
+        preparar(slug, terminos)
+    else:
+        for aviso in revisar_publicado(terminos):
+            print(aviso, file=sys.stderr)
+    print("Sin fallos.")
+
+
+def mostrar(slug):
+    plan = preparar(slug, cargar_privadas())
+    nota = f"conocimientos/{slug}.md"
+    print(f"Reemplaza la nota existente {nota}" if plan["reemplaza"] else f"Crea la nota nueva {nota}")
+    for ruta, datos in plan["archivos"].items():
+        if ruta != "INDICE.md":
+            print(f"\n=== {ruta} ===\n{datos.decode()}", end="")
+    previo = leer_bytes(RAIZ / "INDICE.md") or b""
+    print("\n=== INDICE.md (cambios) ===")
+    sys.stdout.writelines(
+        difflib.unified_diff(
+            previo.decode().splitlines(keepends=True),
+            plan["archivos"]["INDICE.md"].decode().splitlines(keepends=True),
+            "INDICE.md actual",
+            "INDICE.md nuevo",
+        )
+    )
+    suma = huella(plan["archivos"])
+    print(f"\nHuella: {suma}\nPara publicar: uv run scripts/cerebro.py aprobar {slug} --huella {suma}")
+
+
+def aprobar(slug, huella_vista):
+    plan = preparar(slug, cargar_privadas())
+    if huella(plan["archivos"]) != huella_vista:
+        raise Rechazo("la huella no coincide: algo cambió desde `mostrar`. Vuelve a mostrar y revisa")
+    publicar(plan["archivos"], f"nota: {plan['titulo']}")
+    for borrador in plan["retirar"]:
+        borrador.unlink()
+    print(f"Publicada: conocimientos/{slug}.md")
+
+
+def indice():
+    terminos = cargar_privadas()
+    notas, fallos = leer_publicadas(terminos)
+    if fallos := atajos(terminos) + fallos:
+        raise Rechazo(*fallos)
+    (RAIZ / "INDICE.md").write_bytes(generar_indice(notas).encode())
+
+
+def main():
+    analizador = argparse.ArgumentParser(description=__doc__)
+    ordenes = analizador.add_subparsers(required=True)
+
+    def orden(nombre, ayuda, ejecutar):
+        nueva = ordenes.add_parser(nombre, help=ayuda)
+        nueva.set_defaults(ejecutar=ejecutar)
+        return nueva
+
+    orden("validar", "revisa un borrador, o todo lo publicado", lambda a: validar(a.slug)).add_argument("slug", nargs="?")
+    orden("mostrar", "enseña lo que se publicaría y su huella", lambda a: mostrar(a.slug)).add_argument("slug")
+    orden_aprobar = orden("aprobar", "publica un borrador en un commit", lambda a: aprobar(a.slug, a.huella))
+    orden_aprobar.add_argument("slug")
+    orden_aprobar.add_argument("--huella", required=True)
+    orden("indice", "genera INDICE.md", lambda a: indice())
+    args = analizador.parse_args()
+    try:
+        args.ejecutar(args)
+    except Rechazo as rechazo:
+        print("\n".join(rechazo.args), file=sys.stderr)
+        sys.exit(1)
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"no se pudo completar: {error}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
