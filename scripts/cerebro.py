@@ -108,8 +108,12 @@ def nombrar(valor, terminos):
 # Lectura y campos
 
 
+def decodificar(datos):
+    return datos.decode("utf-8-sig").replace("\r\n", "\n")
+
+
 def leer(ruta):
-    return ruta.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+    return decodificar(ruta.read_bytes())
 
 
 def leer_bytes(ruta):
