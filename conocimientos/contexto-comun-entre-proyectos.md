@@ -34,7 +34,7 @@ cualquiera de ellos, Claude Code lee también ese archivo.
 **Valores (documentación oficial, diciembre de 2026):**
 - Carga el `CLAUDE.md` de la carpeta actual y los de las carpetas de arriba, salvo la raíz del disco. El más cercano se lee al final.
 - Menos de 200 líneas por archivo: si es más largo, gasta contexto y se sigue peor.
-- Lo que valga para todo tu equipo, sin mover carpetas: `~/.claude/CLAUDE.md`.
+- Lo que valga para todos los proyectos de tu ordenador, sin mover carpetas: `~/.claude/CLAUDE.md`.
 
 **Errores comunes:**
 - Creer que la carpeta basta. Sin el `CLAUDE.md` común, los proyectos siguen aislados.
