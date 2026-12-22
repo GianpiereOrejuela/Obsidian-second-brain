@@ -146,6 +146,41 @@ class Enlaces(Cerebro):
         self.borrador("segunda", nota(f"Sigue a [[reintentos#Cómo|la anterior]], de [[{VIDEO}]].\n"))
         self.assertEqual(self.cerebro("validar", "segunda").returncode, 0)
 
+    def test_dentro_de_codigo_no_es_un_enlace(self):
+        cuerpos = {
+            "en línea": "Usa `[[ -f x ]]` en bash y ``[[ a ` b ]]`` también.",
+            "bloque": '```bash\nif [[ -f x ]]; then echo; fi\n```\n\n~~~json\n"main": [[{"node": "A"}]]\n~~~',
+            "en una lista": "1. Prueba:\n\n   ```bash\n   [[ -f x ]]\n   ```",
+            "en una cita": "> [!tip]\n> ```bash\n> [[ -f x ]]\n> ```",
+            "bloque con más comillas": "````md\n```\n[[no-existe]]\n```\n````",
+            "bloque sin cerrar": "```bash\n[[ -f x ]]",
+        }
+        for caso, anadido in cuerpos.items():
+            with self.subTest(caso):
+                self.borrador(texto=nota(CUERPO + anadido + "\n"))
+                resultado = self.cerebro("validar", "reintentos")
+                self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_en_codigo_dentro_de_la_cabecera_se_publica(self):
+        self.borrador(texto=nota(para_que="Comprobar con `[[ -f x ]]` que el archivo existe."))
+        self.aprobar()
+        resultado = self.cerebro("validar")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_fuera_del_codigo_sigue_siendo_un_enlace(self):
+        cuerpos = {
+            "tras un bloque": "```\nx\n```\n[[no-existe]]",
+            "junto a código": "`a` [[no-existe]] `b`",
+            "entre comillas sueltas": "Una ` suelta.\n- [[no-existe]]\n- Otra ` suelta.",
+            "comillas escapadas": "\\`[[no-existe]]\\`",
+            "no abre un bloque": "``` a ``` y después:\n[[no-existe]]",
+            "la cita se acabó": "> ```\n> x\n\n[[no-existe]]",
+        }
+        for caso, anadido in cuerpos.items():
+            with self.subTest(caso):
+                self.borrador(texto=nota(CUERPO + anadido + "\n"))
+                self.rechaza("enlace roto [[no-existe]]")
+
     def test_sin_slug_detecta_un_enlace_roto_publicado(self):
         self.borrador()
         self.aprobar()
@@ -210,6 +245,15 @@ class Contenido(Cerebro):
         self.borrador("zorro", nota(CUERPO + "[[zorro-rojo]]\n"))
         salida = self.rechaza("enlace roto", slug="zorro")
         self.assertNotIn("zorro", salida)
+
+    def test_dentro_de_codigo_tambien_se_revisa(self):
+        for anadido, motivo in (
+            (PRIVADA, "palabra de la lista privada"),
+            (CLAVES["clave de AWS"], "contiene una clave"),
+            (DOCE, "copia 12 o más palabras"),
+        ):
+            with self.subTest(motivo):
+                self.cuerpo(f"```\n{anadido}\n```\n\n`{anadido}`", motivo)
 
 
 class ListaPrivada(Cerebro):

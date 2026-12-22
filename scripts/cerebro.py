@@ -27,6 +27,9 @@ SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 ID_VIDEO = r"[A-Za-z0-9_-]{11}"
 FUENTE = re.compile(rf"\[\[({ID_VIDEO})\|(?:\d{{2}}|\d{{1,2}}:[0-5]\d):[0-5]\d\]\]")
 ENLACE = re.compile(r"\[\[(.*?)\]\]")
+# Un bloque de código puede ir en una cita o en una lista. El código en línea se mira línea a línea: ante la duda, es un enlace.
+ABRE_BLOQUE = re.compile(r"[ \t]*((?:>[ \t]*)*)(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}(?=[^`]*$)|~{3,})")
+CODIGO_EN_LINEA = re.compile(r"(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)")
 PARTES = re.compile(r"\A---\n(.*?\n)---[ \t]*(?:\n|\Z)(.*)\Z", re.S)
 SELLOS = re.compile(r"^(?:aprobado|revisar)[ \t]*:.*\n(?:[ \t]+.*\n)*", re.M)
 LISTA_DE_FICHA = re.compile(rf"\s*(?:## Notas\s*(?:- \[\[{SLUG}\]\]\s*)*)?")
@@ -242,10 +245,32 @@ def revisar_contenido(ruta, texto, campos, terminos):
     return list(dict.fromkeys(motivos))
 
 
+def sin_codigo(texto):
+    """El texto sin sus bloques ni tramos de código: ahí un [[…]] no es un enlace, como en Obsidian."""
+    fuera, bloque = [], None
+    for linea in texto.split("\n"):
+        if bloque:
+            cierre, en_cita = bloque
+            if not en_cita or linea.lstrip().startswith(">"):
+                if cierre.fullmatch(linea):
+                    bloque = None
+                continue
+            bloque = None  # se acabó la cita, y con ella su bloque
+        if apertura := ABRE_BLOQUE.match(linea):
+            cita, marca = apertura.groups()
+            margen = r"[ \t]*(?:>[ \t]*)+" if cita else r"[ \t]*"
+            bloque = re.compile(rf"{margen}{marca[0]}{{{len(marca)},}}[ \t]*"), bool(cita)
+        else:
+            fuera.append(CODIGO_EN_LINEA.sub(" ", linea))
+    return "\n".join(fuera)
+
+
 def revisar_enlaces(texto, campos, destinos, borradores, terminos):
     motivos = []
-    for parte in [texto, *valores(campos)]:
-        for enlace in ENLACE.findall(parte):
+    cabecera, cuerpo = partir(texto)
+    # Por separado: un bloque abierto en la cabecera no puede tapar el cuerpo.
+    for parte in [cabecera or "", cuerpo, *valores(campos)]:
+        for enlace in ENLACE.findall(sin_codigo(parte)):
             destino = re.split(r"\\?[|#]", enlace, maxsplit=1)[0].strip()
             if destino in destinos:
                 continue
