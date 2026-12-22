@@ -176,6 +176,9 @@ def escribir_borradores(propuestas, video, ficha, duracion):
         for numero, propuesta in enumerate(propuestas, 1):
             if isinstance(propuesta, dict) and isinstance(propuesta.get("cuerpo"), str):
                 propuesta = {**propuesta, "cuerpo": propuesta["cuerpo"].replace("\r\n", "\n")}
+            # Las reglas prohíben añadir lo que el video no dice, así que el modelo lo deja vacío; la persona lo completa luego.
+            if isinstance(propuesta, dict) and isinstance(cuando_no := propuesta.get("cuando_no"), str) and not cuando_no.strip(" "):
+                propuesta = {**propuesta, "cuando_no": "El video no lo dice."}
             motivos = revisar(propuesta, video, duracion)
             if not motivos:
                 try:
