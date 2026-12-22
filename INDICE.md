@@ -12,3 +12,7 @@
 - [[memoria-entre-sesiones]]: No tener que explicar de nuevo en cada sesión lo que ya le contaste a Claude Code. · Cuándo usar: Cuando repites correcciones, preferencias o decisiones que Claude Code ya debería conocer.
 - [[planificar-antes-de-ejecutar]]: Decidir tú lo importante antes de que el agente escriba código, y no después. · Cuándo usar: Cuando el encargo es amplio y deja decisiones abiertas, como «añade inicio de sesión».
 - [[repartir-trabajo-entre-subagentes]]: Hacer varias tareas independientes a la vez y mantener tu conversación limpia. · Cuándo usar: Cuando las tareas no dependen entre sí, generan mucha salida o quieres una revisión de alguien que no vio el trabajo.
+
+## google-flow
+
+- [[crear-y-corregir-imagenes-en-flow]]: Sacar una buena imagen, como una miniatura, y corregirla sin empezar de cero. · Cuándo usar: Cuando quieres comparar varias opciones y retocar la mejor, o preparar las imágenes de un video.

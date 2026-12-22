@@ -1,0 +1,10 @@
+---
+title: 'Google Flow 2026 para PRINCIPIANTES: guía completa paso a paso'
+canal: Alan Daitch
+fecha: 2026-06-30
+url: https://www.youtube.com/watch?v=wfK9j_cYR_A
+---
+
+## Notas
+
+- [[crear-y-corregir-imagenes-en-flow]]
