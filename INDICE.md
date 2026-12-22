@@ -6,6 +6,7 @@
 
 - [[claude-code-en-vs-code-visibilidad]]: Conversar con Claude Code y, a la vez, ver los archivos y el estado del proyecto. · Cuándo usar: Al desarrollar con Claude Code webs, agentes, automatizaciones u otras aplicaciones.
 - [[contexto-comun-entre-proyectos]]: Que Claude Code conozca tus reglas y tus otros proyectos sin explicárselo en cada uno. · Cuándo usar: Cuando tienes varios proyectos en tu equipo y repites en cada uno las mismas explicaciones.
+- [[crear-una-skill]]: Escribir un procedimiento una vez y lanzarlo con una orden, sin volver a explicarlo. · Cuándo usar: Cuando pegas en el chat las mismas instrucciones, una lista de control o un proceso de varios pasos.
 - [[cuidar-el-contexto-de-la-sesion]]: Que Claude responda bien en sesiones largas y no gastes de más en releer lo que ya no hace falta. · Cuándo usar: Al cambiar de tarea en la misma sesión, cuando se alarga mucho o cuando repite el mismo error.
 - [[memoria-entre-sesiones]]: No tener que explicar de nuevo en cada sesión lo que ya le contaste a Claude Code. · Cuándo usar: Cuando repites correcciones, preferencias o decisiones que Claude Code ya debería conocer.
 - [[planificar-antes-de-ejecutar]]: Decidir tú lo importante antes de que el agente escriba código, y no después. · Cuándo usar: Cuando el encargo es amplio y deja decisiones abiertas, como «añade inicio de sesión».

@@ -7,5 +7,6 @@ url: https://www.youtube.com/watch?v=Bf7hfpItrDk
 
 ## Notas
 
+- [[crear-una-skill]]
 - [[cuidar-el-contexto-de-la-sesion]]
 - [[planificar-antes-de-ejecutar]]
