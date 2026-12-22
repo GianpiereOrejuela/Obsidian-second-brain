@@ -1,22 +1,145 @@
 # Obsidian Second Brain
 
 Un segundo cerebro en Markdown del que también aprende Claude Code.
+Le pasas un video, Claude propone notas cortas con sus técnicas y tú apruebas las que valen la pena.
+Después, cuando construyes algo, Claude busca las notas que aplican y te dice cuáles usó.
 
-La idea: le pasas un tutorial en video, Claude saca las técnicas que valen la pena, tú apruebas las que te sirven y quedan guardadas
-como notas. Después, cuando construyes una automatización o un agente de IA, Claude consulta esas notas y te dice cuál usó.
+## Requisitos
 
-> **En construcción.** Todavía no hay nada que instalar. Aquí irán las notas y el flujo completo para que puedas replicarlo.
+- Linux.
+- [Claude Code](https://code.claude.com/docs/en/setup) con la sesión iniciada.
+- `git`, `ffmpeg`, `uv` y `node`. Si falta alguno, el paso 2 lo dice y explica cómo instalarlo.
 
-## Qué vas a encontrar
+## Uso en 3 pasos
 
-- **Notas cortas**, una técnica por nota: para qué sirve, cuándo usarla, cuándo no, con qué se relaciona y de qué minuto de qué video sale.
-- **El método**: las skills de Claude Code y los scripts para crear tu propio segundo cerebro, con tus videos y tus notas.
-- **Una carpeta normal de Markdown**, que puedes abrir en [Obsidian](https://obsidian.md) para ver las relaciones entre notas.
+**1. Clona el repo.** Si vas a subir tus notas a tu GitHub, haz antes un fork y clona el tuyo.
 
-## Principios
+```bash
+git clone https://github.com/GianpiereOrejuela/Obsidian-second-brain.git
+cd Obsidian-second-brain
+```
 
-- Nada se publica sin que una persona lo lea y lo apruebe.
-- Cada nota cita su fuente. No se publican transcripciones ni capturas de los videos: las ideas van explicadas con palabras propias.
+**2. Prepara tu máquina.** Primero dice qué va a hacer y pregunta. Se puede repetir: solo hace lo que falte.
+
+```bash
+bash scripts/preparar.sh
+```
+
+Instala `yt-dlp` y [claudetube](https://github.com/moazessam376-dev/claudetube) en `~/.local/share/aprender/`, y activa en este
+repo un control antes de cada `git push`.
+
+Después abre `~/.local/share/aprender/privadas.txt` y escribe las palabras que nunca deben publicarse, una por línea: clientes,
+proyectos, personas, dominios, nombres de tus máquinas. **Con la lista vacía no se publica nada.**
+
+**3. Aprende de un video.** Abre Claude Code en la carpeta del repo y pásale la URL.
+
+```bash
+claude
+```
+
+```text
+/aprender <URL del video>
+```
+
+Claude te pregunta para qué quieres aprenderlo. Saca la transcripción sin meterla en la conversación, un modelo aislado propone
+borradores en `borradores/` y Claude te enseña cada uno entero. Solo con tu «sí» pasa a `conocimientos/`, en un commit. No hace
+push.
+
+Si el video no tiene subtítulos hace falta Whisper, que descarga varios gigas: `bash scripts/preparar.sh --audio`. Si YouTube
+bloquea, se para: no se usan cookies ni se insiste.
+
+El formato de una nota está en [FORMATO.md](FORMATO.md). También puedes escribir un borrador a mano en `borradores/<slug>.md`,
+revisarlo con `uv run scripts/cerebro.py validar <slug>`, leerlo con `uv run scripts/cerebro.py mostrar <slug>` y publicarlo con
+la huella que enseña: `uv run scripts/cerebro.py aprobar <slug> --huella <huella>`. La nota necesita la transcripción del video
+que cita.
+
+## Usarlo desde otros proyectos
+
+```bash
+bash scripts/preparar.sh --global
+```
+
+Enlaza las skills del repo en `~/.claude/skills/` (o en `$CLAUDE_CONFIG_DIR/skills/`). Desde cualquier proyecto tienes:
+
+- `/aprender`, que guarda las notas en este repo.
+- `conocimientos`, que busca en el índice las notas que aplican a tu tarea. Abre como máximo tres, más las que estas requieren.
+  Descarta las que no convienen, avisa de las vencidas o sin contrastar y cita cada una con su minuto. Solo lee y nunca usa
+  borradores. Está descrita para que Claude la use al diseñar automatizaciones, agentes o contenido. También puedes preguntar:
+  «¿qué sabes de reintentos?».
+
+Si ya tienes una skill con ese nombre, no la pisa y lo avisa. Ejecútalo en la copia principal del repo, no en un worktree. Si
+mueves la carpeta, borra los enlaces (mira «Desinstalar») y repite.
+
+## Empezar con tus notas
+
+Puedes quedarte con las notas que trae el repo: no tienes que hacer nada. Para empezar de cero, con `privadas.txt` ya rellena:
+
+```bash
+git rm -q -r --ignore-unmatch -- 'conocimientos/*.md' 'fuentes/*.md'
+uv run scripts/cerebro.py indice
+git add INDICE.md
+git commit -m "docs: empezar con mis notas"
+```
+
+Las notas borradas siguen en el historial de git. Si el repo no trae ninguna, git dirá que no hay nada que confirmar.
+
+## Verlo en Obsidian
+
+1. En [Obsidian](https://obsidian.md), elige «Abrir carpeta como bóveda» y la carpeta del repo.
+2. Abre [conocimientos.base](conocimientos.base): una tabla con las notas por tipo, las que toca revisar en 30 días y los
+   borradores. Necesita una versión de Obsidian con «Bases».
+3. La vista de gráfico enseña cómo se relacionan las notas y de qué video sale cada una.
+
+Hay un plugin opcional que ayuda a Claude a escribir Markdown y bases de Obsidian. Claude Code puede ofrecértelo al abrir la
+carpeta; a mano es `claude plugin install obsidian@obsidian-skills --scope project`. Todo funciona sin él.
+
+## Qué se protege y qué no
+
+Se protege:
+
+- La transcripción y los fotogramas se quedan en tu carpeta de datos, fuera del repo. La transcripción la lee un modelo de Claude
+  con tu cuenta, encerrado en la carpeta de ese video y que solo puede leer.
+- `borradores/` no entra en git. Nada se publica sin que veas la nota y digas que sí.
+- Al aprobar se rechazan las palabras de tu lista, correos, claves conocidas, rutas de `/home/` con un nombre y copias de 12 o más
+  palabras seguidas de la transcripción.
+- Antes de cada push se revisa lo que sube: tu lista, claves, rutas de `/home/` y borradores. Se salta con `--no-verify`, y no
+  está activo si `preparar.sh` avisó de que no lo activaba.
+
+No se protege todo. Un nombre que no está en tu lista pasa. Una clave de un formato que no conoce, también. Una frase copiada
+con un par de cambios puede no contar como copia. **La última barrera es que leas la nota antes de decir que sí.**
+
+## Mantenimiento
+
+**Actualizar `yt-dlp`** cuando YouTube cambie y deje de bajar: pon la versión nueva en la línea `YT_DLP=` de
+[scripts/preparar.sh](scripts/preparar.sh), tal como la imprime `yt-dlp --version`, y vuelve a ejecutar
+`bash scripts/preparar.sh`. La versión también está en `pruebas/test_preparar.py`.
+
+**Pruebas**, sin red:
+
+```bash
+uv run -q --no-project --with pyyaml python -m unittest discover -s pruebas
+```
+
+## Desinstalar
+
+Primero mira qué son: borra solo los enlaces que apuntan a este repo.
+
+```bash
+ls -l ~/.claude/skills/
+rm ~/.claude/skills/aprender ~/.claude/skills/conocimientos
+```
+
+La carpeta de datos se borra con `rm -rf ~/.local/share/aprender` (o la que indique `APRENDER_DIR`). **Se pierden tu
+`privadas.txt` y las transcripciones.** Por último, borra la carpeta del repo. Con ella se van tus borradores y los commits que no
+hayas subido. `uv`, `ffmpeg` y los demás programas se quedan.
+
+## Lo que no está probado
+
+- macOS.
+- Videos sin subtítulos, es decir, transcribir el audio con Whisper.
+- La tabla dentro de Obsidian: se comprueba el archivo, no cómo se ve.
+
+Las pruebas usan programas de mentira: no llaman a YouTube ni a Claude.
 
 ## Licencias
 
