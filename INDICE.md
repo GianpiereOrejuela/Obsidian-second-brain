@@ -8,3 +8,4 @@
 - [[contexto-comun-entre-proyectos]]: Que Claude Code conozca tus reglas y tus otros proyectos sin explicárselo en cada uno. · Cuándo usar: Cuando tienes varios proyectos en tu equipo y repites en cada uno las mismas explicaciones.
 - [[cuidar-el-contexto-de-la-sesion]]: Que Claude responda bien en sesiones largas y no gastes de más en releer lo que ya no hace falta. · Cuándo usar: Al cambiar de tarea en la misma sesión, cuando se alarga mucho o cuando repite el mismo error.
 - [[memoria-entre-sesiones]]: No tener que explicar de nuevo en cada sesión lo que ya le contaste a Claude Code. · Cuándo usar: Cuando repites correcciones, preferencias o decisiones que Claude Code ya debería conocer.
+- [[planificar-antes-de-ejecutar]]: Decidir tú lo importante antes de que el agente escriba código, y no después. · Cuándo usar: Cuando el encargo es amplio y deja decisiones abiertas, como «añade inicio de sesión».

@@ -8,3 +8,4 @@ url: https://www.youtube.com/watch?v=Bf7hfpItrDk
 ## Notas
 
 - [[cuidar-el-contexto-de-la-sesion]]
+- [[planificar-antes-de-ejecutar]]
