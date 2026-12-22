@@ -73,6 +73,18 @@ class Formato(unittest.TestCase):
                 self.assertTrue((carpeta / "references" / "aprendizajes.md").is_file())
 
 
+class Raiz(unittest.TestCase):
+    def test_el_paso_1_manda_ejecutar_la_orden_y_no_calcular_la_ruta(self):
+        """Con la skill enlazada, quitar los `..` a mano lleva al `INDICE.md` de otro proyecto."""
+        for nombre in ("aprender", "conocimientos"):
+            with self.subTest(skill=nombre):
+                texto = (SKILLS / nombre / "SKILL.md").read_text(encoding="utf-8")
+                paso = en_una_linea(re.search(r"^1\. (.*?)(?=^2\. )", secciones(texto)["Pasos"], re.M | re.S).group(1))
+                self.assertTrue(paso.startswith('Ejecuta `realpath "${CLAUDE_SKILL_DIR}/../../.."`'), paso)
+                for frase in ("No la calcules a mano", "ni leas antes ningún `INDICE.md`", "puede ser un enlace"):
+                    self.assertIn(frase, paso)
+
+
 class Aprender(Skill):
     nombre = "aprender"
 

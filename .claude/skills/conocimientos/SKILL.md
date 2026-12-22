@@ -15,8 +15,9 @@ Nada: parte de la tarea que ya tienes. Si la persona pregunta qué sabe de un te
 
 ## Pasos
 
-1. Halla la raíz del repo de las notas, aunque estés en otro proyecto: `realpath "${CLAUDE_SKILL_DIR}/../../.."`. Abajo es
-   `<RAIZ>`.
+1. Ejecuta `realpath "${CLAUDE_SKILL_DIR}/../../.."`, aunque creas saber la ruta: lo que imprime es la raíz del repo de las
+   notas, abajo `<RAIZ>`. No la calcules a mano ni leas antes ningún `INDICE.md`: esa carpeta puede ser un enlace, y sus `..`
+   llevan a otro proyecto.
 2. Lee `<RAIZ>/INDICE.md` y elige por el tema y por «Cuándo usar». Si ninguna nota aplica, dilo en una línea y sigue con la
    tarea sin inventar una.
 3. Abre como máximo 3 notas en `<RAIZ>/conocimientos/`, más las que estén en su `requiere`: un salto, sin seguir el
