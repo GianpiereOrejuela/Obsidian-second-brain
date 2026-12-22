@@ -11,3 +11,4 @@
 - [[cuidar-el-contexto-de-la-sesion]]: Que Claude responda bien en sesiones largas y no gastes de más en releer lo que ya no hace falta. · Cuándo usar: Al cambiar de tarea en la misma sesión, cuando se alarga mucho o cuando repite el mismo error.
 - [[memoria-entre-sesiones]]: No tener que explicar de nuevo en cada sesión lo que ya le contaste a Claude Code. · Cuándo usar: Cuando repites correcciones, preferencias o decisiones que Claude Code ya debería conocer.
 - [[planificar-antes-de-ejecutar]]: Decidir tú lo importante antes de que el agente escriba código, y no después. · Cuándo usar: Cuando el encargo es amplio y deja decisiones abiertas, como «añade inicio de sesión».
+- [[repartir-trabajo-entre-subagentes]]: Hacer varias tareas independientes a la vez y mantener tu conversación limpia. · Cuándo usar: Cuando las tareas no dependen entre sí, generan mucha salida o quieres una revisión de alguien que no vio el trabajo.
