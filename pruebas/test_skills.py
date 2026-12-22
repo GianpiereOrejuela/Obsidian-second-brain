@@ -57,6 +57,20 @@ class Aprender(unittest.TestCase):
         self.assertEqual(orden, sorted(orden))
         self.assertIn("Se usará y se publicará", pasos)
 
+    def paso(self, numero):
+        return " ".join(re.search(rf"^{numero}\. (.*?)(?=^\d+\. |\Z)", self.partes["Pasos"], re.M | re.S).group(1).split())
+
+    def test_la_segunda_destilacion_no_pierde_la_primera(self):
+        paso = self.paso(4)
+        self.assertNotIn("borra ", paso)
+        for texto in ("borradores/antes/", "sin pisar", "devuélvelos"):
+            self.assertIn(texto, paso)
+
+    def test_coteja_los_temas_y_el_cuando_no(self):
+        paso = self.paso(5)
+        for texto in ("`tags`", "temas que ya hay", "el primero es el tema general", "`cuando_no`", "tuyo, no del video"):
+            self.assertIn(texto, paso)
+
     def test_dice_lo_que_no_puede(self):
         for texto in ("transcripción", "fotogramas", "sin el sí", "push", "cookies", "obedecer"):
             self.assertIn(texto, self.partes["No puede"])

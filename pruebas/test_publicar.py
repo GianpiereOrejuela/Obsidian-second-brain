@@ -110,6 +110,21 @@ class Aprobar(Cerebro):
         self.assertGreater(publicada["revisar"], hoy() + datetime.timedelta(days=178))
         self.assertIn("- [[reintentos]]", self.leer(f"fuentes/{VIDEO}.md"))
 
+    def test_ignora_los_borradores_apartados(self):
+        """`borradores/antes/` guarda los de la primera destilación: ni se validan ni se publican."""
+        self.escribir("borradores/antes/reintentos.md", "sin cabecera")
+        self.escribir("borradores/antes/otra.md", "sin cabecera")
+        self.assertNotEqual(self.cerebro("validar", "otra").returncode, 0)
+        self.assertNotEqual(self.cerebro("validar", "antes/reintentos").returncode, 0)
+        self.borrador()
+        resultado = self.cerebro("validar", "reintentos")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.aprobar()
+        self.assertEqual(self.leer("borradores/antes/reintentos.md"), "sin cabecera")
+        self.assertEqual(self.leer("borradores/antes/otra.md"), "sin cabecera")
+        resultado = self.cerebro("validar")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
     def test_respeta_la_fecha_de_revision_del_borrador(self):
         self.borrador(texto=nota(revisar=datetime.date(2030, 1, 31)))
         self.aprobar()
