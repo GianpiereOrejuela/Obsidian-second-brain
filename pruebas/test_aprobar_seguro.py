@@ -73,12 +73,14 @@ class CommitFallido(Cerebro):
         self.hook_de_commit("echo ajeno > ajeno.txt; git add ajeno.txt")
         self.borrador()
         huella = self.huella()
-        cabeza, preparados, _ = self.estado()
+        cabeza, preparados, archivos = self.estado()
         resultado = self.cerebro("aprobar", "reintentos", "--huella", huella)
+        self.assertNotEqual(resultado.returncode, 0, resultado.stdout)
         self.assertIn("no quedó como se aprobó", resultado.stderr)
-        self.assertEqual(self.estado()[:2], (cabeza, preparados))
-        self.assertFalse((self.repo / "conocimientos" / "reintentos.md").exists())
-        self.assertTrue((self.repo / "borradores" / "reintentos.md").exists())
+        self.assertIn("ajeno.txt", resultado.stderr)
+        # El archivo de más podría ser de la persona: se nombra y se queda, sin commit ni preparar.
+        self.assertEqual(self.estado(), (cabeza, preparados, {**archivos, "ajeno.txt": b"ajeno\n"}))
+        self.assertEqual(self.git("status", "--porcelain"), "?? ajeno.txt\n")
 
     def test_no_se_puede_escribir_un_archivo(self):
         carpeta = self.repo / "fuentes"
@@ -92,6 +94,32 @@ class CommitFallido(Cerebro):
         self.assertIn("Permission", resultado.stderr)
         self.assertNotIn("Traceback", resultado.stderr)
         self.assertEqual(self.estado(), antes)
+
+
+class RetiradaFallida(Cerebro):
+    def falla_al_retirar(self, carpeta):
+        self.borrador()
+        huella = self.huella()
+        for ruta in (self.repo / "borradores").rglob("*.md"):
+            ruta.chmod(0o600)
+        antes = self.estado()
+        cerrada = self.repo / carpeta
+        self.addCleanup(cerrada.chmod, 0o755)
+        cerrada.chmod(0o500)
+        resultado = self.cerebro("aprobar", "reintentos", "--huella", huella)
+        self.assertNotEqual(resultado.returncode, 0, resultado.stdout)
+        self.assertIn("Permission", resultado.stderr)
+        self.assertNotIn("Traceback", resultado.stderr)
+        self.assertEqual(self.estado(), antes)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        for ruta in (self.repo / "borradores").rglob("*.md"):
+            self.assertEqual(ruta.stat().st_mode & 0o777, 0o600)
+
+    def test_no_se_puede_retirar_la_nota(self):
+        self.falla_al_retirar("borradores")
+
+    def test_se_retira_la_nota_y_falla_la_ficha(self):
+        self.falla_al_retirar("borradores/fuentes")
 
 
 class SinPush(Cerebro):

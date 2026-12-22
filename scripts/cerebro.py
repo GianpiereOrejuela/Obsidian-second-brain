@@ -552,8 +552,8 @@ def nombres(salida):
     return {ruta.decode(errors="surrogateescape") for ruta in salida.split(b"\0") if ruta}
 
 
-def publicar(archivos, mensaje):
-    """Escribe y hace un solo commit con exactamente `archivos`. Si algo falla, deja todo como estaba."""
+def publicar(archivos, mensaje, retirar, terminos):
+    """Un solo commit con exactamente `archivos` y fuera los borradores de `retirar`. Si algo falla, deja todo como estaba."""
     if nombres(git("diff", "--cached", "--name-only", "-z")):
         raise Rechazo("hay algo en el área de preparación de git: haz su commit o retíralo antes de aprobar")
     if git("status", "--porcelain", "-z", "--untracked-files=all", "--", "conocimientos", "fuentes", "INDICE.md"):
@@ -563,6 +563,7 @@ def publicar(archivos, mensaje):
         raise Rechazo("no hay nada que publicar: ya está así")
     antes = git("rev-parse", "HEAD").decode().strip()
     previos = {ruta: leer_bytes(RAIZ / ruta) for ruta in cambian}
+    borradores = {ruta: (ruta.read_bytes(), ruta.stat().st_mode) for ruta in retirar}
     try:
         for ruta, datos in cambian.items():
             (RAIZ / ruta).write_bytes(datos)
@@ -571,13 +572,23 @@ def publicar(archivos, mensaje):
         # Un hook de git puede reescribir o añadir archivos: lo que quedó tiene que ser lo que se aprobó.
         tocados = nombres(git("diff", "--name-only", "-z", "--no-renames", antes, "HEAD"))
         if tocados != set(cambian) or any(git("cat-file", "blob", f"HEAD:{r}") != datos for r, datos in cambian.items()):
-            raise Rechazo("el commit no quedó como se aprobó (¿lo cambia un hook de git?): no se publica")
+            # Los de más no se borran, podrían ser de la persona: se nombran para que decida ella.
+            de_mas = ", ".join(nombrar(ruta, terminos) for ruta in sorted(tocados - set(cambian)))
+            detalle = f". Archivos de más, que siguen en su sitio: {de_mas}" if de_mas else ""
+            raise Rechazo(f"el commit no quedó como se aprobó (¿lo cambia un hook de git?): no se publica{detalle}")
+        for ruta in retirar:
+            ruta.unlink()
     except BaseException:
-        restaurar(antes, previos)
+        restaurar(antes, previos, borradores)
         raise
 
 
-def restaurar(antes, previos):
+def restaurar(antes, previos, borradores):
+    # Primero los borradores: son lo único que git no guarda.
+    for ruta, (datos, modo) in borradores.items():
+        if not ruta.exists():
+            ruta.write_bytes(datos)
+            ruta.chmod(modo)
     for ruta, datos in previos.items():
         if leer_bytes(RAIZ / ruta) == datos:
             continue
@@ -713,12 +724,11 @@ def mostrar(slug):
 
 
 def aprobar(slug, huella_vista):
-    plan = preparar(slug, cargar_privadas())
+    terminos = cargar_privadas()
+    plan = preparar(slug, terminos)
     if huella(plan["archivos"]) != huella_vista:
         raise Rechazo("la huella no coincide: algo cambió desde `mostrar`. Vuelve a mostrar y revisa")
-    publicar(plan["archivos"], f"nota: {plan['titulo']}")
-    for borrador in plan["retirar"]:
-        borrador.unlink()
+    publicar(plan["archivos"], f"nota: {plan['titulo']}", plan["retirar"], terminos)
     print(f"Publicada: conocimientos/{slug}.md")
 
 
