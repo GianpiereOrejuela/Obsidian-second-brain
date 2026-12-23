@@ -101,8 +101,9 @@ class Destilar(Maquina):
     def cabecera(self, ruta):
         return yaml.safe_load((self.borradores / ruta).read_text(encoding="utf-8").split("---\n")[1])
 
-    def descartes(self):
-        archivos = sorted((self.datos / "descartes" / VIDEO).glob("*.json"))
+    def listas(self):
+        """Lo guardado cada vez que se destiló, de la primera a la última."""
+        archivos = sorted((self.datos / "ideas" / VIDEO).glob("*.json"))
         return [json.loads(ruta.read_text(encoding="utf-8")) for ruta in archivos]
 
 
@@ -265,7 +266,7 @@ class Borradores(Destilar):
                 self.assertEqual(resultado.returncode, 1, resultado.stdout + resultado.stderr)
                 self.assertIn("los minutos están mal escritos o fuera del video", resultado.stdout)
                 self.assertEqual(self.escritos(), [])
-                self.assertEqual(self.descartes()[0]["descartes"][0]["idea"], mala)
+                self.assertEqual(self.listas()[0]["ideas"][0]["idea"], mala)
 
     def test_si_todos_se_rechazan_no_escribe_nada_y_sale_con_error(self):
         self.guionizar(respuesta=respuesta(borrador(slug="../x")))
@@ -379,25 +380,51 @@ class Repetidas(ConNotas):
         self.assertIn("todo lo que propuso ya está en tus notas", salida)
         for slug, titulo in self.TEMAS.items():
             self.assertIn(f"- {titulo} → ya está en [[{slug}]]", salida)
-        (guardado,) = self.descartes()
+        (guardado,) = self.listas()
         self.assertEqual((guardado["video"], guardado["objetivo"]), (VIDEO, OBJETIVO))
-        self.assertEqual([d["idea"] for d in guardado["descartes"]], self.repetidas())
-        for descarte, slug in zip(guardado["descartes"], self.TEMAS):
-            self.assertEqual(descarte["estado"], "repetida")
-            self.assertIn(slug, descarte["motivo"])
-        self.assertIn(str(self.datos / "descartes" / VIDEO), salida)
+        self.assertEqual([d["idea"] for d in guardado["ideas"]], self.repetidas())
+        for guardada, slug in zip(guardado["ideas"], self.TEMAS):
+            self.assertEqual(guardada["estado"], "repetida")
+            self.assertIn(slug, guardada["motivo"])
+        self.assertIn(str(self.datos / "ideas" / VIDEO), salida)
+        self.assertIn("→ ya está en [[avisos]] (idea 2)", salida)
 
     def test_cada_vez_que_se_destila_deja_su_archivo(self):
         self.publicar("reintentos")
         self.guionizar(respuesta=respuesta(borrador(relacion="repetida", nota="reintentos")))
         self.bien()
         self.bien()
-        self.assertEqual(len(self.descartes()), 2)
+        self.assertEqual(len(self.listas()), 2)
 
-    def test_sin_nada_descartado_no_hay_archivo(self):
+    def test_guarda_todas_las_ideas_con_su_numero_estado_motivo_y_total(self):
+        self.publicar("reintentos")
+        self.publicar("avisos")
+        propuestas = [
+            borrador(slug="una-nueva"),
+            borrador(slug="una-mas", relacion="amplia", nota="avisos", aporta="Un límite."),
+            borrador(slug="una-floja", puntos=puntos(0, 2, 2, 2)),
+            borrador(slug="otra-vez", relacion="repetida", nota="reintentos"),
+            borrador(slug="../x"),
+            SECRETO,
+        ]
+        self.guionizar(respuesta=respuesta(*propuestas))
         salida = self.bien()
-        self.assertEqual(self.descartes(), [])
-        self.assertNotIn("descartes", salida)
+        (guardado,) = self.listas()
+        self.assertEqual(sorted(guardado), ["fecha", "ideas", "objetivo", "video"])
+        ideas = guardado["ideas"]
+        self.assertEqual([i["numero"] for i in ideas], [1, 2, 3, 4, 5, 6])
+        estados = ["nueva", "amplia", "no-llega", "repetida", "rechazada", "rechazada"]
+        self.assertEqual([i["estado"] for i in ideas], estados)
+        self.assertEqual([i["total"] for i in ideas], [8, 7, 8, 6, 8, None])
+        self.assertEqual([i["idea"] for i in ideas], propuestas)
+        self.assertTrue(all(i["motivo"] for i in ideas))
+        self.assertIn(f"Todas las ideas están enteras en {self.datos / 'ideas' / VIDEO}", salida)
+
+    def test_sin_ninguna_idea_no_hay_archivo(self):
+        self.guionizar(respuesta=respuesta())
+        salida = self.bien()
+        self.assertEqual(self.listas(), [])
+        self.assertNotIn("enteras en", salida)
 
     def test_una_nueva_sale_junto_a_las_repetidas(self):
         self.publicar("reintentos")
@@ -492,6 +519,7 @@ class Ampliaciones(ConNotas):
         self.assertNotIn(SECRETO, salida)
         self.assertEqual(self.escritos(), ["reintentos.md"])
         lineas = salida.splitlines()
+        lineas = lineas[: next(n for n, linea in enumerate(lineas) if linea.startswith("Todas las ideas están enteras"))]
         inicio = lineas.index("- reintentos: Cuándo rendirse.")
         self.assertIn("minutos: ", lineas[inicio + 1])
         self.assertLessEqual(len(lineas), inicio + 3)
@@ -540,15 +568,15 @@ class Ampliaciones(ConNotas):
         self.assertEqual(resultado.returncode, 1, resultado.stderr)
         self.assertIn("ya existe borradores/reintentos.md", resultado.stdout)
         self.assertEqual((self.borradores / "reintentos.md").read_text(encoding="utf-8"), "mío")
-        (guardado,) = self.descartes()
-        self.assertEqual(guardado["descartes"][0]["idea"], self.amplia())
-        self.assertEqual(guardado["descartes"][0]["estado"], "rechazada")
+        (guardado,) = self.listas()
+        self.assertEqual(guardado["ideas"][0]["idea"], self.amplia())
+        self.assertEqual(guardado["ideas"][0]["estado"], "rechazada")
 
     def test_una_segunda_ampliacion_de_la_misma_nota_queda_guardada(self):
         self.guionizar(respuesta=respuesta(self.amplia(), self.amplia(cuerpo="Otra cosa más.")))
         salida = self.bien()
         self.assertIn("Rechazado el borrador 2", salida)
-        self.assertEqual(self.descartes()[0]["descartes"][0]["idea"]["cuerpo"], "Otra cosa más.")
+        self.assertEqual(self.listas()[0]["ideas"][1]["idea"]["cuerpo"], "Otra cosa más.")
 
     def test_no_se_fia_de_la_relacion_que_dice_el_modelo(self):
         malas = {
@@ -571,7 +599,7 @@ class Ampliaciones(ConNotas):
                 for texto in (SECRETO, "../x", "Traceback"):
                     self.assertNotIn(texto, resultado.stdout + resultado.stderr)
                 self.assertEqual(self.escritos(), [])
-                guardado = self.descartes()[-1]["descartes"][0]
+                guardado = self.listas()[-1]["ideas"][0]
                 self.assertEqual((guardado["estado"], guardado["idea"]), ("rechazada", mala))
                 self.assertTrue(guardado["motivo"])
 
@@ -580,12 +608,12 @@ class Ampliaciones(ConNotas):
         self.guionizar(respuesta=respuesta(repetida, borrador(slug="../x")))
         salida = self.bien()
         self.assertNotIn("todo lo que propuso", salida)
-        self.assertEqual([d["estado"] for d in self.descartes()[0]["descartes"]], ["repetida", "rechazada"])
+        self.assertEqual([d["estado"] for d in self.listas()[0]["ideas"]], ["repetida", "rechazada"])
 
     def test_lo_guardado_no_lleva_caracteres_de_control_sueltos(self):
         self.guionizar(respuesta=respuesta(borrador(cuerpo="hola \u202e\x1b mundo")))
         self.destilar()
-        (ruta,) = (self.datos / "descartes" / VIDEO).iterdir()
+        (ruta,) = (self.datos / "ideas" / VIDEO).iterdir()
         self.assertTrue(ruta.read_text(encoding="utf-8").isascii())
 
 
@@ -635,9 +663,9 @@ class Puntuar(ConNotas):
         self.assertIn("No llegan, sin borrador:\n- 2. Una idea floja (5 de 10): 0 en «util»; no llega a 7\n", salida)
         self.assertNotIn(SECRETO, salida)
         self.assertEqual(self.escritos(), [f"fuentes/{VIDEO}.md", "reintentar-con-espera.md"])
-        (guardado,) = self.descartes()
-        (descarte,) = guardado["descartes"]
-        self.assertEqual((descarte["estado"], descarte["idea"]), ("no-llega", floja))
+        (guardado,) = self.listas()
+        _, guardada = guardado["ideas"]
+        self.assertEqual((guardada["estado"], guardada["idea"]), ("no-llega", floja))
 
     def test_si_nada_llega_lo_dice_y_no_es_un_fallo(self):
         flojas = borrador(puntos=puntos(0, 0, 0, 0))
@@ -815,7 +843,7 @@ class Fallos(Destilar):
                 self.setUp()
                 self.guionizar(**guion)
                 self.falla(1, mensaje)
-                self.assertEqual(self.descartes(), [])
+                self.assertEqual(self.listas(), [])
 
     def test_una_respuesta_con_otra_forma_no_crea_borradores_y_se_guarda_entera(self):
         buena = respuesta(borrador(cuerpo=f"{SECRETO} \u202e"))
@@ -835,14 +863,14 @@ class Fallos(Destilar):
                 self.setUp()
                 self.guionizar(respuesta=mala)
                 error = self.falla(1, "claude respondió con una forma que no es la pedida").stderr
-                (guardado,) = self.descartes()
+                (guardado,) = self.listas()
                 self.assertEqual((guardado["video"], guardado["objetivo"]), (VIDEO, OBJETIVO))
                 self.assertTrue(datetime.datetime.fromisoformat(guardado["fecha"]).tzinfo)
-                (descarte,) = guardado["descartes"]
-                self.assertEqual((descarte["estado"], descarte["respuesta"]), ("respuesta-rechazada", mala))
-                self.assertIn(motivo, descarte["motivo"])
-                self.assertNotIn(SECRETO, descarte["motivo"])
-                (ruta,) = (self.datos / "descartes" / VIDEO).iterdir()
+                (entera,) = guardado["ideas"]
+                self.assertEqual((entera["estado"], entera["respuesta"]), ("respuesta-rechazada", mala))
+                self.assertIn(motivo, entera["motivo"])
+                self.assertNotIn(SECRETO, entera["motivo"])
+                (ruta,) = (self.datos / "ideas" / VIDEO).iterdir()
                 self.assertIn(str(ruta), error)
                 self.assertTrue(ruta.read_text(encoding="utf-8").isascii())
 

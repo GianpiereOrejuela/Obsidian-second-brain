@@ -5,7 +5,8 @@
 """Un modelo aislado lee un video ya extraído y propone borradores de notas.
 
 Lo que responde no es de fiar: se vuelve a comprobar aquí y es este script el que escribe los borradores.
-De cada idea dice si es nueva, si amplía una nota publicada o si ya está en una; lo que no acaba en borrador se guarda.
+De cada idea dice si es nueva, si amplía una nota publicada o si ya está en una, y la puntúa; qué se guarda lo decide este
+script (FORMATO.md) y todas quedan guardadas en la carpeta de datos.
 Sale con 4, sin consultar, si la consulta pasa del tope de gasto del video.
 """
 
@@ -304,71 +305,92 @@ def todo_o_nada():
         raise
 
 
-def guardar_descartes(nuevo, video, objetivo, descartes):
-    """Dónde queda, entero y con su motivo, lo que no acabó en borrador."""
+def guardar_ideas(nuevo, video, objetivo, ideas):
+    """Dónde quedan, enteras y cada una con su estado y su motivo, las ideas de esta vez."""
     ahora = datetime.datetime.now().astimezone()
-    ruta = cerebro.carpeta_de_datos().resolve() / "descartes" / video / f"{ahora:%Y-%m-%d_%H-%M-%S-%f}.json"
-    registro = {"fecha": ahora.isoformat(timespec="seconds"), "video": video, "objetivo": objetivo, "descartes": descartes}
+    ruta = cerebro.carpeta_de_datos().resolve() / "ideas" / video / f"{ahora:%Y-%m-%d_%H-%M-%S-%f}.json"
+    registro = {"fecha": ahora.isoformat(timespec="seconds"), "video": video, "objetivo": objetivo, "ideas": ideas}
     # Solo ASCII: es texto de un modelo y así ningún carácter que no se ve llega suelto a una terminal.
     nuevo(ruta, json.dumps(registro, indent=2) + "\n")
     return ruta
 
 
-def escribir_borradores(propuestas, video, ficha, duracion, publicadas, objetivo):
-    """Qué pasó con cada idea. Si algo falla a medias, no queda nada de este intento."""
-    revisar_atajos()
-    carpeta = cerebro.RAIZ / "borradores"
-    nuevas, ampliadas, repetidas, flojas, rechazos, descartes = [], [], [], [], [], []
-    guardados = None
+def corregir(recibida):
+    """La idea con los arreglos que no cambian lo que dice. Lo guardado es la recibida, así que rescatarla los repite."""
+    if not isinstance(recibida, dict):
+        return recibida
+    propuesta = dict(recibida)
+    if isinstance(cuerpo := propuesta.get("cuerpo"), str):
+        propuesta["cuerpo"] = cuerpo.replace("\r\n", "\n")
+    # Las reglas prohíben añadir lo que el video no dice, así que el modelo lo deja vacío; la persona lo completa luego.
+    if isinstance(cuando_no := propuesta.get("cuando_no"), str) and not cuando_no.strip(" "):
+        propuesta["cuando_no"] = "El video no lo dice."
+    if isinstance(minutos := propuesta.get("minutos"), list):
+        propuesta["minutos"] = [con_su_cero(momento) for momento in minutos]
+    return propuesta
 
+
+def total_de(propuesta):
+    """La suma de una idea, también si se rechazó por otra cosa, o None si sus puntos o su relación no valen."""
+    if not isinstance(propuesta, dict) or propuesta.get("relacion") not in RELACIONES_DE_IDEA:
+        return None
+    return sum(puntuacion(propuesta).values()) if puntos_valen(propuesta.get("puntos")) else None
+
+
+def decidir(propuesta, video, duracion, publicadas):
+    """(estado, motivo) de una idea: rechazada, repetida, no-llega o, si le toca borrador, su relación."""
+    if motivos := revisar(propuesta, video, duracion, publicadas):
+        return "rechazada", "; ".join(motivos)
+    if propuesta["relacion"] == "repetida":
+        return "repetida", f"ya está en la nota «{propuesta['nota']}»"
+    puntos = puntuacion(propuesta)
+    if falta := por_que_no_llega(puntos):
+        return "no-llega", "; ".join(falta)
+    return propuesta["relacion"], f"llega con {sum(puntos.values())} de {PUNTOS_MAXIMOS}"
+
+
+def escribir_borrador(nuevo, propuesta, video, publicadas):
+    """El borrador de una idea, nueva o ampliación. Devuelve por qué no se pudo escribir, o None."""
+    if propuesta["relacion"] == "nueva":
+        slug, texto = propuesta["slug"], nota(propuesta, video)
+    else:
+        slug = propuesta["nota"]
+        texto = ampliacion(publicadas[slug], propuesta, video)
+    if texto is None:
+        return f"la cabecera de la nota «{slug}» no se puede cambiar sin tocar lo demás"
+    try:
+        nuevo(cerebro.RAIZ / "borradores" / f"{slug}.md", texto)
+    except FileExistsError:
+        return f"ya existe borradores/{slug}.md y no se pisa"
+    return None
+
+
+def escribir_ficha(nuevo, video, ficha):
+    """La ficha del video junto a los borradores, si todavía no hay ninguna."""
+    fichas = (cerebro.RAIZ / "borradores" / "fuentes" / f"{video}.md", cerebro.RAIZ / "fuentes" / f"{video}.md")
+    if not any(ruta.exists() for ruta in fichas):
+        datos = {campo: ficha[campo] for campo in cerebro.CAMPOS_FICHA}
+        datos["fecha"] = datetime.date.fromisoformat(datos["fecha"])
+        nuevo(fichas[0], markdown(datos))
+
+
+def escribir_borradores(propuestas, video, ficha, duracion, publicadas, objetivo):
+    """([(lo que se guarda de la idea, la idea corregida)], dónde). Si algo falla a medias, no queda nada de este intento."""
+    revisar_atajos()
+    ideas, guardadas = [], None
     with todo_o_nada() as nuevo:
         for numero, recibida in enumerate(propuestas, 1):
-            propuesta = recibida  # lo que se descarta se guarda tal como llegó
-            if isinstance(propuesta, dict) and isinstance(propuesta.get("cuerpo"), str):
-                propuesta = {**propuesta, "cuerpo": propuesta["cuerpo"].replace("\r\n", "\n")}
-            # Las reglas prohíben añadir lo que el video no dice, así que el modelo lo deja vacío; la persona lo completa luego.
-            if isinstance(propuesta, dict) and isinstance(cuando_no := propuesta.get("cuando_no"), str) and not cuando_no.strip(" "):
-                propuesta = {**propuesta, "cuando_no": "El video no lo dice."}
-            if isinstance(propuesta, dict) and isinstance(minutos := propuesta.get("minutos"), list):
-                propuesta = {**propuesta, "minutos": [con_su_cero(momento) for momento in minutos]}
-            motivos = revisar(propuesta, video, duracion, publicadas)
-            if not motivos and propuesta["relacion"] == "repetida":
-                repetidas.append(propuesta)
-                motivo = f"ya está en la nota «{propuesta['nota']}»"
-                descartes.append({"estado": "repetida", "motivo": motivo, "idea": recibida})
-                continue
-            if not motivos:
-                puntos = puntuacion(propuesta)
-                if falta := por_que_no_llega(puntos):
-                    flojas.append((numero, propuesta["title"], sum(puntos.values()), "; ".join(falta)))
-                    descartes.append({"estado": "no-llega", "motivo": "; ".join(falta), "idea": recibida})
-                    continue
-            if not motivos:
-                if propuesta["relacion"] == "nueva":
-                    slug, texto, destino = propuesta["slug"], nota(propuesta, video), nuevas
-                else:
-                    slug, destino = propuesta["nota"], ampliadas
-                    texto = ampliacion(publicadas[slug], propuesta, video)
-                if texto is None:
-                    motivos = [f"la cabecera de la nota «{slug}» no se puede cambiar sin tocar lo demás"]
-                else:
-                    try:
-                        nuevo(carpeta / f"{slug}.md", texto)
-                        destino.append(propuesta)
-                    except FileExistsError:
-                        motivos = [f"ya existe borradores/{slug}.md y no se pisa"]
-            if motivos:
-                rechazos.append(f"Rechazado el borrador {numero}: {'; '.join(motivos)}")
-                descartes.append({"estado": "rechazada", "motivo": "; ".join(motivos), "idea": recibida})
-        fichas = (carpeta / "fuentes" / f"{video}.md", cerebro.RAIZ / "fuentes" / f"{video}.md")
-        if (nuevas or ampliadas) and not any(ruta.exists() for ruta in fichas):
-            datos = {campo: ficha[campo] for campo in cerebro.CAMPOS_FICHA}
-            datos["fecha"] = datetime.date.fromisoformat(datos["fecha"])
-            nuevo(fichas[0], markdown(datos))
-        if descartes:
-            guardados = guardar_descartes(nuevo, video, objetivo, descartes)
-    resultado = {"nuevas": nuevas, "ampliadas": ampliadas, "repetidas": repetidas, "flojas": flojas}
-    return resultado | {"rechazos": rechazos, "guardados": guardados}
+            propuesta = corregir(recibida)
+            estado, motivo = decidir(propuesta, video, duracion, publicadas)
+            if estado in ("nueva", "amplia") and (fallo := escribir_borrador(nuevo, propuesta, video, publicadas)):
+                estado, motivo = "rechazada", fallo
+            guardada = {"numero": numero, "estado": estado, "motivo": motivo, "total": total_de(propuesta), "idea": recibida}
+            ideas.append((guardada, propuesta))
+        if any(guardada["estado"] in ("nueva", "amplia") for guardada, _ in ideas):
+            escribir_ficha(nuevo, video, ficha)
+        if ideas:
+            guardadas = guardar_ideas(nuevo, video, objetivo, [guardada for guardada, _ in ideas])
+    return ideas, guardadas
 
 
 def paginas_comprobadas(slug):
@@ -394,40 +416,50 @@ def paginas_comprobadas(slug):
     return f"comprobada la última vez con {faltan} {'página' if faltan == 1 else 'páginas'} {ocultas}" if faltan else ""
 
 
-def informar(respuesta, resultado, video, duracion):
-    if resultado["nuevas"]:
+def informar_borradores(nuevas, ampliadas):
+    if nuevas:
         print("Borradores nuevos en borradores/:")
-    for propuesta in resultado["nuevas"]:
+    for propuesta in nuevas:
         print(f"- {propuesta['slug']}: {extraer.limpiar(propuesta['title'], TOPE_LINEA)}")
         print(f"  para qué: {extraer.limpiar(propuesta['para_que'], TOPE_LINEA)}")
         print(f"  minutos: {', '.join(propuesta['minutos'])}")
-    if resultado["ampliadas"]:
+    if ampliadas:
         print(f"Ampliaciones en borradores/, con lo nuevo en «## {cerebro.TITULO_POR_UNIR}»:")
-    for propuesta in resultado["ampliadas"]:
+    for propuesta in ampliadas:
         print(f"- {propuesta['nota']}: {extraer.limpiar(propuesta['aporta'], TOPE_LINEA)}")
         print(f"  minutos: {', '.join(propuesta['minutos'])}")
         if comprobada := paginas_comprobadas(propuesta["nota"]):
             print(f"  {comprobada}")
-    if resultado["repetidas"]:
+
+
+def informar(respuesta, ideas, guardadas, video, duracion):
+    por_estado = {}
+    for guardada, propuesta in ideas:
+        por_estado.setdefault(guardada["estado"], []).append((guardada, propuesta))
+    nuevas, ampliadas = ([propuesta for _, propuesta in por_estado.get(e, [])] for e in ("nueva", "amplia"))
+    informar_borradores(nuevas, ampliadas)
+    if "repetida" in por_estado:
         print("Repetidas, sin borrador:")
-    for propuesta in resultado["repetidas"]:
-        print(f"- {extraer.limpiar(propuesta['title'], TOPE_LINEA)} → ya está en [[{propuesta['nota']}]]")
-    if resultado["flojas"]:
+    for guardada, propuesta in por_estado.get("repetida", []):
+        titulo = extraer.limpiar(propuesta["title"], TOPE_LINEA)
+        print(f"- {titulo} → ya está en [[{propuesta['nota']}]] (idea {guardada['numero']})")
+    if "no-llega" in por_estado:
         print("No llegan, sin borrador:")
-    for numero, titulo, total, motivo in resultado["flojas"]:
-        print(f"- {numero}. {extraer.limpiar(titulo, TOPE_LINEA)} ({total} de {PUNTOS_MAXIMOS}): {motivo}")
-    for rechazo in resultado["rechazos"]:
-        print(rechazo)
-    if not respuesta["borradores"]:
+    for guardada, propuesta in por_estado.get("no-llega", []):
+        titulo = extraer.limpiar(propuesta["title"], TOPE_LINEA)
+        print(f"- {guardada['numero']}. {titulo} ({guardada['total']} de {PUNTOS_MAXIMOS}): {guardada['motivo']}")
+    for guardada, _ in por_estado.get("rechazada", []):
+        print(f"Rechazado el borrador {guardada['numero']}: {guardada['motivo']}")
+    if not ideas:
         print("Ningún borrador: el modelo no vio ninguna idea que se pueda aprender y usar.")
-    elif len(resultado["repetidas"]) == len(respuesta["borradores"]):
+    elif set(por_estado) == {"repetida"}:
         print("Ningún borrador: todo lo que propuso ya está en tus notas.")
-    elif resultado["flojas"] and not resultado["nuevas"] and not resultado["ampliadas"]:
+    elif "no-llega" in por_estado and not (nuevas or ampliadas):
         print("Ningún borrador: lo que propuso no llega o ya está en tus notas.")
-    if len(respuesta["borradores"]) >= MAX_BORRADORES:
+    if len(ideas) >= MAX_BORRADORES:
         print(f"Llegaron {MAX_BORRADORES} ideas, que es el tope: puede haber más.")
-    if resultado["guardados"]:
-        print(f"Lo que no quedó en borrador está entero en {resultado['guardados']}")
+    if guardadas:
+        print(f"Todas las ideas están enteras en {guardadas}")
 
     pedidos = [momento for momento in respuesta["pide_fotogramas"] if en_el_video(momento, duracion)]
     if len(pedidos) < len(respuesta["pide_fotogramas"]):
@@ -493,14 +525,13 @@ def destilar(video, para, tope):
         motivo = "; ".join(motivos)
         # La consulta ya está pagada: se guarda para no tener que repetirla.
         with todo_o_nada() as nuevo:
-            descarte = {"estado": "respuesta-rechazada", "motivo": motivo, "respuesta": respuesta}
-            guardada = guardar_descartes(nuevo, video, objetivo, [descarte])
-        raise Fallo(f"{otra_forma} ({motivo}): no se escribe ningún borrador. Está entera en {guardada}")
-    resultado = escribir_borradores(respuesta["borradores"], video, ficha, duracion, publicadas, objetivo)
-    informar(respuesta, resultado, video, duracion)
+            entera = {"estado": "respuesta-rechazada", "motivo": motivo, "respuesta": respuesta}
+            ruta = guardar_ideas(nuevo, video, objetivo, [entera])
+        raise Fallo(f"{otra_forma} ({motivo}): no se escribe ningún borrador. Está entera en {ruta}")
+    ideas, guardadas = escribir_borradores(respuesta["borradores"], video, ficha, duracion, publicadas, objetivo)
+    informar(respuesta, ideas, guardadas, video, duracion)
     # Si propuso notas y todas se rechazaron, es un fallo. Lo que no llega o ya está publicado no lo es.
-    validas = ("nuevas", "ampliadas", "repetidas", "flojas")
-    return 1 if resultado["rechazos"] and not any(resultado[lista] for lista in validas) else 0
+    return 1 if {guardada["estado"] for guardada, _ in ideas} == {"rechazada"} else 0
 
 
 def main():
