@@ -18,10 +18,12 @@ Nada: parte de la tarea que ya tienes. Si la persona pregunta qué sabe de un te
 1. Ejecuta `realpath "${CLAUDE_SKILL_DIR}/../../.."`, aunque creas saber la ruta: lo que imprime es la raíz del repo de las
    notas, abajo `<RAIZ>`. No la calcules a mano ni leas antes ningún `INDICE.md`: esa carpeta puede ser un enlace, y sus `..`
    llevan a otro proyecto.
-2. Lee `<RAIZ>/INDICE.md`. Si es una pregunta de catálogo («qué tengo de X», «lista las herramientas de Google»), responde
-   con **todas** las líneas de `INDICE.md` que encajan por área, tipo o tema, sin tope, sin abrir las notas y sin añadir nada
-   de fuera; di cuántas son y señala las `solo-fuente`. «Herramientas de Google» son todas las notas con el tema `google`, sea
-   cual sea su tipo. Si no hay ninguna, dilo. Con eso acabas.
+2. Lee `<RAIZ>/INDICE.md`. Si la persona pone delante un área, un tipo o un tema («solo programación: …», «en marketing, …»),
+   usa solo las notas de ese filtro, también en un catálogo; si ninguna sirve, dilo y no uses otras. Si es una pregunta de
+   catálogo («qué tengo de X», «lista las herramientas de Google»), responde con **todas** las líneas de `INDICE.md` que encajan
+   por área, tipo o tema, sin tope, sin abrir las notas y sin añadir nada de fuera; di cuántas son y señala las `solo-fuente`.
+   «Herramientas de Google» son todas las notas con el tema `google`, sea cual sea su tipo. Si no hay ninguna, dilo. Con eso
+   acabas.
 3. Si es una tarea, elige por el área, por el tipo y los temas que cada línea trae entre paréntesis y por «Cuándo usar». Si
    ninguna nota aplica, dilo en una línea y sigue con la tarea sin inventar una.
 4. Abre como máximo 3 notas en `<RAIZ>/conocimientos/`, más las que estén en su `requiere`: un salto, sin seguir el

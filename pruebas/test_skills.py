@@ -100,6 +100,24 @@ class Aprender(Skill):
         orden = [pasos.index(texto) for texto in textos]
         self.assertEqual(orden, sorted(orden))
 
+    def test_una_ampliacion_se_une_sin_perder_y_una_repetida_no_se_toca(self):
+        paso = self.paso(5)
+        for texto in (
+            "ampliación",
+            "«Por unir»",
+            "lo que la nota decía se queda, salvo que la documentación diga otra cosa",
+            "quita la sección",
+            "Una repetida no se toca",
+            "Para una nueva",
+            "<RAIZ>/INDICE.md",
+        ):
+            self.assertIn(texto, paso)
+        self.assertIn("`--doc` por cada página que dio `destilar.py`", self.paso(7))
+        self.assertIn("pierde algo de la nota anterior", self.paso(8))
+        cierre = (SKILLS / self.nombre / "assets" / "cierre.md").read_text(encoding="utf-8")
+        self.assertIn("ampliada", cierre)
+        self.assertIn("Repetidas", cierre)
+
     def test_contrastar_es_obligatorio(self):
         paso = self.paso(6)
         for texto in ("obligatorio", "`contrastado`", "dirección normal", "`solo-fuente`"):
@@ -246,6 +264,16 @@ class Conocimientos(Skill):
         cita = (SKILLS / self.nombre / "assets" / "cita.md").read_text(encoding="utf-8")
         self.assertIn("Catálogo", cita)
         self.assertIn("qué herramientas de Google tengo", yaml.safe_load(self.texto.split("---\n")[1])["description"])
+
+    def test_con_un_filtro_delante_no_usa_otras_notas(self):
+        self.assertDice(
+            self.paso(2),
+            "un área, un tipo o un tema",
+            "«solo programación: …»",
+            "usa solo las notas de ese filtro",
+            "también en un catálogo",
+            "no uses otras",
+        )
 
     def test_una_nota_solo_fuente_se_cita_diciendo_de_quien_es(self):
         pasos = en_una_linea(self.partes["Pasos"])

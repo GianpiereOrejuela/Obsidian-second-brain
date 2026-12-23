@@ -158,7 +158,8 @@ Hay dos formas, y se pide exactamente una:
   que sea cierto. Por eso la nota lo atribuye, el índice la marca y el commit lo dice. Si la comprobación usó documentos, no
   vale: la URL que respalde la nota va en `contrastado` con su `respaldo`; si ninguna la respalda, se repite sin `--doc`.
 - **Leída** (`--huella`), tras ver lo que enseña `mostrar`. Es la que toca si la nota contradice otra, quedan avisos tras tres
-  vueltas de corregirla, el video trae órdenes para una IA o la persona pidió leerlas antes.
+  vueltas de corregirla, el video trae órdenes para una IA, pierde algo de la nota que reemplaza o la persona pidió leerlas
+  antes.
 
 `quitar <slug>` retira una nota publicada en un commit, con el índice y las fichas al día; una ficha sin notas también se va. Si
 otra nota enlaza la nota o una ficha que se iría con ella, se niega y dice cuál.
