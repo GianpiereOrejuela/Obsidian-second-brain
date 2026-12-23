@@ -5,6 +5,7 @@
 """Un modelo aislado lee un video ya extraído y propone borradores de notas.
 
 Lo que responde no es de fiar: se vuelve a comprobar aquí y es este script el que escribe los borradores.
+Sale con 4, sin consultar, si la consulta pasa del tope de gasto del video.
 """
 
 import argparse
@@ -213,7 +214,7 @@ def informar(respuesta, escritos, rechazos, video, duracion):
             print(f"  (y {len(ordenes) - 5} más)")
 
 
-def destilar(video, para):
+def destilar(video, para, tope):
     if not re.fullmatch(cerebro.ID_VIDEO, video):
         raise Fallo("eso no es el id de un video")
     if not (objetivo := extraer.limpiar(para, 500)):
@@ -235,8 +236,21 @@ def destilar(video, para):
     peticion += f"El video dura {extraer.marca(duracion)}. Lee entero transcript.md, en esta carpeta"
     peticion += f", y estos fotogramas: {', '.join(fotogramas)}" if fotogramas else ""
     peticion += ". Propón los borradores."
+    transcripcion = (carpeta / "transcript.md").read_text(encoding="utf-8")
     # Encerrado en la carpeta del video y con solo la herramienta de leer.
-    respuesta = revisar_forma(modelo.consultar(peticion, REGLAS, esquema_de(areas), "Read", carpeta))
+    respuesta = modelo.consultar(
+        "destilar",
+        peticion,
+        REGLAS,
+        esquema_de(areas),
+        "Read",
+        carpeta,
+        [video],
+        tope,
+        leidos=len(transcripcion),
+        fotogramas=len(fotogramas),
+    )
+    respuesta = revisar_forma(respuesta)
     escritos, rechazos = escribir_borradores(respuesta["borradores"], video, ficha, duracion)
     informar(respuesta, escritos, rechazos, video, duracion)
     # Si propuso notas y no se pudo escribir ninguna, es un fallo.
@@ -247,10 +261,13 @@ def main():
     analizador = argparse.ArgumentParser(description=__doc__)
     analizador.add_argument("id", help="id del video (con «--» delante si empieza por «-»)")
     analizador.add_argument("--para", required=True, help="para qué quieres aprenderlo")
+    analizador.add_argument(
+        "--tope", type=modelo.entero_positivo, default=modelo.TOPE, metavar="N", help="tokens del video en 24 horas"
+    )
     args = analizador.parse_args()
     extraer.parar_en_orden()
     try:
-        sys.exit(destilar(args.id, args.para))
+        sys.exit(destilar(args.id, args.para, args.tope))
     except Fallo as fallo:
         print(fallo, file=sys.stderr)
         sys.exit(fallo.codigo)

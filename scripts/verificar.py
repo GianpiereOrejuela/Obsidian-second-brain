@@ -5,7 +5,7 @@
 """Un segundo modelo, sin herramientas, comprueba cada línea de un borrador; este script comprueba sus citas.
 
 Recibe la documentación, la ficha, las otras notas del tema y los párrafos del video cercanos a los minutos citados.
-Sale con 0 sin avisos, 1 con avisos y 2 si falta algo.
+Sale con 0 sin avisos, 1 con avisos, 2 si falta algo y 4, sin consultar, si pasa del tope de gasto de un video.
 """
 
 import argparse
@@ -321,7 +321,7 @@ def juzgar_todas(lineas, entradas, documentos, videos, fichas):
 # La orden
 
 
-def verificar(slug, docs):
+def verificar(slug, docs, tope):
     """Comprueba el borrador, lo cuenta y deja el resultado en la carpeta de datos. Devuelve el código de salida."""
     if not re.fullmatch(cerebro.SLUG, slug):
         raise Fallo("slug mal formado")
@@ -355,7 +355,8 @@ def verificar(slug, docs):
 
     # Sin herramientas y en una carpeta vacía que se borra: no tiene nada que leer fuera de la petición.
     with tempfile.TemporaryDirectory() as vacia:
-        respuesta = revisar_forma(modelo.consultar(peticion, REGLAS, ESQUEMA, "", vacia))
+        respuesta = modelo.consultar("verificar", peticion, REGLAS, ESQUEMA, "", vacia, list(videos), tope)
+    respuesta = revisar_forma(respuesta)
     juicios = juzgar_todas(lineas, respuesta["lineas"], documentos, videos, fichas)
     recuento = Counter(veredicto for _, _, veredicto, _ in juicios)
     recuento = {tipo: recuento[tipo] for tipo in TIPOS if recuento[tipo]}
@@ -389,14 +390,17 @@ def main():
     analizador = argparse.ArgumentParser(description=__doc__)
     analizador.add_argument("slug", help="el borrador de borradores/<slug>.md")
     analizador.add_argument("--doc", action="append", default=[], metavar="URL", help="documentación oficial, además")
+    analizador.add_argument(
+        "--tope", type=modelo.entero_positivo, default=modelo.TOPE, metavar="N", help="tokens por video en 24 horas"
+    )
     args = analizador.parse_args()
     extraer.parar_en_orden()
-    # Aquí el 1 significa «hay avisos»: cualquier otra cosa que impida comprobar sale con 2.
+    # Aquí el 1 significa «hay avisos»: cualquier otra cosa que impida comprobar sale con 2, salvo el tope de gasto.
     try:
-        sys.exit(verificar(args.slug, args.doc))
+        sys.exit(verificar(args.slug, args.doc, args.tope))
     except (Fallo, cerebro.Rechazo) as fallo:
         print(fallo, file=sys.stderr)
-        sys.exit(2)
+        sys.exit(modelo.SALIDA_TOPE if getattr(fallo, "codigo", None) == modelo.SALIDA_TOPE else 2)
     except (OSError, ValueError, LookupError, http.client.HTTPException) as error:
         print(f"no se pudo completar ({type(error).__name__})", file=sys.stderr)
         sys.exit(2)

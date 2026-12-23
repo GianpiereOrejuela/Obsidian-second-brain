@@ -1,6 +1,8 @@
 """`destilar.py` con un `claude` de mentira que responde lo que diga el guion."""
 
+import datetime
 import json
+import math
 import shlex
 import sys
 import unittest
@@ -279,6 +281,42 @@ class Avisos(Destilar):
         self.assertEqual(shlex.split(comando), esperado)
         self.assertNotIn("touch", salida)
         self.assertEqual([ll["programa"] for ll in self.llamadas()], ["claude"])
+
+
+class Gasto(Destilar):
+    def apuntes(self):
+        lineas = (self.datos / "gastos" / f"{VIDEO}.jsonl").read_text(encoding="utf-8").splitlines()
+        return [json.loads(linea) for linea in lineas]
+
+    def test_preve_la_transcripcion_y_los_fotogramas_que_va_a_leer(self):
+        (self.trabajo / "fotogramas").mkdir()
+        for nombre in ("00-15.jpg", "00-30.jpg"):
+            (self.trabajo / "fotogramas" / nombre).write_bytes(b"jpg")
+        self.bien()
+        transcripcion = (self.trabajo / "transcript.md").read_text(encoding="utf-8")
+        enviado = self.peticion() + destilar.REGLAS + self.llamadas("claude")[0]["argv"][-1] + transcripcion
+        (apunte,) = self.apuntes()
+        self.assertEqual(apunte["tokens"], math.ceil(len(enviado) / 2.5) + 4_000 + 2 * 1_600)
+        self.assertEqual((apunte["orden"], apunte["medido"]), ("destilar", False))
+
+    def test_con_el_tope_pasado_sale_con_cuatro_sin_consultar_y_tope_lo_sube(self):
+        (self.datos / "gastos").mkdir()
+        previo = {"fecha": datetime.datetime.now().astimezone().isoformat(), "tokens": 500_000}
+        (self.datos / "gastos" / f"{VIDEO}.jsonl").write_text(json.dumps(previo) + "\n", encoding="utf-8")
+        self.falla(4, "--tope")
+        self.assertEqual(self.llamadas(), [])
+        self.assertEqual(len(self.apuntes()), 1)
+        resultado = self.destilar(VIDEO, "--para", OBJETIVO, "--tope", "600000")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertEqual(len(self.apuntes()), 2)
+
+    def test_un_tope_que_no_es_un_entero_positivo_no_vale(self):
+        for valor in ("0", "-1", "mucho", "1.5"):
+            with self.subTest(valor):
+                resultado = self.destilar(VIDEO, "--para", OBJETIVO, f"--tope={valor}")
+                self.assertEqual(resultado.returncode, 2, resultado.stderr)
+                self.assertIn("--tope", resultado.stderr)
+        self.assertEqual(self.llamadas(), [])
 
 
 class Fallos(Destilar):
