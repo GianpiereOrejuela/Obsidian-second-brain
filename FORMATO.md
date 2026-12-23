@@ -289,9 +289,9 @@ Mira cada commit que sube, aunque uno posterior lo borre, y sus avisos no repite
   pegados no cuenta), en contenido, rutas, mensajes, autores, ramas o etiquetas. Cuentan los de hoy y los de todo el historial del
   git privado, aunque la nota ya se haya retirado;
 - un tramo de 8 palabras seguidas de una nota o un borrador privado, de su historial, o del texto de una fuente privada
-  (`trabajo/<id>/transcript.md` y `texto.md`). Se compara el cuerpo y cada texto de la cabecera por separado, sin URL, enlaces
-  `[[…]]` ni nombres de campo: dos notas que citan la misma página no son una copia. Un tramo que ya está en una rama remota
-  conocida no cuenta: ya era público;
+  (`trabajo/<id>/transcript.md`, `texto.md` y su ficha). Se compara el cuerpo y cada texto de la cabecera por separado, sin URL,
+  destinos de enlaces `[[…]]` (lo que se lee tras `|`, sí) ni nombres de campo: dos notas que citan la misma página no son una
+  copia. Un tramo que ya está en una rama remota conocida no cuenta: ya era público;
 - un correo en `conocimientos/`, `fuentes/` o `INDICE.md`;
 - una raíz privada que falte o no valga.
 
