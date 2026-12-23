@@ -13,7 +13,7 @@ import unittest
 import yaml
 
 from base import nota
-from falsos import RAIZ, Maquina
+from falsos import RAIZ, Maquina, raiz_privada
 
 sys.path.insert(0, str(RAIZ / "scripts"))
 import cerebro  # noqa: E402
@@ -89,6 +89,7 @@ class Destilar(Maquina):
         (self.trabajo / "ficha.json").write_text(json.dumps(ficha), encoding="utf-8")
         (self.trabajo / "video.json").write_text(json.dumps({"duracion": 4000, "origen": "audio"}), encoding="utf-8")
         (self.datos / "privadas.txt").write_text("zorro violeta\n", encoding="utf-8")
+        raiz_privada(self.datos / "privado")
         self.borradores = self.repo / "borradores"
 
     def destilar(self, *args):

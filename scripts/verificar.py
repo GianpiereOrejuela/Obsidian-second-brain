@@ -392,23 +392,24 @@ def videos_de(texto, campos):
     return videos
 
 
-def ficha_de(video):
+def ficha_de(raiz, video):
     """La cabecera de la ficha que se publicaría con la nota."""
-    for carpeta in (cerebro.RAIZ / "borradores" / "fuentes", cerebro.RAIZ / "fuentes"):
+    for carpeta in (raiz.carpeta / "borradores" / "fuentes", raiz.carpeta / "fuentes"):
         if (ruta := carpeta / f"{video}.md").is_file():
             return cerebro.partir(cerebro.leer(ruta))[0] or ""
     raise Fallo(f"falta la ficha del video {video} (borradores/fuentes/)")
 
 
-def otras_notas(slug, tema):
-    """[(slug, cuerpo)] de las notas y borradores del mismo primer tema."""
+def otras_notas(visibles, slug, tema):
+    """[(slug, cuerpo)] de las notas y borradores del mismo primer tema en las raíces que puede ver el borrador."""
     otras = []
-    for carpeta in ("conocimientos", "borradores"):
-        for ruta in sorted((cerebro.RAIZ / carpeta).glob("*.md")):
-            texto = cerebro.leer(ruta)
-            campos = cerebro.leer_cabecera(texto)[0] or {}
-            if ruta.stem != slug and isinstance(temas := campos.get("tags"), list) and temas[:1] == [tema]:
-                otras.append((ruta.stem, cerebro.partir(texto)[1].strip()))
+    for raiz in visibles:
+        for carpeta in ("conocimientos", "borradores"):
+            for ruta in sorted((raiz.carpeta / carpeta).glob("*.md")):
+                texto = cerebro.leer(ruta)
+                campos = cerebro.leer_cabecera(texto)[0] or {}
+                if ruta.stem != slug and isinstance(temas := campos.get("tags"), list) and temas[:1] == [tema]:
+                    otras.append((ruta.stem, cerebro.partir(texto)[1].strip()))
     return otras
 
 
@@ -591,15 +592,16 @@ def verificar(slug, docs, tope, entera=False):
     registro = cerebro.carpeta_de_datos() / "verificaciones" / f"{slug}.json"
     # Una comprobación que se queda a medias no puede dejar valiendo la anterior.
     registro.unlink(missing_ok=True)
-    if fallos := cerebro.atajos([]):
+    publica, _ = cerebro.las_raices()
+    if fallos := cerebro.atajos(publica, cerebro.Terminos()):
         raise Fallo("\n".join(fallos))
-    ruta = cerebro.RAIZ / "borradores" / f"{slug}.md"
+    ruta = publica.carpeta / "borradores" / f"{slug}.md"
     if not ruta.is_file():
         raise Fallo(f"borradores/{slug}.md: no existe el borrador")
     datos = ruta.read_bytes()
     texto = cerebro.decodificar(datos)
     campos = cerebro.leer_cabecera(texto)[0]
-    if campos is None or cerebro.revisar_nota(campos, [], borrador=True):
+    if campos is None or cerebro.revisar_nota(campos, cerebro.Terminos(), borrador=True):
         raise Fallo(f"el borrador no cumple el formato: ejecuta antes cerebro.py validar {slug}")
 
     contrastado = [] if campos["contrastado"] == cerebro.SOLO_FUENTE else [campos["contrastado"]]
@@ -609,10 +611,10 @@ def verificar(slug, docs, tope, entera=False):
         raise Fallo("la documentación solo se baja por https://")
 
     videos = videos_de(texto, campos)
-    fichas = {video: ficha_de(video) for video in videos}
+    fichas = {video: ficha_de(publica, video) for video in videos}
     paginas = {url: documento(url) for url in urls}
     lineas = lineas_de(texto, campos)
-    otras = otras_notas(slug, campos["tags"][0])
+    otras = otras_notas([publica], slug, campos["tags"][0])
 
     def peticion_con(documentos):
         return peticion_de(lineas, documentos, fichas, otras, videos)

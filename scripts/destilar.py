@@ -227,9 +227,9 @@ def leer_intereses():
         raise Fallo(f"intereses.md no se puede leer ({type(error).__name__}): no se consulta") from error
 
 
-def revisar_intereses(intereses):
+def revisar_intereses(publica, intereses):
     """Antes de mandarlos a un modelo: con algo de la lista privada no se consulta."""
-    terminos = cerebro.cargar_privadas()
+    terminos = cerebro.terminos_de(publica)
     lineas = intereses.split("\n")
     for numero in range(1, len(lineas) + 1):
         # Por trozos que crecen: una frase privada puede ir partida en dos líneas.
@@ -329,16 +329,16 @@ def ampliacion(publicada, propuesta, video, corta):
     return fechado if cerebro.leer_cabecera(fechado)[0] == esperado | corta else None
 
 
-def revisar_atajos():
-    """Un enlace simbólico llevaría a leer o a escribir fuera del repo."""
-    if fallos := cerebro.atajos([]):
+def revisar_atajos(raiz):
+    """Un enlace simbólico llevaría a leer o a escribir fuera de la raíz."""
+    if fallos := cerebro.atajos(raiz, cerebro.Terminos()):
         raise Fallo("\n".join(fallos))
 
 
-def leer_notas():
+def leer_notas(raiz):
     """{slug: (campos, texto)} de lo publicado, que es con lo que se comparan las ideas."""
-    revisar_atajos()
-    publicadas, fallos = cerebro.leer_publicadas([])
+    revisar_atajos(raiz)
+    publicadas, fallos = cerebro.leer_publicadas(raiz, cerebro.Terminos())
     if fallos:
         raise Fallo("\n".join([*fallos, "corrige antes las notas publicadas (cerebro.py validar): no se destila"]))
     return publicadas
@@ -478,7 +478,7 @@ def decidir(ideas, video, objetivo, intereses, tope):
     return fallo
 
 
-def escribir_borrador(nuevo, propuesta, video, publicadas, puntos):
+def escribir_borrador(nuevo, raiz, propuesta, video, publicadas, puntos):
     """El borrador de una idea, nueva o ampliación. Devuelve por qué no se pudo escribir, o None."""
     corta = revision_corta(puntos)
     if propuesta["relacion"] == "nueva":
@@ -489,46 +489,46 @@ def escribir_borrador(nuevo, propuesta, video, publicadas, puntos):
     if texto is None:
         return f"la cabecera de la nota «{slug}» no se puede cambiar sin tocar lo demás"
     try:
-        nuevo(cerebro.RAIZ / "borradores" / f"{slug}.md", texto)
+        nuevo(raiz.carpeta / "borradores" / f"{slug}.md", texto)
     except FileExistsError:
         return f"ya existe borradores/{slug}.md y no se pisa"
     return None
 
 
-def escribir_ficha(nuevo, video, ficha):
+def escribir_ficha(nuevo, raiz, video, ficha):
     """La ficha del video junto a los borradores, si todavía no hay ninguna."""
-    fichas = (cerebro.RAIZ / "borradores" / "fuentes" / f"{video}.md", cerebro.RAIZ / "fuentes" / f"{video}.md")
+    fichas = (raiz.carpeta / "borradores" / "fuentes" / f"{video}.md", raiz.carpeta / "fuentes" / f"{video}.md")
     if not any(ruta.exists() for ruta in fichas):
         datos = {campo: ficha[campo] for campo in cerebro.CAMPOS_FICHA}
         datos["fecha"] = datetime.date.fromisoformat(datos["fecha"])
         nuevo(fichas[0], markdown(datos))
 
 
-def escribir_borradores(ideas, video, ficha, publicadas, ruta, lista):
+def escribir_borradores(raiz, ideas, video, ficha, publicadas, ruta, lista):
     """Los borradores de las ideas que pasan y la lista con lo que fue de cada una.
 
     Si algo falla a medias, no queda ningún borrador y la lista sigue como estaba.
     """
-    revisar_atajos()
+    revisar_atajos(raiz)
     with todo_o_nada() as nuevo:
         for guardada, propuesta in ideas:
             if guardada["estado"] in CON_BORRADOR and (
-                fallo := escribir_borrador(nuevo, propuesta, video, publicadas, guardada["puntos"])
+                fallo := escribir_borrador(nuevo, raiz, propuesta, video, publicadas, guardada["puntos"])
             ):
                 guardada.update(estado="rechazada", motivo=fallo)
         if any(guardada["estado"] in CON_BORRADOR for guardada, _ in ideas):
-            escribir_ficha(nuevo, video, ficha)
+            escribir_ficha(nuevo, raiz, video, ficha)
         guardar_lista(ruta, lista)
 
 
-def puntuar_y_escribir(ideas, video, ficha, publicadas, objetivo, intereses, tope):
+def puntuar_y_escribir(raiz, ideas, video, ficha, publicadas, objetivo, intereses, tope):
     """(dónde quedan guardadas las ideas, por qué no se pudo puntuar o "")."""
     ruta, lista = lista_de_ideas(video, objetivo, [guardada for guardada, _ in ideas])
     # Antes de puntuar: proponerlas ya está pagado y así no se pierden aunque se corte.
     guardar_lista(ruta, lista)
     try:
         fallo = decidir(ideas, video, objetivo, intereses, tope)
-        escribir_borradores(ideas, video, ficha, publicadas, ruta, lista)
+        escribir_borradores(raiz, ideas, video, ficha, publicadas, ruta, lista)
     except BaseException:
         print(f"no se terminó: no hay borradores, pero las ideas propuestas están enteras en {ruta}", file=sys.stderr)
         raise
@@ -646,12 +646,13 @@ def ultima_lista(video):
 
 def rescatar(video, numero):
     """La idea `numero` de la última lista, en borrador y sin consultar a nadie. No necesita puntos."""
+    publica, _ = cerebro.las_raices()
     _, ficha, duracion = leer_video(video)
     lista = ultima_lista(video)
     ideas = {guardada["numero"]: guardada for guardada in lista["ideas"]}
     if numero not in ideas:
         raise Fallo(f"en la última lista de ese video no está la idea {numero}: tiene de la 1 a la {len(ideas)}")
-    publicadas = leer_notas()
+    publicadas = leer_notas(publica)
     propuesta, negativa = corregir(ideas[numero]["idea"]), f"no se rescata la idea {numero}"
     if isinstance(propuesta, dict) and propuesta.get("relacion") == "repetida":
         if isinstance(slug := propuesta.get("slug"), str) and slug in publicadas:
@@ -660,9 +661,9 @@ def rescatar(video, numero):
     if motivos := revisar(propuesta, video, duracion, publicadas):
         raise Fallo(f"{negativa}: {'; '.join(motivos)}")
     with todo_o_nada() as nuevo:
-        if motivo := escribir_borrador(nuevo, propuesta, video, publicadas, ideas[numero]["puntos"]):
+        if motivo := escribir_borrador(nuevo, publica, propuesta, video, publicadas, ideas[numero]["puntos"]):
             raise Fallo(f"{negativa}: {motivo}")
-        escribir_ficha(nuevo, video, ficha)
+        escribir_ficha(nuevo, publica, video, ficha)
     fecha, titulo = extraer.limpiar(lista["fecha"]), extraer.limpiar(propuesta["title"], TOPE_LINEA)
     print(f"Rescatada la idea {numero} de la lista del {fecha}: «{titulo}»")
     informar_borradores(*([propuesta] if propuesta["relacion"] == relacion else [] for relacion in CON_BORRADOR))
@@ -670,15 +671,16 @@ def rescatar(video, numero):
 
 
 def destilar(video, para, tope):
+    publica, _ = cerebro.las_raices()
     carpeta, ficha, duracion = leer_video(video)
     if not (objetivo := extraer.limpiar(para, 500)):
         raise Fallo("di para qué quieres aprenderlo (--para)")
     # Antes de gastar la consulta: sin catálogo no se sabe qué áreas valen.
     areas = cerebro.leer_catalogo("Áreas")
     catalogo = cerebro.leer(cerebro.RAIZ / "CATALOGO.md")
-    publicadas = leer_notas()
+    publicadas = leer_notas(publica)
     if intereses := leer_intereses():
-        revisar_intereses(intereses)
+        revisar_intereses(publica, intereses)
     else:
         print("aviso: sin intereses.md en la carpeta de datos, «util» se juzga solo con el objetivo", file=sys.stderr)
     fotogramas = sorted(
@@ -722,7 +724,7 @@ def destilar(video, para, tope):
         raise Fallo(f"{OTRA_FORMA} ({motivo}): no se escribe ningún borrador. Está entera en {ruta}")
     ruta, fallo = None, ""
     if ideas := separar(respuesta["borradores"], video, duracion, publicadas):
-        ruta, fallo = puntuar_y_escribir(ideas, video, ficha, publicadas, objetivo, intereses, tope)
+        ruta, fallo = puntuar_y_escribir(publica, ideas, video, ficha, publicadas, objetivo, intereses, tope)
     informar(respuesta, ideas, ruta, fallo, video, duracion)
     # Si propuso notas y todas se rechazaron, es un fallo. Lo que no llega o ya está publicado no lo es.
     return 1 if {guardada["estado"] for guardada, _ in ideas} == {"rechazada"} else 0
