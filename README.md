@@ -64,7 +64,12 @@ y una línea que el modelo se salta, o un «consejo» con cifras o código, cuen
 más de tu cuenta.
 
 La nota se publica sola solo si no hay ningún aviso, no se detectan órdenes para una IA, se comprobó con la página de
-`contrastado` y el borrador no ha cambiado desde la comprobación, que tiene que ser del mismo día.
+`contrastado` (con ninguna, si es `solo-fuente`) y el borrador no ha cambiado desde la comprobación, que tiene que ser del
+mismo día.
+
+Cuando no hay documentación, la nota se comprueba solo contra el video y la ficha, y se publica igual: empieza diciendo
+«según <canal>», queda `solo-fuente`, y el índice y el commit lo dicen. Esa comprobación asegura que la nota cuenta lo que
+dice el video, no que sea cierto.
 
 **No es infalible.** Que una cita exista no prueba que diga lo mismo que la línea: eso lo juzga el modelo, y puede equivocarse.
 La página con la que se contrasta la elige Claude y puede estar anticuada o no ser la buena. Del video solo ve lo cercano a los
@@ -82,17 +87,9 @@ Cada nota tiene **un área**, **un tipo** (herramienta, técnica, práctica, con
 concreto a la marca. Además dice qué la respalda: `oficial` (una página oficial del producto), `corroborado` (otra fuente
 independiente) o `solo-fuente` (solo lo dice el video). `INDICE.md` agrupa por área y cada línea lleva el tipo y los temas.
 
-El catálogo, [CATALOGO.md](CATALOGO.md), define las áreas y los tipos. Las áreas de partida:
-
-| Área | Qué cabe |
-|---|---|
-| `ia` | modelos, agentes y cómo trabajar con ellos |
-| `programacion` | diseñar y escribir código |
-| `automatizacion` | flujos e integraciones entre sistemas |
-| `marketing` | contenido, campañas y ventas |
-| `video-e-imagen` | crear y editar imagen, video y voz |
-| `matematicas` | métodos y razonamiento |
-| `negocio` | estrategia, finanzas y gestión |
+El catálogo, [CATALOGO.md](CATALOGO.md), define las áreas y los tipos. Para ver todo lo que tienes de algo, pregúntalo:
+«¿qué herramientas de Google tengo?». Claude responde con todas las notas del índice que encajan, sin abrirlas, dice cuántas
+son y señala las `solo-fuente`.
 
 **Para añadir un área**, escribe su línea en la lista «Áreas» del catálogo, como las demás. No hay que tocar código.
 
@@ -114,10 +111,10 @@ bash scripts/preparar.sh --global
 Enlaza las skills del repo en `~/.claude/skills/` (o en `$CLAUDE_CONFIG_DIR/skills/`). Desde cualquier proyecto tienes:
 
 - `/aprender`, que guarda las notas en este repo.
-- `conocimientos`, que busca en el índice las notas que aplican a tu tarea. Abre como máximo tres, más las que estas requieren.
-  Descarta las que no convienen, avisa de las vencidas o sin contrastar y cita cada una con su minuto. Solo lee y nunca usa
-  borradores. Está descrita para que Claude la use al diseñar automatizaciones, agentes o contenido. También puedes preguntar:
-  «¿qué sabes de reintentos?».
+- `conocimientos`, que busca en el índice las notas que aplican a tu tarea. Para una tarea abre como máximo tres, más las que
+  estas requieren. Descarta las que no convienen, avisa de las vencidas o sin contrastar y cita cada una con su minuto. Solo
+  lee y nunca usa borradores. Está descrita para que Claude la use al diseñar automatizaciones, agentes o contenido. También
+  puedes preguntar: «¿qué sabes de reintentos?».
 
 Las notas están fuera de tu proyecto, así que Claude puede pedirte permiso para leerlas. Con `claude -p` no hay nadie que lo dé
 y no las lee. Para darlo de una vez, abre Claude Code así:

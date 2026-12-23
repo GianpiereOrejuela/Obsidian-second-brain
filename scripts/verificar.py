@@ -54,6 +54,11 @@ Si documentación y video se contradicen, vale la documentación: la línea est�
 Traducir, resumir o redondear con sentido no es un error, ni lo es no contar una excepción rara. Sí lo es que quien la siga haga algo que no funciona o entienda algo falso. Cambiar una cifra, un plan, un sí por un no, un siempre por un a veces, o quién lo dice, sí lo es.
 motivo: una frase corta, en español, sin copiar el video."""
 
+SIN_DOCUMENTACION = (
+    "No hay documentación con la que comparar esta nota: cada dato tiene que estar en el video o en la ficha."
+    ' Ninguna línea puede llevar el veredicto "documentacion".'
+)
+
 VEREDICTOS = ("documentacion", "video", "ficha", "consejo", "contradice", "sin_respaldo")
 SIN_AVISO = VEREDICTOS[:4]
 # Lo que puede salir en el recuento: a lo del modelo se suma lo que detecta el código.
@@ -239,7 +244,8 @@ def otras_notas(slug, tema):
 
 def peticion_de(lineas, documentos, fichas, otras, videos):
     hoy = datetime.date.today()
-    partes = [f'<documento nombre="{url}" leido="{hoy}">\n{texto}\n</documento>' for url, texto in documentos.items()]
+    partes = [] if documentos else [SIN_DOCUMENTACION]
+    partes += [f'<documento nombre="{url}" leido="{hoy}">\n{texto}\n</documento>' for url, texto in documentos.items()]
     partes += [f'<ficha id="{video}">\n{cabecera}</ficha>' for video, cabecera in fichas.items()]
     notas = "\n\n".join(f"## {slug}\n{cuerpo}" for slug, cuerpo in otras)
     partes.append(f"<otras_notas>\n{notas}\n</otras_notas>")
@@ -363,9 +369,8 @@ def verificar(slug, docs):
         raise Fallo(f"el borrador no cumple el formato: ejecuta antes cerebro.py validar {slug}")
 
     contrastado = [] if campos["contrastado"] == cerebro.SOLO_FUENTE else [campos["contrastado"]]
+    # Sin ninguna (una nota `solo-fuente` sin `--doc`) se comprueba solo contra el video y la ficha.
     urls = list(dict.fromkeys(contrastado + docs))
-    if not urls:
-        raise Fallo(f"la nota dice {cerebro.SOLO_FUENTE} y no hay documentación con la que comprobarla: añade --doc <url>")
     if not all(map(cerebro.es_url, urls)):
         raise Fallo("la documentación solo se baja por https://")
 

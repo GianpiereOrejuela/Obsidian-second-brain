@@ -44,10 +44,21 @@ No hay más campos. El id de un video son 11 caracteres (`[A-Za-z0-9_-]`) y pued
 Van juntos: `respaldo: solo-fuente` si y solo si `contrastado: solo-fuente`. Subir la confianza de una nota publicada pide volver a
 pasarla por borrador, comprobación y `aprobar`; `clasificar` no toca ninguno de los dos.
 
+Una nota `solo-fuente` atribuye lo que cuenta: su primer párrafo, la idea, dice «según» y el `canal` de una de las fichas que
+cita, con cuatro palabras en medio como mucho: «según Canal Inventado», «según el canal Canal Inventado», «según explica Canal
+Inventado». Entre «según» y el canal no puede haber punto, coma ni otro signo que corte la frase. Si falta, `validar` y `aprobar`
+la rechazan, también al revisar lo publicado.
+
+El nombre va entero y con sus signos, tal como está en la ficha: con `canal: C++` vale «según C++» y no «según C». No importan
+mayúsculas, acentos ni espacios repetidos. Si el canal lleva un lema, basta la forma corta: lo que va antes del primer separador
+con espacios a los lados (` | `, ` - `, ` – `, ` — ` o ` · `), si tiene al menos tres letras o cifras. De «Ana Inventada | Recetas y
+Trucos» vale «según Ana Inventada» y no «según Ana»; un guion sin espacios («Auto-Ayuda») no separa nada.
+
 ## Índice y temas
 
 `INDICE.md` agrupa las notas por área y cada línea lleva el tipo y los temas:
-`- [[slug]] (tecnica · reintentos, webs): para qué · Cuándo usar: …`.
+`- [[slug]] (tecnica · reintentos, webs): para qué · Cuándo usar: …`. La de una nota `solo-fuente` añade su marca:
+`- [[slug]] (concepto · tema, tema · solo-fuente): …`. Las `oficial` y `corroborado` no llevan ninguna.
 
 Reutiliza los temas que ya hay. `validar <slug>` avisa, sin fallar, de un tema que ninguna nota publicada usa y nombra los
 parecidos: así no conviven dos formas de decir lo mismo.
@@ -88,7 +99,7 @@ respaldo: solo-fuente
 contrastado: solo-fuente
 ---
 
-Espera cada vez más entre un intento y el siguiente, y ríndete a tiempo.
+Según Canal Inventado, conviene esperar cada vez más entre un intento y el siguiente, y rendirse a tiempo.
 
 ## Cómo
 
@@ -127,9 +138,13 @@ Hay dos formas, y se pide exactamente una:
 - **Comprobada** (`--verificada`), sin preguntar. `verificar.py` pasa el borrador a un segundo modelo, sin herramientas, que
   juzga cada línea; el script busca sus citas en la documentación, la ficha y el video. `aprobar` exige que esa comprobación sea
   de los mismos bytes del borrador, de hoy, sin avisos, sin órdenes para una IA y con la URL de `contrastado` entre sus
-  documentos. Una nota `solo-fuente` no puede publicarse así. No es infalible: que una cita exista no prueba que diga lo mismo.
-- **Leída** (`--huella`), tras ver lo que enseña `mostrar`. Es la que toca si no hay documentación, la nota contradice otra,
-  quedan avisos tras tres vueltas de corregirla, el video trae órdenes para una IA o la persona pidió leerlas antes.
+  documentos. No es infalible: que una cita exista no prueba que diga lo mismo.
+  Sin documentación, una nota `solo-fuente` se comprueba solo contra su fuente (el video y la ficha) y se publica igual con
+  `--verificada`. **Ser fiel a la fuente no es ser verdad**: esa comprobación dice que la nota cuenta lo que dice el video, no
+  que sea cierto. Por eso la nota lo atribuye, el índice la marca y el commit lo dice. Si la comprobación usó documentos, no
+  vale: la URL que respalde la nota va en `contrastado` con su `respaldo`; si ninguna la respalda, se repite sin `--doc`.
+- **Leída** (`--huella`), tras ver lo que enseña `mostrar`. Es la que toca si la nota contradice otra, quedan avisos tras tres
+  vueltas de corregirla, el video trae órdenes para una IA o la persona pidió leerlas antes.
 
 `quitar <slug>` retira una nota publicada en un commit, con el índice y las fichas al día; una ficha sin notas también se va. Si
 otra nota enlaza la nota o una ficha que se iría con ella, se niega y dice cuál.
@@ -140,6 +155,7 @@ otra nota enlaza la nota o una ficha que se iría con ella, se niega y dice cuá
 
 - falta un campo, está vacío (salvo los tres de relación) o su valor no es el permitido, o el YAML no es válido;
 - `respaldo` y `contrastado` no concuerdan, o `CATALOGO.md` falta o no trae áreas;
+- una nota `solo-fuente` no dice en su primer párrafo «según» y el canal de una de sus fichas;
 - el slug, un tema o un id de video están mal formados;
 - un `[[…]]`, en la cabecera o en el cuerpo, no lleva a una nota aprobada o a una ficha (tampoco vale un borrador). Dentro de un
   bloque de código (entre ```` ``` ```` o `~~~`) o de código en línea no es un enlace, como en Obsidian. El código por sangría no se

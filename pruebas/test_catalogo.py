@@ -4,7 +4,7 @@ import re
 import sys
 import unittest
 
-from base import CUERPO, RAIZ, Cerebro, hoy, nota
+from base import CUERPO, PRIVADA, RAIZ, VIDEO, Cerebro, ficha, hoy, nota
 
 sys.path.insert(0, str(RAIZ / "scripts"))
 import cerebro  # noqa: E402
@@ -81,6 +81,151 @@ class Campos(Cerebro):
         self.assertEqual(claves[claves.index("contrastado") - 1], "respaldo")
         self.borrador(texto=re.sub(r"(area: .*\n)(tipo: .*\n)", r"\2\1", nota()))
         self.rechaza("orden de FORMATO.md")
+
+
+class Atribucion(Cerebro):
+    """Una nota `solo-fuente` dice en su primer párrafo de quién es lo que cuenta."""
+
+    MOTIVO = "«según Canal Inventado»"
+
+    def cuerpo(self, idea, **cambios):
+        return nota(f"{idea}\n\n- Detente al quinto intento.\n", atribuir=False, **cambios)
+
+    def test_sin_atribuir_no_se_publica_y_el_motivo_dice_que_escribir(self):
+        for idea in (
+            "Espera cada vez más entre intentos.",
+            "Espera cada vez más.\n\nLo dice, según parece, poca gente: según Canal Inventado.",
+            "Según otra persona, espera cada vez más.",
+            "Según Canal Inventados, espera cada vez más.",
+            "Espera según convenga. Canal Inventado no lo dice.",
+            "Según la documentación, y no Canal Inventado, espera.",
+            "Según cuenta en uno de sus videos Canal Inventado, espera.",
+            "Canal Inventado dice que esperes.",
+        ):
+            with self.subTest(idea):
+                self.borrador(texto=self.cuerpo(idea))
+                self.rechaza(self.MOTIVO)
+
+    def test_vale_sin_mayusculas_ni_acentos_y_con_pocas_palabras_en_medio(self):
+        for idea in (
+            "Según Canal Inventado, espera cada vez más.",
+            "Espera cada vez más, SEGUN CANAL INVENTADO.",
+            "Según el canal Canál Inventado, espera cada vez más.",
+            "Espera, según explica el canal **Canal Inventado**.",
+            "Espera cada vez más entre intentos, según\nCanal Inventado.",
+        ):
+            with self.subTest(idea):
+                self.borrador(texto=self.cuerpo(idea))
+                resultado = self.cerebro("validar", "reintentos")
+                self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def con_canal(self, canal, vale=(), no_vale=(), motivo=None):
+        self.escribir(f"borradores/fuentes/{VIDEO}.md", ficha(canal=canal))
+        for idea in vale:
+            with self.subTest(canal=canal, vale=idea):
+                self.borrador(texto=self.cuerpo(idea), con_ficha=False)
+                resultado = self.cerebro("validar", "reintentos")
+                self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        for idea in no_vale:
+            with self.subTest(canal=canal, no_vale=idea):
+                self.borrador(texto=self.cuerpo(idea), con_ficha=False)
+                self.rechaza(f"«según {motivo or canal}»")
+
+    def test_los_signos_del_canal_cuentan(self):
+        self.con_canal(
+            "C++",
+            vale=("Según C++, espera.", "Según **C++**: espera.", "Espera, según el canal «c++».", "Espera, según _C++_"),
+            no_vale=("Según C, espera.", "Según C+, espera.", "Según C+++, espera.", "Según C#, espera."),
+        )
+        self.con_canal(
+            "C",
+            vale=("Según C, espera.", "Espera (según C).", "Espera —según C— cada vez más."),
+            no_vale=(
+                "Según C++, espera.",
+                "Según C#, espera.",
+                "Según **C**++, espera.",
+                "Según C-Fácil, espera.",
+                "Según Fácil-C, espera.",
+            ),
+        )
+        self.con_canal(".Red_Fácil", vale=("Según .red_facil, espera.",), no_vale=("Según Red Fácil, espera.",))
+
+    def test_el_canal_puede_ir_en_un_enlace(self):
+        for idea in (f"Según [[{VIDEO}|Canal Inventado]], espera.", "Según [Canal Inventado](https://example.com/canal), espera."):
+            with self.subTest(idea):
+                self.borrador(texto=self.cuerpo(idea))
+                resultado = self.cerebro("validar", "reintentos")
+                self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_vale_la_forma_corta_de_un_canal_con_lema(self):
+        for separador in "|-–—·":
+            self.con_canal(
+                f"Ana Inventada {separador} Recetas y Trucos",
+                vale=("Según Ana Inventada, espera.", f"Según Ana  Inventada {separador} Recetas y Trucos, espera."),
+                no_vale=("Según Ana, espera.", "Según Recetas y Trucos, espera."),
+                motivo="Ana Inventada",
+            )
+
+    def test_la_forma_corta_acaba_en_el_primer_separador(self):
+        self.con_canal(
+            "Ana Inventada - Recetas | Trucos",
+            vale=("Según Ana Inventada, espera.",),
+            no_vale=("Según Ana, espera.",),
+            motivo="Ana Inventada",
+        )
+
+    def test_si_el_lema_es_privado_el_motivo_no_dice_ni_la_forma_corta(self):
+        self.con_canal(f"Ana Inventada | {PRIVADA}", no_vale=("Espera cada vez más.",), motivo="«oculto»")
+
+    def test_sin_forma_corta_el_canal_va_entero(self):
+        self.con_canal("Auto-Ayuda", vale=("Según Auto-Ayuda, espera.",), no_vale=("Según Auto, espera.", "Según Ayuda, espera."))
+        self.con_canal("TV | Recetas", vale=("Según TV | Recetas, espera.",), no_vale=("Según TV, espera.",))
+        self.con_canal("C++ | Trucos", vale=("Según C++ | Trucos, espera.",), no_vale=("Según C++, espera.",))
+        self.con_canal("Tv3 | Recetas", vale=("Según TV3, espera.",))
+
+    def test_una_nota_con_pagina_no_tiene_que_atribuir(self):
+        self.borrador(texto=self.cuerpo("Espera cada vez más.", contrastado=DOC))
+        resultado = self.cerebro("validar", "reintentos")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_vale_el_canal_de_cualquiera_de_sus_videos_y_de_ningun_otro(self):
+        otro = "otroVideo_1"
+        self.transcripcion(otro, "## Transcript\n[00:10] una frase del segundo video inventado\n")
+        self.escribir(f"fuentes/{otro}.md", ficha("Segundo video", canal="Otro Taller"))
+        self.borrador(texto=self.cuerpo("Según Otro Taller, espera."))
+        self.rechaza(self.MOTIVO)
+        fuentes = [f"[[{VIDEO}|02:15]]", f"[[{otro}|00:10]]"]
+        self.borrador(texto=self.cuerpo("Según Otro Taller, espera.", fuentes=fuentes))
+        resultado = self.cerebro("validar", "reintentos")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_el_canal_del_video_que_la_nota_deja_de_citar_no_cuenta(self):
+        self.borrador()
+        self.aprobar()
+        otro = "otroVideo_1"
+        self.transcripcion(otro)
+        self.escribir(f"borradores/fuentes/{otro}.md", ficha("Segundo video", canal="Otro Taller"))
+        self.borrador(texto=self.cuerpo("Según Canal Inventado, espera.", fuentes=[f"[[{otro}|00:10]]"]), con_ficha=False)
+        self.rechaza("«según Otro Taller»")
+
+    def test_tambien_al_revisar_lo_publicado(self):
+        self.borrador()
+        self.aprobar()
+        publicada = self.leer("conocimientos/reintentos.md")
+        self.escribir("conocimientos/reintentos.md", publicada.replace("Según Canal Inventado. ", ""))
+        resultado = self.cerebro("validar")
+        self.assertNotEqual(resultado.returncode, 0)
+        self.assertIn(f"conocimientos/reintentos.md: la nota es solo-fuente", resultado.stderr)
+        self.assertIn(self.MOTIVO, resultado.stderr)
+
+    def test_los_signos_tambien_cuentan_al_revisar_lo_publicado(self):
+        self.con_canal("C++", vale=("Según C++, espera.",))
+        self.aprobar()
+        publicada = self.leer("conocimientos/reintentos.md")
+        self.escribir("conocimientos/reintentos.md", publicada.replace("Según C++", "Según C"))
+        resultado = self.cerebro("validar")
+        self.assertNotEqual(resultado.returncode, 0)
+        self.assertIn("«según C++»", resultado.stderr)
 
 
 class TemasNuevos(Cerebro):

@@ -23,6 +23,14 @@ RAIZ = Path(__file__).resolve().parent.parent
 CARPETAS = ("borradores", "conocimientos", "fuentes")
 MAX_LINEAS = 80
 TRAMO_COPIADO = 12
+PALABRAS_ENTRE = 4  # las que caben entre «según» y el canal en una atribución
+# Lo que puede separar dos palabras de una atribución: un signo que corta la frase, no. El guion bajo es cursiva en Markdown.
+SIN_CORTE = r"(?:[^\w.,;:!?]|_)"
+# Lo único que puede ir pegado al nombre del canal: cualquier otro signo sería parte de otro nombre («C» no es «C++»).
+ABRE_NOMBRE = r"[ |][\[(«“‘\"'*_`¿¡—–]*"
+CIERRA_NOMBRE = r"[\])»”’\"'*_`.,;:!?—–]*(?: |\]\(|$)"
+SEPARA_LEMA = re.compile(r" [|\-–—·] ")
+MINIMO_FORMA_CORTA = 3  # letras o cifras
 
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 ENTRADA_DE_CATALOGO = re.compile(rf"^- `({SLUG})`:", re.M)
@@ -236,6 +244,34 @@ def revisar_nota(campos, terminos, borrador=False):
     return motivos
 
 
+def forma_corta(canal):
+    """El canal sin su lema («Ana Inventada | Recetas»), o entero si no lleva o si lo que queda es demasiado corto."""
+    canal = " ".join(canal.split())
+    corta = SEPARA_LEMA.split(canal, maxsplit=1)[0]
+    return corta if len(re.findall(r"[^\W_]", corta)) >= MINIMO_FORMA_CORTA else canal
+
+
+def atribuye(parrafo, canal):
+    """Si el párrafo dice «según <canal>», entero o en su forma corta, sin mirar mayúsculas, acentos ni espacios repetidos."""
+    nombres = "|".join(re.escape(nombre) for nombre in map(aplanar, (canal, forma_corta(canal))) if nombre)
+    entre = rf"(?:{SIN_CORTE}+[^\W_]+){{0,{PALABRAS_ENTRE}}}?{SIN_CORTE}*?"
+    frase = rf"(?<![^\W_])segun{entre}{ABRE_NOMBRE}(?:{nombres}){CIERRA_NOMBRE}"
+    return bool(nombres and re.search(frase, aplanar(parrafo)))
+
+
+def revisar_atribucion(texto, campos, canales, terminos):
+    """Una nota `solo-fuente` dice en su primer párrafo de quién es lo que cuenta."""
+    if campos.get("respaldo") != SOLO_FUENTE:
+        return []
+    idea = re.split(r"\n[ \t]*\n", partir(texto)[1].strip(), maxsplit=1)[0]
+    if any(atribuye(idea, canal) for canal in canales):
+        return []
+    # Primero se calla y luego se acorta: si el lema es privado, tampoco se dice el resto.
+    frases = dict.fromkeys(f"«según {forma_corta(nombrar(canal, terminos))}»" for canal in canales)
+    quien = " o ".join(frases) or "«según» y el canal de su ficha"
+    return [f"la nota es {SOLO_FUENTE}: su primer párrafo tiene que decir {quien}"]
+
+
 def videos_citados(campos):
     fuentes = campos.get("fuentes")
     coincidencias = [FUENTE.fullmatch(str(fuente)) for fuente in fuentes] if isinstance(fuentes, list) else []
@@ -416,8 +452,10 @@ def leer_publicadas(terminos):
 def generar_indice(notas):
     areas = {}
     for slug, (campos, _) in sorted(notas.items()):
+        # Solo se marca lo que no se comparó con ninguna página: quien lee el índice no abre la nota.
+        marca = f" · {SOLO_FUENTE}" if campos["respaldo"] == SOLO_FUENTE else ""
         areas.setdefault(campos["area"], []).append(
-            f"- [[{slug}]] ({campos['tipo']} · {', '.join(campos['tags'])}): {campos['para_que'].strip()}"
+            f"- [[{slug}]] ({campos['tipo']} · {', '.join(campos['tags'])}{marca}): {campos['para_que'].strip()}"
             f" · Cuándo usar: {campos['cuando_usar'].strip()}\n"
         )
     bloques = [f"\n## {area}\n\n{''.join(lineas)}" for area, lineas in sorted(areas.items())]
@@ -488,7 +526,7 @@ def preparar(slug, terminos):
     con_ficha_nueva = {video for video in citados if (RAIZ / "borradores" / "fuentes" / f"{video}.md").is_file()}
     destinos = set(publicadas) | {slug} | con_ficha_nueva | {ruta.stem for ruta in (RAIZ / "fuentes").glob("*.md")}
     borradores = {ruta.stem for ruta in (RAIZ / "borradores").glob("*.md")}
-    fichas, retirar = {}, [RAIZ / "borradores" / f"{slug}.md"]
+    fichas, retirar, canales = {}, [RAIZ / "borradores" / f"{slug}.md"], []
     for video in sorted(citados | videos_citados(anterior or {})):
         nueva = RAIZ / "borradores" / "fuentes" / f"{video}.md"
         ruta = nueva if video in con_ficha_nueva else RAIZ / "fuentes" / f"{video}.md"
@@ -504,6 +542,8 @@ def preparar(slug, terminos):
         problemas += revisar_enlaces(partir(texto_ficha)[0] or "", campos_ficha, destinos, borradores, terminos)
         if video in citados:
             problemas += revisar_copia(texto_ficha, campos_ficha, [video])[0]
+            if campos_ficha and es_linea(campos_ficha.get("canal")):
+                canales.append(campos_ficha["canal"].strip())
         fallos += [f"{etiqueta}: {problema}" for problema in problemas]
         fichas[video] = partir(texto_ficha)[0]
         if ruta == nueva:
@@ -511,6 +551,7 @@ def preparar(slug, terminos):
 
     copiados, sin_transcripcion = revisar_copia(final, campos, citados)
     motivos += revisar_largo(final)
+    motivos += revisar_atribucion(final, campos, canales, terminos)
     motivos += revisar_contenido(f"{slug}.md", final, campos, terminos, original=texto)
     motivos += revisar_enlaces(final, campos, destinos, borradores, terminos)
     motivos += copiados + [f"falta la transcripción del video {video}: no se puede aprobar" for video in sin_transcripcion]
@@ -692,7 +733,7 @@ def revisar_publicado(terminos):
     fallos += mas_fallos
     destinos = set(notas) | {video for video, _ in fichas}
     borradores = {ruta.stem for ruta in (RAIZ / "borradores").glob("*.md")}
-    revisados, sin_transcripcion = [], set()
+    revisados, sin_transcripcion, canales = [], set(), {}
     for slug, (campos, texto) in notas.items():
         motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, campos or {}, terminos)
         revisados.append((f"conocimientos/{slug}.md", texto, campos or {}, videos_citados(campos or {}), motivos))
@@ -705,9 +746,12 @@ def revisar_publicado(terminos):
         campos, motivo = leer_cabecera(texto)
         motivos = revisar_ficha(texto, campos, motivo, terminos)
         revisados.append((f"fuentes/{video}.md", texto, campos or {}, {video}, motivos))
+        if campos and es_linea(campos.get("canal")):
+            canales[video] = campos["canal"].strip()
     for ruta, texto, campos, videos, motivos in revisados:
         copiados, faltan = revisar_copia(texto, campos, videos)
         sin_transcripcion |= set(faltan)
+        motivos += revisar_atribucion(texto, campos, [canales[v] for v in sorted(videos) if v in canales], terminos)
         motivos += revisar_enlaces(texto, campos, destinos, borradores, terminos) + copiados
         fallos += [f"{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
     if completas:
@@ -951,14 +995,26 @@ def comprobada(slug, plan):
         motivos.append(f"la verificación dejó avisos ({registro['avisos']}): corrige el borrador y repite verificar.py")
     if registro["instrucciones_a_ia"]:
         motivos.append("hay órdenes para una IA: solo se publica si la persona la lee (mostrar y --huella)")
-    if plan["contrastado"] not in registro["documentos"]:
-        motivos.append(f"no se comprobó con la documentación de «contrastado» (con {SOLO_FUENTE} no hay ninguna)")
+    solo_fuente = plan["contrastado"] == SOLO_FUENTE
+    if not solo_fuente and plan["contrastado"] not in registro["documentos"]:
+        motivos.append("no se comprobó con la documentación de «contrastado»")
+    elif solo_fuente and registro["documentos"]:
+        motivos.append(
+            f"la nota es {SOLO_FUENTE} y se comprobó con documentación: si la respalda, pon su URL en «contrastado» y su"
+            " «respaldo»; si no, repite verificar.py sin --doc"
+        )
     if motivos:
         raise Rechazo(*motivos)
     recuento = registro["recuento"]
+    lineas, video, consejos = sum(recuento.values()), recuento.get("video", 0), recuento.get("consejo", 0)
+    if solo_fuente:
+        return (
+            f"Comprobada por un segundo modelo solo contra su fuente: {lineas} líneas, {video} con el video,"
+            f" {recuento.get('ficha', 0)} con la ficha, {consejos} consejos"
+        )
     return (
-        f"Comprobada por un segundo modelo: {sum(recuento.values())} líneas, {recuento.get('documentacion', 0)} con la"
-        f" documentación, {recuento.get('video', 0)} con el video, {recuento.get('consejo', 0)} consejos"
+        f"Comprobada por un segundo modelo: {lineas} líneas, {recuento.get('documentacion', 0)} con la documentación,"
+        f" {video} con el video, {consejos} consejos"
     )
 
 

@@ -1,6 +1,6 @@
 ---
 name: conocimientos
-description: Busca en el segundo cerebro las notas que aplican a una tarea y las cita. Úsala antes de responder cuando la persona cuente un problema o pregunte cómo trabajar mejor con Claude Code o con agentes de IA, al diseñar o construir automatizaciones, flujos (n8n u otros), agentes o skills, al preparar contenido o marketing, y cuando pregunte qué sabe de un tema.
+description: Busca en el segundo cerebro las notas que aplican a una tarea y las cita. Úsala antes de responder cuando la persona cuente un problema o pregunte cómo trabajar mejor con Claude Code o con agentes de IA, al diseñar o construir automatizaciones, flujos (n8n u otros), agentes o skills, al preparar contenido o marketing, y cuando pregunte qué sabe de un tema o qué tiene guardado («qué herramientas de Google tengo»).
 ---
 
 # Usar lo aprendido
@@ -18,16 +18,21 @@ Nada: parte de la tarea que ya tienes. Si la persona pregunta qué sabe de un te
 1. Ejecuta `realpath "${CLAUDE_SKILL_DIR}/../../.."`, aunque creas saber la ruta: lo que imprime es la raíz del repo de las
    notas, abajo `<RAIZ>`. No la calcules a mano ni leas antes ningún `INDICE.md`: esa carpeta puede ser un enlace, y sus `..`
    llevan a otro proyecto.
-2. Lee `<RAIZ>/INDICE.md` y elige por el área, por el tipo y los temas que cada línea trae entre paréntesis y por «Cuándo
-   usar». Si ninguna nota aplica, dilo en una línea y sigue con la tarea sin inventar una.
-3. Abre como máximo 3 notas en `<RAIZ>/conocimientos/`, más las que estén en su `requiere`: un salto, sin seguir el
+2. Lee `<RAIZ>/INDICE.md`. Si es una pregunta de catálogo («qué tengo de X», «lista las herramientas de Google»), responde
+   con **todas** las líneas de `INDICE.md` que encajan por área, tipo o tema, sin tope, sin abrir las notas y sin añadir nada
+   de fuera; di cuántas son y señala las `solo-fuente`. «Herramientas de Google» son todas las notas con el tema `google`, sea
+   cual sea su tipo. Si no hay ninguna, dilo. Con eso acabas.
+3. Si es una tarea, elige por el área, por el tipo y los temas que cada línea trae entre paréntesis y por «Cuándo usar». Si
+   ninguna nota aplica, dilo en una línea y sigue con la tarea sin inventar una.
+4. Abre como máximo 3 notas en `<RAIZ>/conocimientos/`, más las que estén en su `requiere`: un salto, sin seguir el
    `requiere` de estas.
-4. Lee el `cuando_no` de cada una. Si choca con la tarea, descarta la nota y di por qué en una línea. Si otra la tenía en
+5. Lee el `cuando_no` de cada una. Si choca con la tarea, descarta la nota y di por qué en una línea. Si otra la tenía en
    `requiere`, avisa de que a esa le falta su requisito.
-5. Avisa junto a la cita si la fecha de `revisar` ya pasó (puede estar vencida) o si `respaldo` es `solo-fuente` (nadie lo
-   comparó con nada: solo lo dice el video).
-6. Aplica lo que sirva y cita cada nota usada: su título, `[[slug]]` y el minuto de la fuente, que está en `fuentes`.
-7. Si repartes el trabajo a otro agente, pásale el extracto que aplica con la nota citada, no la carpeta entera.
+6. Avisa junto a la cita si la fecha de `revisar` ya pasó (puede estar vencida). Si `respaldo` es `solo-fuente`, di
+   «solo lo dice <canal>», con el `canal` de su ficha (basta sin su lema), y no la presentes como un hecho: nadie la comparó
+   con nada.
+7. Aplica lo que sirva y cita cada nota usada: su título, `[[slug]]` y el minuto de la fuente, que está en `fuentes`.
+8. Si repartes el trabajo a otro agente, pásale el extracto que aplica con la nota citada, no la carpeta entera.
 
 ## Herramientas
 
@@ -41,7 +46,8 @@ Solo lectura, siempre dentro de `<RAIZ>`:
 
 ## Salida
 
-La respuesta o el trabajo que te pidieron, con cada nota usada citada como en `assets/cita.md`.
+La respuesta o el trabajo que te pidieron, con cada nota usada citada como en `assets/cita.md`; un catálogo, con la forma
+corta de ese archivo.
 
 ## Cierre
 

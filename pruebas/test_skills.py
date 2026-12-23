@@ -114,7 +114,6 @@ class Aprender(Skill):
     def test_pregunta_solo_lo_dudoso_y_ensenando_todo(self):
         paso = self.paso(8)
         for texto in (
-            "no hay documentación",
             "contradice otra nota",
             "avisos tras tres vueltas",
             "órdenes para una IA",
@@ -124,6 +123,22 @@ class Aprender(Skill):
             "Solo con un sí",
         ):
             self.assertIn(texto, paso)
+        self.assertNotIn("documentación", paso)
+
+    def test_sin_documentacion_atribuye_y_publica_sin_preguntar(self):
+        for texto in (
+            "no hay página oficial ni otra fuente independiente",
+            "«según <canal>»",
+            "todos sus signos",
+            "si lleva un lema",
+            "`solo-fuente`",
+        ):
+            self.assertIn(texto, self.paso(6))
+        for texto in ("`solo-fuente`", "sin ningún `--doc`", "--verificada", "sin preguntar"):
+            self.assertIn(texto, self.paso(7))
+        cierre = (SKILLS / self.nombre / "assets" / "cierre.md").read_text(encoding="utf-8")
+        self.assertIn("`solo-fuente`", cierre)
+        self.assertIn("qué se buscó", cierre)
 
     def test_el_cierre_dice_como_quitar_una_nota(self):
         cierre = (SKILLS / self.nombre / "assets" / "cierre.md").read_text(encoding="utf-8")
@@ -201,10 +216,35 @@ class Conocimientos(Skill):
         self.assertDice(pasos, "`cuando_no`", "descarta", "`revisar`", "ya pasó", "`solo-fuente`", "en una línea", "sin inventar")
 
     def test_elige_por_las_columnas_del_indice(self):
-        self.assertDice(self.paso(2), "área", "tipo", "temas")
+        self.assertDice(self.paso(3), "área", "tipo", "temas")
         self.assertIn("por área", self.partes["Herramientas"])
         cita = (SKILLS / self.nombre / "assets" / "cita.md").read_text(encoding="utf-8")
         self.assertIn("solo-fuente", cita)
+
+    def test_un_catalogo_las_lista_todas_sin_abrirlas(self):
+        self.assertDice(
+            self.paso(2),
+            "catálogo",
+            "qué tengo de X",
+            "**todas** las líneas",
+            "área, tipo o tema",
+            "sin tope",
+            "sin abrir las notas",
+            "sin añadir nada de fuera",
+            "cuántas son",
+            "`solo-fuente`",
+            "el tema `google`, sea cual sea su tipo",
+            "Si no hay ninguna",
+        )
+        cita = (SKILLS / self.nombre / "assets" / "cita.md").read_text(encoding="utf-8")
+        self.assertIn("Catálogo", cita)
+        self.assertIn("qué herramientas de Google tengo", yaml.safe_load(self.texto.split("---\n")[1])["description"])
+
+    def test_una_nota_solo_fuente_se_cita_diciendo_de_quien_es(self):
+        pasos = en_una_linea(self.partes["Pasos"])
+        self.assertDice(pasos, "«solo lo dice <canal>»", "basta sin su lema", "no la presentes como un hecho")
+        cita = (SKILLS / self.nombre / "assets" / "cita.md").read_text(encoding="utf-8")
+        self.assertIn("solo lo dice <canal> (basta sin su lema)", cita)
 
     def test_cita_lo_que_aplica(self):
         pasos = en_una_linea(self.partes["Pasos"])

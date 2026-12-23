@@ -70,7 +70,7 @@ class Mostrar(Cerebro):
         self.assertIn(f"aprobado: {hoy()}", salida)
         self.assertIn("revisar: ", salida)
         self.assertIn("- [[reintentos]]", salida)
-        self.assertIn(f"+- [[reintentos]] (tecnica · automatizacion): {CAMPOS['para_que']}", salida)
+        self.assertIn(f"+- [[reintentos]] (tecnica · automatizacion · solo-fuente): {CAMPOS['para_que']}", salida)
         self.assertRegex(salida, r"Huella: [0-9a-f]{64}")
 
     def test_la_huella_cubre_los_bytes_y_sus_rutas(self):
@@ -167,12 +167,31 @@ class Indice(Cerebro):
         lineas = [linea for linea in primero.splitlines() if linea.startswith(("## ", "- "))]
         self.assertEqual([linea.split(":")[0] for linea in lineas], [
             "## ia",
-            "- [[beta]] (practica · agentes, webs)",
+            "- [[beta]] (practica · agentes, webs · solo-fuente)",
             "## programacion",
-            "- [[alfa]] (advertencia · webs)",
-            "- [[zeta]] (tecnica · webs)",
+            "- [[alfa]] (advertencia · webs · solo-fuente)",
+            "- [[zeta]] (tecnica · webs · solo-fuente)",
         ])
         self.assertIn(CAMPOS["cuando_usar"], primero)
+
+    def test_marca_las_notas_que_solo_respalda_su_fuente_y_ninguna_otra(self):
+        doc = "https://docs.example.com/reintentos.md"
+        for slug, cambios in (
+            ("fuente", {}),
+            ("oficial", {"contrastado": doc}),
+            ("otra-pagina", {"respaldo": "corroborado", "contrastado": doc}),
+        ):
+            self.escribir(f"conocimientos/{slug}.md", nota(**cambios, aprobado=hoy(), revisar=hoy()))
+        self.assertEqual(self.cerebro("indice").returncode, 0)
+        lineas = [linea.split(":")[0] for linea in self.leer("INDICE.md").splitlines() if linea.startswith("- ")]
+        self.assertEqual(
+            lineas,
+            [
+                "- [[fuente]] (tecnica · automatizacion · solo-fuente)",
+                "- [[oficial]] (tecnica · automatizacion)",
+                "- [[otra-pagina]] (tecnica · automatizacion)",
+            ],
+        )
 
 
 class SeisMeses(unittest.TestCase):
