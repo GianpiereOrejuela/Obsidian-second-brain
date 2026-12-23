@@ -18,6 +18,7 @@ import json
 import re
 import shlex
 import sys
+import unicodedata
 
 import yaml
 
@@ -28,6 +29,7 @@ from extraer import Fallo
 
 TOPE_LINEA = 300
 TOPE_SLUG = 80
+SIN_TILDES = str.maketrans("áéíóúäëïöüñ", "aeiouaeioun")  # lo único que se corrige solo en un slug
 MAX_BORRADORES = 15
 TOKENS_POR_IDEA = 1_200  # lo que ocupa en la respuesta cada idea propuesta: cuenta en la previsión del gasto
 MAX_FOTOGRAMAS = 6
@@ -359,6 +361,9 @@ def corregir(recibida):
     if not isinstance(recibida, dict):
         return recibida
     propuesta = dict(recibida)
+    if isinstance(slug := propuesta.get("slug"), str):
+        # Compuesto (NFC), porque una «ñ» también puede llegar en dos caracteres.
+        propuesta["slug"] = unicodedata.normalize("NFC", slug).translate(SIN_TILDES)
     if isinstance(cuerpo := propuesta.get("cuerpo"), str):
         propuesta["cuerpo"] = cuerpo.replace("\r\n", "\n")
     # Las reglas prohíben añadir lo que el video no dice, así que el modelo lo deja vacío; la persona lo completa luego.

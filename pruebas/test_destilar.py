@@ -269,6 +269,31 @@ class Borradores(Destilar):
                 self.assertEqual(self.escritos(), [])
                 self.assertEqual(self.listas()[0]["ideas"][0]["idea"], mala)
 
+    def test_un_slug_con_tildes_dieresis_o_enie_se_corrige_solo(self):
+        casos = {
+            "sistema-de-diseño": "sistema-de-diseno",
+            "revisión-rápida-aérea-según-guía": "revision-rapida-aerea-segun-guia",
+            "pingüino": "pinguino",
+            "disen\u0303o-suelto": "diseno-suelto",
+        }
+        for recibido, corregido in casos.items():
+            with self.subTest(recibido):
+                self.setUp()
+                self.guionizar(respuesta=respuesta(borrador(slug=recibido)))
+                self.assertIn(f"- {corregido}: ", self.bien())
+                self.assertEqual(self.escritos(), sorted([f"fuentes/{VIDEO}.md", f"{corregido}.md"]))
+                self.assertEqual(self.listas()[0]["ideas"][0]["idea"]["slug"], recibido)
+
+    def test_ningun_otro_slug_mal_escrito_se_corrige(self):
+        for slug in ("Diseño", "DISEÑO", "de diseño", "diseño_web", "façade", "ﬁn", "диск", "a--ñ", "ñ/../x", "", None):
+            with self.subTest(slug):
+                self.setUp()
+                self.guionizar(respuesta=respuesta(borrador(slug=slug)))
+                resultado = self.destilar()
+                self.assertEqual(resultado.returncode, 1, resultado.stdout + resultado.stderr)
+                self.assertIn("el slug no vale", resultado.stdout)
+                self.assertEqual(self.escritos(), [])
+
     def test_si_todos_se_rechazan_no_escribe_nada_y_sale_con_error(self):
         self.guionizar(respuesta=respuesta(borrador(slug="../x")))
         resultado = self.destilar()
