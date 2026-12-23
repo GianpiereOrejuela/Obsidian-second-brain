@@ -89,6 +89,20 @@ url: https://example.com/video
 
 Al aprobar, la ficha pasa a `fuentes/<id>.md`. La lista de notas que salieron del video la escribe `cerebro.py`.
 
+## Cómo se aprueba
+
+Hay dos formas, y se pide exactamente una:
+
+- **Comprobada** (`--verificada`), sin preguntar. `verificar.py` pasa el borrador a un segundo modelo, sin herramientas, que
+  juzga cada línea; el script busca sus citas en la documentación, la ficha y el video. `aprobar` exige que esa comprobación sea
+  de los mismos bytes del borrador, de hoy, sin avisos, sin órdenes para una IA y con la URL de `contrastado` entre sus
+  documentos. Una nota `solo-video` no puede publicarse así. No es infalible: que una cita exista no prueba que diga lo mismo.
+- **Leída** (`--huella`), tras ver lo que enseña `mostrar`. Es la que toca si no hay documentación, la nota contradice otra,
+  quedan avisos tras tres vueltas de corregirla, el video trae órdenes para una IA o la persona pidió leerlas antes.
+
+`quitar <slug>` retira una nota publicada en un commit, con el índice y las fichas al día; una ficha sin notas también se va. Si
+otra nota la enlaza, se niega y dice cuál.
+
 ## Lo que no se publica
 
 `cerebro.py` rechaza una nota o una ficha si:
@@ -117,6 +131,8 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
   Se busca tal cual: «Cliente Ficticio» y `cliente-ficticio` van en dos líneas.
 - `trabajo/<id>/transcript.md`: la transcripción del video. Después de la línea `## Transcript` van párrafos `[MM:SS] texto` o
   `[H:MM:SS] texto`, con títulos de capítulo `### …` entre medias. **Sin la transcripción de un video citado, la nota no se aprueba.**
+- `verificaciones/<slug>.json`: lo que dejó `verificar.py`: huella SHA-256 del borrador, fecha, URL de los documentos, recuento,
+  número de avisos y si había órdenes para una IA.
 
 ## Órdenes
 
@@ -124,7 +140,10 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
 uv run scripts/cerebro.py validar <slug>              # revisa un borrador
 uv run scripts/cerebro.py validar                     # revisa todo lo publicado y el índice
 uv run scripts/cerebro.py mostrar <slug>              # enseña lo que se publicaría y su huella; no escribe nada
-uv run scripts/cerebro.py aprobar <slug> --huella H   # publica en un commit; nunca hace push
+uv run scripts/verificar.py <slug> [--doc URL]        # comprueba cada línea; sale con 0, 1 (avisos) o 2 (falta algo)
+uv run scripts/cerebro.py aprobar <slug> --huella H   # publica en un commit lo que leíste; nunca hace push
+uv run scripts/cerebro.py aprobar <slug> --verificada # publica en un commit lo comprobado; nunca hace push
+uv run scripts/cerebro.py quitar <slug>               # retira una nota en un commit
 uv run scripts/cerebro.py indice                      # genera INDICE.md
 ```
 

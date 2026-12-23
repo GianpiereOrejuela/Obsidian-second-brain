@@ -1,7 +1,7 @@
 # Obsidian Second Brain
 
 Un segundo cerebro en Markdown del que también aprende Claude Code.
-Le pasas un video, Claude propone notas cortas con sus técnicas y tú apruebas las que valen la pena.
+Le pasas un video, Claude propone notas cortas con sus técnicas, un segundo modelo las comprueba y solo te preguntan lo que queda en duda.
 Después, cuando construyes algo, Claude busca las notas que aplican y te dice cuáles usó.
 
 ## Requisitos
@@ -42,8 +42,9 @@ claude
 ```
 
 Claude te pregunta para qué quieres aprenderlo. Saca la transcripción sin meterla en la conversación, un modelo aislado propone
-borradores en `borradores/` y Claude te enseña cada uno entero. Solo con tu «sí» pasa a `conocimientos/`, en un commit. No hace
-push.
+borradores en `borradores/` y Claude contrasta cada uno con la documentación oficial. Elegir el video autoriza a guardar lo que
+salga de él: la nota que un segundo modelo comprueba sin avisos pasa a `conocimientos/`, en un commit, sin preguntarte. Lo dudoso
+te lo enseña entero y solo entra con tu «sí». Al final te dice qué publicó y cómo quitarlo. No hace push.
 
 Si el video no tiene subtítulos hace falta Whisper, que descarga varios gigas: `bash scripts/preparar.sh --audio`. Si YouTube
 bloquea, se para: no se usan cookies ni se insiste.
@@ -52,6 +53,26 @@ El formato de una nota está en [FORMATO.md](FORMATO.md). También puedes escrib
 revisarlo con `uv run scripts/cerebro.py validar <slug>`, leerlo con `uv run scripts/cerebro.py mostrar <slug>` y publicarlo con
 la huella que enseña: `uv run scripts/cerebro.py aprobar <slug> --huella <huella>`. La nota necesita la transcripción del video
 que cita.
+
+## Cómo se comprueba una nota
+
+Antes de publicar sin preguntar, `scripts/verificar.py` le pasa el borrador, línea a línea, a un segundo modelo que no lo
+escribió y que no tiene herramientas ni ve tus ajustes. Recibe la documentación, la ficha del video, las otras notas del mismo
+tema y los párrafos del video cercanos a los minutos citados. El script no se fía de su respuesta: busca cada cita en su fuente,
+y una línea que el modelo se salta, o un «consejo» con cifras o código, cuenta como aviso. Cada comprobación gasta una consulta
+más de tu cuenta.
+
+La nota se publica sola solo si no hay ningún aviso, no se detectan órdenes para una IA, se comprobó con la página de
+`contrastado` y el borrador no ha cambiado desde la comprobación, que tiene que ser del mismo día.
+
+**No es infalible.** Que una cita exista no prueba que diga lo mismo que la línea: eso lo juzga el modelo, y puede equivocarse.
+La página con la que se contrasta la elige Claude y puede estar anticuada o no ser la buena. Del video solo ve lo cercano a los
+minutos citados. Lo publicado así no lo ha leído nadie.
+
+- Para leerlas antes, pídelo al pasar el video («quiero leerlas antes de publicar»): entonces te pregunta por todas.
+- Para quitar una: `uv run scripts/cerebro.py quitar <slug>`. Es un commit nuevo: la nota sigue en el historial de git y, si ya
+  la habías subido, estuvo publicada. Si otra nota la enlaza, se niega y dice cuál.
+- El push sigue siendo solo si lo pides. Es el momento de repasar lo que se va a hacer público: `git log -p @{u}..`.
 
 ## Usarlo desde otros proyectos
 
@@ -105,15 +126,18 @@ Hay un plugin opcional que ayuda a Claude a escribir Markdown y bases de Obsidia
 Se protege:
 
 - La transcripción y los fotogramas se quedan en tu carpeta de datos, fuera del repo. La transcripción la lee un modelo de Claude
-  con tu cuenta, encerrado en la carpeta de ese video y que solo puede leer.
-- `borradores/` no entra en git. Nada se publica sin que veas la nota y digas que sí.
+  con tu cuenta, encerrado en la carpeta de ese video y que solo puede leer. El que comprueba las notas recibe solo los párrafos
+  cercanos a los minutos citados.
+- `borradores/` no entra en git. Una nota se publica sin que la veas solo si pasa la comprobación de
+  [arriba](#cómo-se-comprueba-una-nota); las demás, solo con tu «sí».
 - Al aprobar se rechazan las palabras de tu lista, correos, claves conocidas, rutas de `/home/` con un nombre y copias de 12 o más
   palabras seguidas de la transcripción.
 - Antes de cada push se revisa lo que sube: tu lista, claves, rutas de `/home/` y borradores. Se salta con `--no-verify`, y no
   está activo si `preparar.sh` avisó de que no lo activaba.
 
 No se protege todo. Un nombre que no está en tu lista pasa. Una clave de un formato que no conoce, también. Una frase copiada
-con un par de cambios puede no contar como copia. **La última barrera es que leas la nota antes de decir que sí.**
+con un par de cambios puede no contar como copia. La comprobación del segundo modelo mira si la nota es cierta, no si es
+privada. **La última barrera es que repases lo que subes antes de pedir el push.**
 
 ## Mantenimiento
 

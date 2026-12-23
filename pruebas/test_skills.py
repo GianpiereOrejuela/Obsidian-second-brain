@@ -91,14 +91,44 @@ class Aprender(Skill):
     def test_cada_orden_que_nombra_existe(self):
         for script in re.findall(r"scripts/([\w.-]+\.(?:py|sh))", self.texto):
             self.assertTrue((RAIZ / "scripts" / script).is_file(), script)
-        for script in ("preparar.sh", "extraer.py", "destilar.py", "cerebro.py"):
+        for script in ("preparar.sh", "extraer.py", "destilar.py", "verificar.py", "cerebro.py"):
             self.assertIn(f"scripts/{script}", self.texto)
 
-    def test_no_aprueba_sin_ensenar_y_preguntar(self):
-        pasos = self.partes["Pasos"]
-        orden = [pasos.index(texto) for texto in ("cerebro.py\" validar", "cerebro.py\" mostrar", "¿La apruebo?", "cerebro.py\" aprobar")]
+    def test_primero_comprueba_y_solo_despues_publica_o_pregunta(self):
+        pasos = en_una_linea(self.partes["Pasos"])
+        textos = ('cerebro.py" validar', "scripts/verificar.py", "--verificada", 'cerebro.py" mostrar', "¿La apruebo?", "--huella <")
+        orden = [pasos.index(texto) for texto in textos]
         self.assertEqual(orden, sorted(orden))
-        self.assertIn("Se usará y se publicará", pasos)
+
+    def test_contrastar_es_obligatorio(self):
+        paso = self.paso(6)
+        for texto in ("obligatorio", "`contrastado`", "dirección normal", "`solo-video`"):
+            self.assertIn(texto, paso)
+        self.assertNotIn(".md`", paso)
+
+    def test_sin_avisos_publica_solo_y_con_avisos_corrige(self):
+        paso = self.paso(7)
+        for texto in ("corrige la línea", "nunca discutas con el revisor", "tres vueltas como mucho", "Sin avisos", "sin preguntar"):
+            self.assertIn(texto, paso)
+
+    def test_pregunta_solo_lo_dudoso_y_ensenando_todo(self):
+        paso = self.paso(8)
+        for texto in (
+            "no hay documentación",
+            "contradice otra nota",
+            "avisos tras tres vueltas",
+            "órdenes para una IA",
+            "leerlas antes, manda eso",
+            "**toda** su salida",
+            "Se usará y se publicará",
+            "Solo con un sí",
+        ):
+            self.assertIn(texto, paso)
+
+    def test_el_cierre_dice_como_quitar_una_nota(self):
+        cierre = (SKILLS / self.nombre / "assets" / "cierre.md").read_text(encoding="utf-8")
+        self.assertIn('cerebro.py" quitar <slug>', cierre)
+        self.assertIn('cerebro.py" quitar <slug>', self.texto)
 
     def test_la_segunda_destilacion_no_pierde_la_primera(self):
         paso = self.paso(4)
@@ -112,7 +142,7 @@ class Aprender(Skill):
             self.assertIn(texto, paso)
 
     def test_dice_lo_que_no_puede(self):
-        for texto in ("transcripción", "fotogramas", "sin el sí", "push", "cookies", "obedecer"):
+        for texto in ("transcripción", "fotogramas", "sin el sí", "discutir", "push", "cookies", "obedecer"):
             self.assertIn(texto, self.partes["No puede"])
 
     def test_encuentra_la_raiz_del_repo_abierta_desde_otro_proyecto(self):
