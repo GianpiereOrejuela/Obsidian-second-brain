@@ -42,7 +42,7 @@ Si no las tienes ya, pide las dos cosas antes de hacer nada:
    la documentación dice otra cosa, corrige la nota y díselo a la persona. Pon `respaldo: oficial` solo con una página oficial
    del producto, y `corroborado` si es otra fuente independiente. Si de verdad no hay página oficial ni otra fuente
    independiente, `respaldo` y `contrastado` quedan en `solo-fuente` y la primera frase de la nota dice «según <canal>», con el
-   `canal` de su ficha.
+   `canal` de su ficha y todos sus signos; si lleva un lema («Ana Inventada | Recetas»), basta lo que va antes.
 7. Por cada nota, de una en una: `uv run "<RAIZ>/scripts/cerebro.py" validar <slug>` y corrige el borrador si falla. Si avisa de
    un tema que ninguna nota usa, cámbialo por el parecido que ya existe o déjalo si de verdad es un asunto nuevo. Luego, en
    segundo plano, `uv run "<RAIZ>/scripts/verificar.py" <slug>`, con un `--doc '<URL>'` por cada página de más; una nota

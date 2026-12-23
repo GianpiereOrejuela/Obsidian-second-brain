@@ -126,7 +126,13 @@ class Aprender(Skill):
         self.assertNotIn("documentación", paso)
 
     def test_sin_documentacion_atribuye_y_publica_sin_preguntar(self):
-        for texto in ("no hay página oficial ni otra fuente independiente", "«según <canal>»", "`solo-fuente`"):
+        for texto in (
+            "no hay página oficial ni otra fuente independiente",
+            "«según <canal>»",
+            "todos sus signos",
+            "si lleva un lema",
+            "`solo-fuente`",
+        ):
             self.assertIn(texto, self.paso(6))
         for texto in ("`solo-fuente`", "sin ningún `--doc`", "--verificada", "sin preguntar"):
             self.assertIn(texto, self.paso(7))
@@ -236,9 +242,9 @@ class Conocimientos(Skill):
 
     def test_una_nota_solo_fuente_se_cita_diciendo_de_quien_es(self):
         pasos = en_una_linea(self.partes["Pasos"])
-        self.assertDice(pasos, "«solo lo dice <canal>»", "no la presentes como un hecho")
+        self.assertDice(pasos, "«solo lo dice <canal>»", "basta sin su lema", "no la presentes como un hecho")
         cita = (SKILLS / self.nombre / "assets" / "cita.md").read_text(encoding="utf-8")
-        self.assertIn("solo lo dice <canal>", cita)
+        self.assertIn("solo lo dice <canal> (basta sin su lema)", cita)
 
     def test_cita_lo_que_aplica(self):
         pasos = en_una_linea(self.partes["Pasos"])

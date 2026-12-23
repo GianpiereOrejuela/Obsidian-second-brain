@@ -29,7 +29,8 @@ Nada: parte de la tarea que ya tienes. Si la persona pregunta qué sabe de un te
 5. Lee el `cuando_no` de cada una. Si choca con la tarea, descarta la nota y di por qué en una línea. Si otra la tenía en
    `requiere`, avisa de que a esa le falta su requisito.
 6. Avisa junto a la cita si la fecha de `revisar` ya pasó (puede estar vencida). Si `respaldo` es `solo-fuente`, di
-   «solo lo dice <canal>», con el `canal` de su ficha, y no la presentes como un hecho: nadie la comparó con nada.
+   «solo lo dice <canal>», con el `canal` de su ficha (basta sin su lema), y no la presentes como un hecho: nadie la comparó
+   con nada.
 7. Aplica lo que sirva y cita cada nota usada: su título, `[[slug]]` y el minuto de la fuente, que está en `fuentes`.
 8. Si repartes el trabajo a otro agente, pásale el extracto que aplica con la nota citada, no la carpeta entera.
 
