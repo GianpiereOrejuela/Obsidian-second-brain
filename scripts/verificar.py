@@ -14,22 +14,19 @@ import hashlib
 import html.parser
 import http.client
 import json
-import os
 import re
-import shutil
 import sys
 import tempfile
 import time
 import urllib.request
 from collections import Counter
-from pathlib import Path
 
 import cerebro
 import extraer
+import modelo
 from destilar import TEXTO, TEXTOS, _objeto
 from extraer import Fallo
 
-TIEMPO_MAXIMO = 600  # segundos
 TIEMPO_DESCARGA = 60  # segundos
 TOPE_DESCARGA = 5_000_000  # bytes por documento
 TOPE_CONSULTA = 500_000  # caracteres de toda la petición
@@ -261,32 +258,6 @@ def peticion_de(lineas, documentos, fichas, otras, videos):
 # El modelo
 
 
-def preguntar(peticion):
-    """La respuesta estructurada de un modelo sin herramientas, ni ajustes, ni nada del repo a la vista."""
-    claude = shutil.which("claude")
-    if not claude:
-        raise extraer.falta("claude")
-    orden = [claude, "-p", "--model", "sonnet", "--system-prompt", REGLAS, "--tools", "", "--restricted"]
-    orden += ["--permission-mode", "dontAsk", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"]
-    orden += ["--no-session-persistence", "--max-budget-usd", "1", "--output-format", "json"]
-    orden += ["--json-schema", json.dumps(ESQUEMA)]
-    env = {clave: valor for clave, valor in os.environ.items() if clave not in ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION")}
-    with tempfile.TemporaryDirectory() as carpeta:
-        (Path(carpeta) / "peticion.txt").write_text(peticion, encoding="utf-8")
-        # `ejecutar` cierra la entrada estándar: la petición, que no cabe en un argumento, entra redirigida.
-        redirigida = ["bash", "-c", 'exec "$@" < peticion.txt', "bash", *orden]
-        codigo, salida, _ = extraer.ejecutar(redirigida, "claude", TIEMPO_MAXIMO, env=env, cwd=carpeta)
-    if codigo:
-        raise Fallo(f"claude terminó con error (código {codigo})")
-    try:
-        respuesta = json.loads(salida)
-    except ValueError as error:
-        raise Fallo("claude no devolvió una respuesta que se pueda leer") from error
-    if not isinstance(respuesta, dict) or respuesta.get("is_error"):
-        raise Fallo("claude avisó de un error (¿sesión sin iniciar o presupuesto agotado?)")
-    return revisar_forma(respuesta.get("structured_output"))
-
-
 def es_entrada(entrada):
     return (
         isinstance(entrada, dict)
@@ -382,7 +353,9 @@ def verificar(slug, docs):
     if len(peticion) > TOPE_CONSULTA:
         raise Fallo(f"hay demasiado para una consulta ({len(peticion)} caracteres): usa documentación más corta")
 
-    respuesta = preguntar(peticion)
+    # Sin herramientas y en una carpeta vacía que se borra: no tiene nada que leer fuera de la petición.
+    with tempfile.TemporaryDirectory() as vacia:
+        respuesta = revisar_forma(modelo.consultar(peticion, REGLAS, ESQUEMA, "", vacia))
     juicios = juzgar_todas(lineas, respuesta["lineas"], documentos, videos, fichas)
     recuento = Counter(veredicto for _, _, veredicto, _ in juicios)
     recuento = {tipo: recuento[tipo] for tipo in TIPOS if recuento[tipo]}

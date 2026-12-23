@@ -9,19 +9,17 @@ Lo que responde no es de fiar: se vuelve a comprobar aquí y es este script el q
 
 import argparse
 import datetime
-import json
 import re
 import shlex
-import shutil
 import sys
 
 import yaml
 
 import cerebro
 import extraer
+import modelo
 from extraer import Fallo
 
-TIEMPO_MAXIMO = 600  # segundos
 TOPE_LINEA = 300
 TOPE_SLUG = 80
 MAX_BORRADORES = 5
@@ -74,27 +72,6 @@ def esquema_de(areas):
     nota = _objeto({**CAMPOS_PROPUESTA, "area": {"type": "string", "enum": areas}})
     lista = {**ESQUEMA["properties"]["borradores"], "items": nota}
     return _objeto({**ESQUEMA["properties"], "borradores": lista})
-
-
-def preguntar(carpeta, peticion, areas):
-    """La respuesta estructurada del modelo, encerrado en la carpeta del video y con solo la herramienta de leer."""
-    claude = shutil.which("claude")
-    if not claude:
-        raise extraer.falta("claude")
-    orden = [claude, "-p", peticion, "--model", "sonnet", "--system-prompt", REGLAS, "--tools", "Read", "--restricted"]
-    orden += ["--permission-mode", "dontAsk", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"]
-    orden += ["--no-session-persistence", "--max-budget-usd", "1", "--output-format", "json"]
-    orden += ["--json-schema", json.dumps(esquema_de(areas))]
-    codigo, salida, _ = extraer.ejecutar(orden, "claude", TIEMPO_MAXIMO, cwd=carpeta)
-    if codigo:
-        raise Fallo(f"claude terminó con error (código {codigo})")
-    try:
-        respuesta = json.loads(salida)
-    except ValueError as error:
-        raise Fallo("claude no devolvió una respuesta que se pueda leer") from error
-    if not isinstance(respuesta, dict) or respuesta.get("is_error"):
-        raise Fallo("claude avisó de un error (¿sesión sin iniciar o presupuesto agotado?)")
-    return revisar_forma(respuesta.get("structured_output"))
 
 
 def revisar_forma(respuesta):
@@ -258,7 +235,8 @@ def destilar(video, para):
     peticion += f"El video dura {extraer.marca(duracion)}. Lee entero transcript.md, en esta carpeta"
     peticion += f", y estos fotogramas: {', '.join(fotogramas)}" if fotogramas else ""
     peticion += ". Propón los borradores."
-    respuesta = preguntar(carpeta, peticion, areas)
+    # Encerrado en la carpeta del video y con solo la herramienta de leer.
+    respuesta = revisar_forma(modelo.consultar(peticion, REGLAS, esquema_de(areas), "Read", carpeta))
     escritos, rechazos = escribir_borradores(respuesta["borradores"], video, ficha, duracion)
     informar(respuesta, escritos, rechazos, video, duracion)
     # Si propuso notas y no se pudo escribir ninguna, es un fallo.

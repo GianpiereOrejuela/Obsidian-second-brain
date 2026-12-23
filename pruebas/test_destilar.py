@@ -1,11 +1,9 @@
 """`destilar.py` con un `claude` de mentira que responde lo que diga el guion."""
 
 import json
-import os
 import shlex
 import sys
 import unittest
-from unittest import mock
 
 import yaml
 
@@ -14,7 +12,6 @@ from falsos import RAIZ, Maquina
 sys.path.insert(0, str(RAIZ / "scripts"))
 import cerebro  # noqa: E402
 import destilar  # noqa: E402
-import extraer  # noqa: E402
 
 VIDEO = "vid-Ejemplo"
 URL = f"https://www.youtube.com/watch?v={VIDEO}"
@@ -22,8 +19,9 @@ OBJETIVO = "hacer flujos que aguanten fallos"
 SECRETO = "lo que respondió el modelo"
 
 CLAUDE = """
-nulo = os.fstat(0).st_rdev == os.stat(os.devnull).st_rdev
-(base / "stdin").write_text("cerrado" if nulo else "abierto", encoding="utf-8")
+(base / "peticion.txt").write_text(sys.stdin.read(), encoding="utf-8")
+heredadas = [clave for clave in ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION") if clave in os.environ]
+(base / "heredadas.json").write_text(json.dumps(heredadas), encoding="utf-8")
 sobre = {"is_error": guion.get("is_error", False), "result": "", "structured_output": guion["respuesta"]}
 print(guion.get("claude_salida") or json.dumps(sobre))
 sys.exit(guion.get("claude_codigo", 0))
@@ -81,6 +79,9 @@ class Destilar(Maquina):
         self.assertEqual(self.escritos(), [])
         return resultado
 
+    def peticion(self):
+        return (self.base / "peticion.txt").read_text(encoding="utf-8")
+
     def escritos(self):
         return sorted(str(r.relative_to(self.borradores)) for r in self.borradores.rglob("*") if r.is_file())
 
@@ -94,17 +95,23 @@ class Llamada(Destilar):
         llamada = self.llamadas("claude")[0]
         argv = llamada["argv"]
         esquema = argv[-1]
-        esperado = ["-p", argv[1], "--model", "sonnet", "--system-prompt", destilar.REGLAS, "--tools", "Read"]
+        esperado = ["-p", "--model", "sonnet", "--system-prompt", destilar.REGLAS, "--tools", "Read"]
         esperado += ["--restricted", "--permission-mode", "dontAsk", "--setting-sources", "", "--strict-mcp-config"]
         esperado += ["--disable-slash-commands", "--no-session-persistence", "--max-budget-usd", "1"]
         esperado += ["--output-format", "json", "--json-schema", esquema]
         self.assertEqual(argv, esperado)
         self.assertEqual(json.loads(esquema), destilar.esquema_de(cerebro.leer_catalogo("Áreas")))
         self.assertEqual(llamada["cwd"], str(self.trabajo))
-        self.assertEqual((self.base / "stdin").read_text(encoding="utf-8"), "cerrado")
-        self.assertIn(OBJETIVO, argv[1])
+        self.assertIn(OBJETIVO, self.peticion())
         for texto in ("algo dicho", "Video inventado", "Canal Inventado"):
-            self.assertNotIn(texto, " ".join(argv))
+            self.assertNotIn(texto, " ".join(argv) + self.peticion())
+
+    def test_no_hereda_la_sesion_ni_escribe_nada_en_la_carpeta_del_video(self):
+        self.entorno.update(CLAUDECODE="1", CLAUDE_CODE_CHILD_SESSION="1")
+        antes = self.foto(self.trabajo)
+        self.bien()
+        self.assertEqual(json.loads((self.base / "heredadas.json").read_text(encoding="utf-8")), [])
+        self.assertEqual(self.foto(self.trabajo), antes)
 
     def test_el_modelo_recibe_las_definiciones_del_catalogo_y_solo_puede_elegir_sus_areas(self):
         catalogo = self.repo / "CATALOGO.md"
@@ -115,7 +122,7 @@ class Llamada(Destilar):
         self.bien()
         argv = self.llamadas("claude")[0]["argv"]
         for texto in ("- `cocina`: recetas.", "- `practica`: cómo conviene trabajar.", OBJETIVO):
-            self.assertIn(texto, argv[1])
+            self.assertIn(texto, self.peticion())
         nota = json.loads(argv[-1])["properties"]["borradores"]["items"]["properties"]
         self.assertEqual(nota["area"]["enum"][:2], ["cocina", "ia"])
         self.assertEqual(nota["tipo"]["enum"], list(cerebro.TIPOS))
@@ -129,7 +136,7 @@ class Llamada(Destilar):
         (self.trabajo / "fotogramas").mkdir()
         (self.trabajo / "fotogramas" / "00-15.jpg").write_bytes(b"jpg")
         self.bien()
-        self.assertIn("fotogramas/00-15.jpg", self.llamadas("claude")[0]["argv"][1])
+        self.assertIn("fotogramas/00-15.jpg", self.peticion())
 
     def test_el_esquema_cierra_los_campos_y_los_topes(self):
         esquema = destilar.ESQUEMA
@@ -320,13 +327,6 @@ class Fallos(Destilar):
             with self.subTest(args=args):
                 self.assertEqual(self.destilar(*args).returncode, 1)
         self.assertEqual(self.llamadas(), [])
-
-    def test_tiempo_agotado(self):
-        self.falso("claude", "time.sleep(30)\n")
-        with mock.patch.dict(os.environ, self.entorno, clear=True), mock.patch.object(destilar, "TIEMPO_MAXIMO", 0.5):
-            with self.assertRaises(extraer.Fallo) as fallo:
-                destilar.preguntar(self.trabajo, "petición", ["ia"])
-        self.assertIn("tardó demasiado", str(fallo.exception))
 
 
 if __name__ == "__main__":
