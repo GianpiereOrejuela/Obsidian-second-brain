@@ -46,8 +46,13 @@ pasarla por borrador, comprobación y `aprobar`; `clasificar` no toca ninguno de
 
 Una nota `solo-fuente` atribuye lo que cuenta: su primer párrafo, la idea, dice «según» y el `canal` de una de las fichas que
 cita, con cuatro palabras en medio como mucho: «según Canal Inventado», «según el canal Canal Inventado», «según explica Canal
-Inventado». No importan mayúsculas ni acentos; entre «según» y el canal no puede haber punto, coma ni otro signo que corte la
-frase. Si falta, `validar` y `aprobar` la rechazan, también al revisar lo publicado.
+Inventado». Entre «según» y el canal no puede haber punto, coma ni otro signo que corte la frase. Si falta, `validar` y `aprobar`
+la rechazan, también al revisar lo publicado.
+
+El nombre va entero y con sus signos, tal como está en la ficha: con `canal: C++` vale «según C++» y no «según C». No importan
+mayúsculas, acentos ni espacios repetidos. Si el canal lleva un lema, basta la forma corta: lo que va antes del primer separador
+con espacios a los lados (` | `, ` - `, ` – `, ` — ` o ` · `), si tiene al menos tres letras o cifras. De «Ana Inventada | Recetas y
+Trucos» vale «según Ana Inventada» y no «según Ana»; un guion sin espacios («Auto-Ayuda») no separa nada.
 
 ## Índice y temas
 
