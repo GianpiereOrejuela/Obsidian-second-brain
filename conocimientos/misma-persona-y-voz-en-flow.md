@@ -1,11 +1,11 @@
 ---
 title: Mantener la misma persona y la misma voz en Google Flow
-tipo: tecnica
+area: video-e-imagen
+tipo: herramienta
 tags:
 - google-flow
+- google
 - video
-- personajes
-- voz
 para_que: Que la cara, los objetos y la voz sean los mismos en todas tus imágenes y videos.
 cuando_usar: Cuando haces varios clips con el mismo personaje, o quieres salir tú sin subir fotos cada vez.
 cuando_no: Cuando lo que importa es el principio y el final exactos de la escena; para eso están los fotogramas.
@@ -21,6 +21,7 @@ fuentes:
 - '[[wfK9j_cYR_A|19:25]]'
 - '[[wfK9j_cYR_A|19:58]]'
 - '[[wfK9j_cYR_A|20:52]]'
+respaldo: oficial
 contrastado: https://support.google.com/flow/answer/16353334
 aprobado: 2026-12-22
 revisar: 2027-06-22

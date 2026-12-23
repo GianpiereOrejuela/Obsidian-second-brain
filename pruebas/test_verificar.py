@@ -301,12 +301,12 @@ class Juicio(Verificar):
 
 
 class Documentos(Verificar):
-    def test_solo_video_sin_doc_no_se_puede_comprobar(self):
+    def test_solo_fuente_sin_doc_no_se_puede_comprobar(self):
         self.borrador(texto=nota(CUERPO_LARGO))
-        self.falta("solo-video")
+        self.falta("solo-fuente")
         self.assertFalse(self.llamo_al_modelo())
 
-    def test_solo_video_con_doc_se_comprueba(self):
+    def test_solo_fuente_con_doc_se_comprueba(self):
         self.borrador(texto=nota(CUERPO_LARGO))
         self.sale(0, "reintentos", "--doc", DOC)
         self.assertEqual(self.registro()["documentos"], [DOC])

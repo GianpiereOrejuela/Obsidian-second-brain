@@ -20,6 +20,7 @@ OMITIR = object()
 
 CAMPOS = {
     "title": "Reintentar con espera creciente",
+    "area": "automatizacion",
     "tipo": "tecnica",
     "tags": ["automatizacion"],
     "para_que": "Evitar que un fallo pasajero detenga el flujo.",
@@ -29,7 +30,8 @@ CAMPOS = {
     "complementa": [],
     "alternativa_a": [],
     "fuentes": [f"[[{VIDEO}|02:15]]"],
-    "contrastado": "solo-video",
+    "respaldo": "solo-fuente",
+    "contrastado": "solo-fuente",
 }
 CUERPO = "Espera cada vez más entre intentos.\n\n- Empieza en 2 segundos y duplica.\n- Detente al quinto intento.\n"
 
@@ -50,6 +52,9 @@ TRANSCRIPCION = """# Video inventado
 
 def nota(cuerpo=CUERPO, **cambios):
     campos = {**CAMPOS, **cambios}
+    # Van juntos: una nota comparada con una página no es `solo-fuente`, salvo que la prueba diga otra cosa.
+    if campos["contrastado"] != CAMPOS["contrastado"] and "respaldo" not in cambios:
+        campos["respaldo"] = "oficial"
     campos = {clave: valor for clave, valor in campos.items() if valor is not OMITIR}
     cabecera = yaml.safe_dump(campos, allow_unicode=True, sort_keys=False, width=1000)
     return f"---\n{cabecera}---\n\n{cuerpo}"
@@ -85,6 +90,7 @@ class Cerebro(unittest.TestCase):
         for nombre in ("scripts", ".githooks"):
             if (RAIZ / nombre).exists():
                 shutil.copytree(RAIZ / nombre, self.repo / nombre, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(RAIZ / "CATALOGO.md", self.repo)
         self.privadas("# lista inventada", PRIVADA)
         self.transcripcion(VIDEO)
         self.escribir(".gitignore", "borradores/\n__pycache__/\n")

@@ -6,6 +6,8 @@ properties:
     displayName: Nota
   note.title:
     displayName: Título
+  note.area:
+    displayName: Área
   note.tipo:
     displayName: Tipo
   note.para_que:
@@ -14,6 +16,8 @@ properties:
     displayName: Cuándo usar
   note.tags:
     displayName: Temas
+  note.respaldo:
+    displayName: Respaldo
   note.contrastado:
     displayName: Contrastado
   note.revisar:
@@ -25,13 +29,34 @@ views:
       and:
         - file.folder == "conocimientos"
     groupBy:
+      property: area
+      direction: ASC
+    order:
+      - file.name
+      - area
+      - tipo
+      - para_que
+      - cuando_usar
+      - tags
+      - respaldo
+      - contrastado
+      - revisar
+  - type: table
+    name: Por tipo
+    filters:
+      and:
+        - file.folder == "conocimientos"
+    groupBy:
       property: tipo
       direction: ASC
     order:
       - file.name
+      - tipo
+      - area
       - para_que
       - cuando_usar
       - tags
+      - respaldo
       - contrastado
       - revisar
   - type: table
@@ -42,8 +67,10 @@ views:
         - date(revisar) <= today() + "30d"
     order:
       - file.name
+      - area
       - para_que
       - revisar
+      - respaldo
       - contrastado
     sort:
       - property: revisar
@@ -56,7 +83,9 @@ views:
     order:
       - file.name
       - title
+      - area
       - tipo
       - para_que
       - cuando_usar
+      - respaldo
       - contrastado

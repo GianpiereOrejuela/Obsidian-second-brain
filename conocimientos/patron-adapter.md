@@ -1,5 +1,6 @@
 ---
 title: 'Adapter: traducir entre dos sistemas que no se entienden'
+area: programacion
 tipo: tecnica
 tags:
 - patrones-de-diseno
@@ -15,6 +16,7 @@ alternativa_a: []
 fuentes:
 - '[[rqOaZf4xMlI|07:39]]'
 - '[[rqOaZf4xMlI|08:08]]'
+respaldo: oficial
 contrastado: https://learn.microsoft.com/en-us/azure/architecture/patterns/anti-corruption-layer
 aprobado: 2026-12-22
 revisar: 2027-06-22

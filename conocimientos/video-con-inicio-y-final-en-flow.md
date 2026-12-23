@@ -1,10 +1,11 @@
 ---
 title: Decidir cómo empieza y termina un video en Google Flow
-tipo: tecnica
+area: video-e-imagen
+tipo: herramienta
 tags:
 - google-flow
+- google
 - video
-- creditos
 para_que: Controlar el principio y el final de una escena, y encadenar clips para hacer un video más largo.
 cuando_usar: Cuando ya tienes la imagen de inicio, o la de inicio y la de cierre, y quieres que el video parta de ahí.
 cuando_no: Cuando la música tiene que seguir igual de un clip a otro; añádela después, en un editor de video.
@@ -18,6 +19,7 @@ fuentes:
 - '[[wfK9j_cYR_A|14:31]]'
 - '[[wfK9j_cYR_A|17:11]]'
 - '[[wfK9j_cYR_A|18:33]]'
+respaldo: oficial
 contrastado: https://support.google.com/flow/answer/16353334
 aprobado: 2026-12-22
 revisar: 2027-06-22

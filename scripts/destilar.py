@@ -51,7 +51,8 @@ def _objeto(propiedades):
 CAMPOS_PROPUESTA = {
     "slug": TEXTO,
     "title": TEXTO,
-    "tipo": {"type": "string", "enum": ["tecnica", "concepto", "herramienta", "advertencia"]},
+    "area": TEXTO,
+    "tipo": {"type": "string", "enum": list(cerebro.TIPOS)},
     "tags": TEXTOS,
     "para_que": TEXTO,
     "cuando_usar": TEXTO,
@@ -68,7 +69,14 @@ ESQUEMA = _objeto(
 )
 
 
-def preguntar(carpeta, peticion):
+def esquema_de(areas):
+    """ESQUEMA con las áreas que hoy trae el catálogo: así el modelo no puede inventarse una."""
+    nota = _objeto({**CAMPOS_PROPUESTA, "area": {"type": "string", "enum": areas}})
+    lista = {**ESQUEMA["properties"]["borradores"], "items": nota}
+    return _objeto({**ESQUEMA["properties"], "borradores": lista})
+
+
+def preguntar(carpeta, peticion, areas):
     """La respuesta estructurada del modelo, encerrado en la carpeta del video y con solo la herramienta de leer."""
     claude = shutil.which("claude")
     if not claude:
@@ -76,7 +84,7 @@ def preguntar(carpeta, peticion):
     orden = [claude, "-p", peticion, "--model", "sonnet", "--system-prompt", REGLAS, "--tools", "Read", "--restricted"]
     orden += ["--permission-mode", "dontAsk", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"]
     orden += ["--no-session-persistence", "--max-budget-usd", "1", "--output-format", "json"]
-    orden += ["--json-schema", json.dumps(ESQUEMA)]
+    orden += ["--json-schema", json.dumps(esquema_de(areas))]
     codigo, salida, _ = extraer.ejecutar(orden, "claude", TIEMPO_MAXIMO, cwd=carpeta)
     if codigo:
         raise Fallo(f"claude terminó con error (código {codigo})")
@@ -149,7 +157,8 @@ def nota(propuesta, video):
     fijos = {
         **{relacion: [] for relacion in cerebro.RELACIONES},
         "fuentes": [f"[[{video}|{momento}]]" for momento in propuesta["minutos"]],
-        "contrastado": "solo-video",
+        "respaldo": cerebro.SOLO_FUENTE,
+        "contrastado": cerebro.SOLO_FUENTE,
     }
     campos = {}
     for campo in cerebro.CAMPOS_NOTA:
@@ -238,14 +247,18 @@ def destilar(video, para):
     if not (guardado := extraer.leer_guardado(carpeta)):
         raise Fallo(f"ese video no está extraído: ejecuta antes extraer.py {extraer.url_de(video)}")
     ficha, duracion = guardado[0], guardado[1]["duracion"]
+    # Antes de gastar la consulta: sin catálogo no se sabe qué áreas valen.
+    areas = cerebro.leer_catalogo("Áreas")
+    catalogo = cerebro.leer(cerebro.RAIZ / "CATALOGO.md")
     fotogramas = sorted(
         f"fotogramas/{ruta.name}" for ruta in carpeta.glob("fotogramas/*.jpg") if re.fullmatch(r"[\w.-]+", ruta.name)
     )
-    peticion = f"Objetivo de quien va a aprender: {objetivo}\n\n"
+    peticion = f"Elige el area y el tipo de cada nota según este catálogo:\n\n{catalogo}\n"
+    peticion += f"Objetivo de quien va a aprender: {objetivo}\n\n"
     peticion += f"El video dura {extraer.marca(duracion)}. Lee entero transcript.md, en esta carpeta"
     peticion += f", y estos fotogramas: {', '.join(fotogramas)}" if fotogramas else ""
     peticion += ". Propón los borradores."
-    respuesta = preguntar(carpeta, peticion)
+    respuesta = preguntar(carpeta, peticion, areas)
     escritos, rechazos = escribir_borradores(respuesta["borradores"], video, ficha, duracion)
     informar(respuesta, escritos, rechazos, video, duracion)
     # Si propuso notas y no se pudo escribir ninguna, es un fallo.
@@ -263,6 +276,9 @@ def main():
     except Fallo as fallo:
         print(fallo, file=sys.stderr)
         sys.exit(fallo.codigo)
+    except cerebro.Rechazo as rechazo:
+        print(rechazo, file=sys.stderr)
+        sys.exit(2)
     except (OSError, ValueError, KeyError) as error:
         print(f"no se pudo completar ({type(error).__name__})", file=sys.stderr)
         sys.exit(1)

@@ -1,10 +1,10 @@
 ---
 title: 'Decorator: añadir comportamiento envolviendo el código, sin tocarlo'
+area: programacion
 tipo: tecnica
 tags:
 - patrones-de-diseno
 - estructural
-- apis
 para_que: Sumar registros, permisos o caché a una función o una clase sin cambiar su código.
 cuando_usar: Cuando quieres añadir lo mismo a varias funciones, como comprobar el permiso en cada ruta de una API.
 cuando_no: Cuando harían falta muchas capas. Cuesta quitar una de en medio, y el orden puede cambiar el resultado.
@@ -16,6 +16,7 @@ fuentes:
 - '[[rqOaZf4xMlI|06:24]]'
 - '[[rqOaZf4xMlI|06:48]]'
 - '[[rqOaZf4xMlI|07:14]]'
+respaldo: oficial
 contrastado: https://flask.palletsprojects.com/en/stable/patterns/viewdecorators/
 aprobado: 2026-12-22
 revisar: 2027-06-22

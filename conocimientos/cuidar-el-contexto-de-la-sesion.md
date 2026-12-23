@@ -1,10 +1,11 @@
 ---
 title: Cuidar el contexto de una sesión larga de Claude Code
-tipo: tecnica
+area: ia
+tipo: practica
 tags:
 - claude-code
+- anthropic
 - contexto
-- costo
 para_que: Que Claude responda bien en sesiones largas y no gastes de más en releer lo que ya no hace falta.
 cuando_usar: Al cambiar de tarea en la misma sesión, cuando se alarga mucho o cuando repite el mismo error.
 cuando_no: Cuando sigues en la misma tarea y todavía necesitas los detalles de la conversación.
@@ -18,6 +19,7 @@ fuentes:
 - '[[Bf7hfpItrDk|24:45]]'
 - '[[Bf7hfpItrDk|25:06]]'
 - '[[Bf7hfpItrDk|26:15]]'
+respaldo: oficial
 contrastado: https://code.claude.com/docs/en/best-practices
 aprobado: 2026-12-22
 revisar: 2027-06-22

@@ -1,10 +1,11 @@
 ---
 title: Compartir contexto entre proyectos con una carpeta común
-tipo: tecnica
+area: ia
+tipo: herramienta
 tags:
 - claude-code
+- anthropic
 - contexto
-- organizacion
 para_que: Que Claude Code conozca tus reglas y tus otros proyectos sin explicárselo en cada uno.
 cuando_usar: Cuando tienes varios proyectos en tu equipo y repites en cada uno las mismas explicaciones.
 cuando_no: Cuando los proyectos son de clientes distintos o su información no debe mezclarse.
@@ -17,6 +18,7 @@ fuentes:
 - '[[P2oqfdq0QUc|01:11]]'
 - '[[P2oqfdq0QUc|01:41]]'
 - '[[P2oqfdq0QUc|02:30]]'
+respaldo: oficial
 contrastado: https://code.claude.com/docs/en/memory
 aprobado: 2026-12-22
 revisar: 2027-06-22

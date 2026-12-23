@@ -1,5 +1,6 @@
 ---
 title: 'Strategy: cambiar cómo se hace algo sin llenar el código de condiciones'
+area: programacion
 tipo: tecnica
 tags:
 - patrones-de-diseno
@@ -17,6 +18,7 @@ fuentes:
 - '[[rqOaZf4xMlI|04:08]]'
 - '[[rqOaZf4xMlI|13:14]]'
 - '[[rqOaZf4xMlI|13:42]]'
+respaldo: oficial
 contrastado: https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Comparator.html
 aprobado: 2026-12-22
 revisar: 2027-06-22

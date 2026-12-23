@@ -1,10 +1,11 @@
 ---
 title: Pedir un plan antes de que el agente toque el código
-tipo: tecnica
+area: ia
+tipo: practica
 tags:
 - claude-code
+- anthropic
 - planificacion
-- permisos
 para_que: Decidir tú lo importante antes de que el agente escriba código, y no después.
 cuando_usar: Cuando el encargo es amplio y deja decisiones abiertas, como «añade inicio de sesión».
 cuando_no: Cuando el cambio es pequeño y ya sabes qué archivo tocar y cómo debe quedar. Pide el cambio directamente.
@@ -17,6 +18,7 @@ fuentes:
 - '[[Bf7hfpItrDk|13:30]]'
 - '[[Bf7hfpItrDk|19:35]]'
 - '[[Bf7hfpItrDk|20:46]]'
+respaldo: oficial
 contrastado: https://code.claude.com/docs/en/permission-modes
 aprobado: 2026-12-22
 revisar: 2027-06-22

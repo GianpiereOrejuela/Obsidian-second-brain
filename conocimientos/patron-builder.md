@@ -1,5 +1,6 @@
 ---
 title: 'Builder: construir un objeto complejo paso a paso'
+area: programacion
 tipo: tecnica
 tags:
 - patrones-de-diseno
@@ -15,6 +16,7 @@ fuentes:
 - '[[rqOaZf4xMlI|09:03]]'
 - '[[rqOaZf4xMlI|09:23]]'
 - '[[rqOaZf4xMlI|09:44]]'
+respaldo: oficial
 contrastado: https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpRequest.html
 aprobado: 2026-12-22
 revisar: 2027-06-22

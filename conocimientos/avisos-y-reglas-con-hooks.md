@@ -1,10 +1,11 @@
 ---
 title: Avisos y reglas automáticas con hooks
-tipo: tecnica
+area: ia
+tipo: herramienta
 tags:
 - claude-code
+- anthropic
 - hooks
-- automatizacion
 para_que: Que algo ocurra siempre en un momento dado, como avisarte cuando Claude te espera, sin depender de que se acuerde.
 cuando_usar: Para avisos, dar formato tras cada edición o bloquear cambios en archivos protegidos.
 cuando_no: Cuando basta con que Claude lo tenga en cuenta. Para eso va una instrucción en CLAUDE.md o una skill.
@@ -18,6 +19,7 @@ fuentes:
 - '[[Bf7hfpItrDk|29:30]]'
 - '[[Bf7hfpItrDk|31:08]]'
 - '[[Bf7hfpItrDk|33:22]]'
+respaldo: oficial
 contrastado: https://code.claude.com/docs/en/hooks-guide
 aprobado: 2026-12-22
 revisar: 2027-06-22

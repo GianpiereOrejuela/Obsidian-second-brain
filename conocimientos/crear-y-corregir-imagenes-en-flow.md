@@ -1,10 +1,11 @@
 ---
 title: Crear y corregir imágenes en Google Flow
-tipo: tecnica
+area: video-e-imagen
+tipo: herramienta
 tags:
 - google-flow
+- google
 - imagenes
-- edicion
 para_que: Sacar una buena imagen, como una miniatura, y corregirla sin empezar de cero.
 cuando_usar: Cuando quieres comparar varias opciones y retocar la mejor, o preparar las imágenes de un video.
 cuando_no: Cuando solo quieres agrandar una imagen que ya tienes; Flow no mejora la resolución de las que subes tú.
@@ -18,6 +19,7 @@ fuentes:
 - '[[wfK9j_cYR_A|09:08]]'
 - '[[wfK9j_cYR_A|10:00]]'
 - '[[wfK9j_cYR_A|11:38]]'
+respaldo: oficial
 contrastado: https://support.google.com/flow/answer/16729550
 aprobado: 2026-12-22
 revisar: 2027-06-22

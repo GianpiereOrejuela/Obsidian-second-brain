@@ -76,6 +76,35 @@ minutos citados. Lo publicado así no lo ha leído nadie.
   cuál.
 - El push sigue siendo solo si lo pides. Es el momento de repasar lo que se va a hacer público: `git log -p @{u}..`.
 
+## Cómo se ordenan las notas
+
+Cada nota tiene **un área**, **un tipo** (herramienta, técnica, práctica, concepto o advertencia) y varios temas, del asunto
+concreto a la marca. Además dice qué la respalda: `oficial` (una página oficial del producto), `corroborado` (otra fuente
+independiente) o `solo-fuente` (solo lo dice el video). `INDICE.md` agrupa por área y cada línea lleva el tipo y los temas.
+
+El catálogo, [CATALOGO.md](CATALOGO.md), define las áreas y los tipos. Las áreas de partida:
+
+| Área | Qué cabe |
+|---|---|
+| `ia` | modelos, agentes y cómo trabajar con ellos |
+| `programacion` | diseñar y escribir código |
+| `automatizacion` | flujos e integraciones entre sistemas |
+| `marketing` | contenido, campañas y ventas |
+| `video-e-imagen` | crear y editar imagen, video y voz |
+| `matematicas` | métodos y razonamiento |
+| `negocio` | estrategia, finanzas y gestión |
+
+**Para añadir un área**, escribe su línea en la lista «Áreas» del catálogo, como las demás. No hay que tocar código.
+
+**Para reordenar notas ya publicadas**, escribe un archivo con una línea por nota: slug, área, tipo y temas, separados por
+tabuladores (los temas entre sí, por comas). Después:
+
+```bash
+uv run scripts/cerebro.py clasificar <archivo.tsv>
+```
+
+Es un solo commit y cambia únicamente esos tres campos. Con una línea mala no cambia ninguna nota.
+
 ## Usarlo desde otros proyectos
 
 ```bash
@@ -116,8 +145,8 @@ Las notas borradas siguen en el historial de git. Si el repo no trae ninguna, gi
 ## Verlo en Obsidian
 
 1. En [Obsidian](https://obsidian.md), elige «Abrir carpeta como bóveda» y la carpeta del repo.
-2. Abre [conocimientos.base](conocimientos.base): una tabla con las notas por tipo, las que toca revisar en 30 días y los
-   borradores. Necesita una versión de Obsidian con «Bases».
+2. Abre [conocimientos.base](conocimientos.base): tablas con las notas por área y por tipo, las que toca revisar en 30 días y
+   los borradores. Necesita una versión de Obsidian con «Bases».
 3. La vista de gráfico enseña cómo se relacionan las notas y de qué video sale cada una.
 
 Hay un plugin opcional que ayuda a Claude a escribir Markdown y bases de Obsidian. Se instala con

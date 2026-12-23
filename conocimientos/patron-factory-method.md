@@ -1,5 +1,6 @@
 ---
 title: 'Factory Method: crear objetos sin atar el código a una clase concreta'
+area: programacion
 tipo: tecnica
 tags:
 - patrones-de-diseno
@@ -18,6 +19,7 @@ fuentes:
 - '[[rqOaZf4xMlI|01:41]]'
 - '[[rqOaZf4xMlI|02:05]]'
 - '[[rqOaZf4xMlI|14:04]]'
+respaldo: oficial
 contrastado: https://learn.microsoft.com/en-us/dotnet/core/extensions/dependency-injection
 aprobado: 2026-12-22
 revisar: 2027-06-22

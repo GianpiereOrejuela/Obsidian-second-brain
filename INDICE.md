@@ -2,30 +2,30 @@
 
 <!-- Lo genera scripts/cerebro.py. No se edita a mano. -->
 
-## claude-code
+## ia
 
-- [[avisos-y-reglas-con-hooks]]: Que algo ocurra siempre en un momento dado, como avisarte cuando Claude te espera, sin depender de que se acuerde. · Cuándo usar: Para avisos, dar formato tras cada edición o bloquear cambios en archivos protegidos.
-- [[claude-code-en-vs-code-visibilidad]]: Conversar con Claude Code y, a la vez, ver los archivos y el estado del proyecto. · Cuándo usar: Al desarrollar con Claude Code webs, agentes, automatizaciones u otras aplicaciones.
-- [[contexto-comun-entre-proyectos]]: Que Claude Code conozca tus reglas y tus otros proyectos sin explicárselo en cada uno. · Cuándo usar: Cuando tienes varios proyectos en tu equipo y repites en cada uno las mismas explicaciones.
-- [[crear-una-skill]]: Escribir un procedimiento una vez y lanzarlo con una orden, sin volver a explicarlo. · Cuándo usar: Cuando pegas en el chat las mismas instrucciones, una lista de control o un proceso de varios pasos.
-- [[cuidar-el-contexto-de-la-sesion]]: Que Claude responda bien en sesiones largas y no gastes de más en releer lo que ya no hace falta. · Cuándo usar: Al cambiar de tarea en la misma sesión, cuando se alarga mucho o cuando repite el mismo error.
-- [[memoria-entre-sesiones]]: No tener que explicar de nuevo en cada sesión lo que ya le contaste a Claude Code. · Cuándo usar: Cuando repites correcciones, preferencias o decisiones que Claude Code ya debería conocer.
-- [[planificar-antes-de-ejecutar]]: Decidir tú lo importante antes de que el agente escriba código, y no después. · Cuándo usar: Cuando el encargo es amplio y deja decisiones abiertas, como «añade inicio de sesión».
-- [[repartir-trabajo-entre-subagentes]]: Hacer varias tareas independientes a la vez y mantener tu conversación limpia. · Cuándo usar: Cuando las tareas no dependen entre sí, generan mucha salida o quieres una revisión de alguien que no vio el trabajo.
+- [[avisos-y-reglas-con-hooks]] (herramienta · claude-code, anthropic, hooks): Que algo ocurra siempre en un momento dado, como avisarte cuando Claude te espera, sin depender de que se acuerde. · Cuándo usar: Para avisos, dar formato tras cada edición o bloquear cambios en archivos protegidos.
+- [[claude-code-en-vs-code-visibilidad]] (herramienta · claude-code, anthropic, vscode): Conversar con Claude Code y, a la vez, ver los archivos y el estado del proyecto. · Cuándo usar: Al desarrollar con Claude Code webs, agentes, automatizaciones u otras aplicaciones.
+- [[contexto-comun-entre-proyectos]] (herramienta · claude-code, anthropic, contexto): Que Claude Code conozca tus reglas y tus otros proyectos sin explicárselo en cada uno. · Cuándo usar: Cuando tienes varios proyectos en tu equipo y repites en cada uno las mismas explicaciones.
+- [[crear-una-skill]] (herramienta · claude-code, anthropic, skills): Escribir un procedimiento una vez y lanzarlo con una orden, sin volver a explicarlo. · Cuándo usar: Cuando pegas en el chat las mismas instrucciones, una lista de control o un proceso de varios pasos.
+- [[cuidar-el-contexto-de-la-sesion]] (practica · claude-code, anthropic, contexto): Que Claude responda bien en sesiones largas y no gastes de más en releer lo que ya no hace falta. · Cuándo usar: Al cambiar de tarea en la misma sesión, cuando se alarga mucho o cuando repite el mismo error.
+- [[memoria-entre-sesiones]] (herramienta · claude-code, anthropic, contexto): No tener que explicar de nuevo en cada sesión lo que ya le contaste a Claude Code. · Cuándo usar: Cuando repites correcciones, preferencias o decisiones que Claude Code ya debería conocer.
+- [[planificar-antes-de-ejecutar]] (practica · claude-code, anthropic, planificacion): Decidir tú lo importante antes de que el agente escriba código, y no después. · Cuándo usar: Cuando el encargo es amplio y deja decisiones abiertas, como «añade inicio de sesión».
+- [[repartir-trabajo-entre-subagentes]] (herramienta · claude-code, anthropic, subagentes): Hacer varias tareas independientes a la vez y mantener tu conversación limpia. · Cuándo usar: Cuando las tareas no dependen entre sí, generan mucha salida o quieres una revisión de alguien que no vio el trabajo.
 
-## google-flow
+## programacion
 
-- [[cambiar-un-video-en-flow]]: Cambiar el lugar, la ropa, la luz o el personaje de un video escribiendo solo el cambio. · Cuándo usar: Cuando ya tienes un video, grabado por ti o generado, y quieres cambiar su aspecto.
-- [[crear-y-corregir-imagenes-en-flow]]: Sacar una buena imagen, como una miniatura, y corregirla sin empezar de cero. · Cuándo usar: Cuando quieres comparar varias opciones y retocar la mejor, o preparar las imágenes de un video.
-- [[misma-persona-y-voz-en-flow]]: Que la cara, los objetos y la voz sean los mismos en todas tus imágenes y videos. · Cuándo usar: Cuando haces varios clips con el mismo personaje, o quieres salir tú sin subir fotos cada vez.
-- [[video-con-inicio-y-final-en-flow]]: Controlar el principio y el final de una escena, y encadenar clips para hacer un video más largo. · Cuándo usar: Cuando ya tienes la imagen de inicio, o la de inicio y la de cierre, y quieres que el video parta de ahí.
+- [[patron-adapter]] (tecnica · patrones-de-diseno, estructural, integraciones): Conectar dos sistemas con formatos distintos sin cambiar ninguno de los dos. · Cuándo usar: Cuando integras un sistema antiguo, una librería o una API de otros cuyo formato no encaja con el tuyo.
+- [[patron-builder]] (tecnica · patrones-de-diseno, creacional): Crear objetos con muchas opciones de forma legible, sin un constructor enorme. · Cuándo usar: Cuando un constructor acumula muchos parámetros, sobre todo opcionales, y al leerlo no se sabe qué es cada uno.
+- [[patron-decorator]] (tecnica · patrones-de-diseno, estructural): Sumar registros, permisos o caché a una función o una clase sin cambiar su código. · Cuándo usar: Cuando quieres añadir lo mismo a varias funciones, como comprobar el permiso en cada ruta de una API.
+- [[patron-factory-method]] (tecnica · patrones-de-diseno, creacional, inyeccion-de-dependencias): Que el código que usa un objeto no tenga que saber qué clase concreta se crea ni cómo se construye. · Cuándo usar: Cuando no sabes de antemano qué tipo exacto de objeto hará falta, o quieres añadir tipos nuevos sin tocar el código que los usa.
+- [[patron-observer]] (tecnica · patrones-de-diseno, comportamiento): Que un objeto avise de sus cambios a otros y cada uno reaccione a su manera. · Cuándo usar: Cuando un cambio en un sitio, como un pedido o un botón, debe provocar acciones en otros, y la lista de interesados puede variar.
+- [[patron-singleton]] (advertencia · patrones-de-diseno, creacional, inyeccion-de-dependencias): Compartir un recurso único, como la conexión a una base de datos, sin complicar las pruebas ni esconder dependencias. · Cuándo usar: Cuando algo es caro de crear o tiene que compartirse en toda la aplicación.
+- [[patron-strategy]] (tecnica · patrones-de-diseno, comportamiento): Que una misma acción tenga varias formas de hacerse y puedas cambiar de una a otra sin tocar el resto. · Cuándo usar: Cuando un condicional enorme elige entre variantes del mismo algoritmo, o hay que cambiarlas mientras el programa corre.
 
-## patrones-de-diseno
+## video-e-imagen
 
-- [[patron-adapter]]: Conectar dos sistemas con formatos distintos sin cambiar ninguno de los dos. · Cuándo usar: Cuando integras un sistema antiguo, una librería o una API de otros cuyo formato no encaja con el tuyo.
-- [[patron-builder]]: Crear objetos con muchas opciones de forma legible, sin un constructor enorme. · Cuándo usar: Cuando un constructor acumula muchos parámetros, sobre todo opcionales, y al leerlo no se sabe qué es cada uno.
-- [[patron-decorator]]: Sumar registros, permisos o caché a una función o una clase sin cambiar su código. · Cuándo usar: Cuando quieres añadir lo mismo a varias funciones, como comprobar el permiso en cada ruta de una API.
-- [[patron-factory-method]]: Que el código que usa un objeto no tenga que saber qué clase concreta se crea ni cómo se construye. · Cuándo usar: Cuando no sabes de antemano qué tipo exacto de objeto hará falta, o quieres añadir tipos nuevos sin tocar el código que los usa.
-- [[patron-observer]]: Que un objeto avise de sus cambios a otros y cada uno reaccione a su manera. · Cuándo usar: Cuando un cambio en un sitio, como un pedido o un botón, debe provocar acciones en otros, y la lista de interesados puede variar.
-- [[patron-singleton]]: Compartir un recurso único, como la conexión a una base de datos, sin complicar las pruebas ni esconder dependencias. · Cuándo usar: Cuando algo es caro de crear o tiene que compartirse en toda la aplicación.
-- [[patron-strategy]]: Que una misma acción tenga varias formas de hacerse y puedas cambiar de una a otra sin tocar el resto. · Cuándo usar: Cuando un condicional enorme elige entre variantes del mismo algoritmo, o hay que cambiarlas mientras el programa corre.
+- [[cambiar-un-video-en-flow]] (herramienta · google-flow, google, video): Cambiar el lugar, la ropa, la luz o el personaje de un video escribiendo solo el cambio. · Cuándo usar: Cuando ya tienes un video, grabado por ti o generado, y quieres cambiar su aspecto.
+- [[crear-y-corregir-imagenes-en-flow]] (herramienta · google-flow, google, imagenes): Sacar una buena imagen, como una miniatura, y corregirla sin empezar de cero. · Cuándo usar: Cuando quieres comparar varias opciones y retocar la mejor, o preparar las imágenes de un video.
+- [[misma-persona-y-voz-en-flow]] (herramienta · google-flow, google, video): Que la cara, los objetos y la voz sean los mismos en todas tus imágenes y videos. · Cuándo usar: Cuando haces varios clips con el mismo personaje, o quieres salir tú sin subir fotos cada vez.
+- [[video-con-inicio-y-final-en-flow]] (herramienta · google-flow, google, video): Controlar el principio y el final de una escena, y encadenar clips para hacer un video más largo. · Cuándo usar: Cuando ya tienes la imagen de inicio, o la de inicio y la de cierre, y quieres que el video parta de ahí.

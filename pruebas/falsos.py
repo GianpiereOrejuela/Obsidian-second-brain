@@ -47,6 +47,7 @@ class Maquina(unittest.TestCase):
             "PYTHONDONTWRITEBYTECODE": "1",
         }
         shutil.copytree(RAIZ / "scripts", self.repo / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(RAIZ / "CATALOGO.md", self.repo)
         self.guion = {}
 
     def falso(self, nombre, cuerpo, carpeta=None):

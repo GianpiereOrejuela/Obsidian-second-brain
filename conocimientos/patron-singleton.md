@@ -1,5 +1,6 @@
 ---
 title: 'Singleton: una sola instancia, pero sin acceso global'
+area: programacion
 tipo: advertencia
 tags:
 - patrones-de-diseno
@@ -19,6 +20,7 @@ fuentes:
 - '[[rqOaZf4xMlI|12:02]]'
 - '[[rqOaZf4xMlI|12:27]]'
 - '[[rqOaZf4xMlI|12:50]]'
+respaldo: oficial
 contrastado: https://learn.microsoft.com/en-us/dotnet/core/extensions/dependency-injection/guidelines
 aprobado: 2026-12-22
 revisar: 2027-06-22
