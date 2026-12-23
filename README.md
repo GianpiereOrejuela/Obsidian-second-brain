@@ -50,15 +50,16 @@ Aprender de otro video no repite notas: cada idea sale como nueva, como ampliaci
 lo repetido queda guardado en tu carpeta de datos, sin borrador. Una ampliación parte de la nota publicada, y si al unirla se
 pierde una fuente, un enlace o respaldo, no se publica sin que la leas.
 
-No todo lo que dice un video se guarda. El modelo propone todas sus ideas y las puntúa (útil para ti, comprobable, concreta,
-duradera y nueva); se quedan las que suman 7 o más de 10 sin un cero en útil, comprobable ni nueva. Lo que caduca pronto se
-guarda para revisarlo en un mes. El resto sale en «No llegan», queda entero en tu carpeta de datos y se rescata sin gastar otra
-consulta: pídeselo a Claude o ejecuta `uv run scripts/destilar.py --rescatar N -- <id>`. La tabla está en
-[FORMATO.md](FORMATO.md#qué-se-guarda-de-un-video).
+No todo lo que dice un video se guarda. El modelo propone todas sus ideas y otra consulta, aparte, las compara y las puntúa (útil
+para ti, concreta, comprobable y duradera); se quedan las que suman 6 o más de 8 sin un cero en útil ni en concreta. Lo que caduca
+pronto se guarda para revisarlo en un mes. El resto sale en «No llegan», con el motivo, y queda entero en tu carpeta de datos.
+Claude rescata lo que de verdad te sirva y te dice qué y por qué; para otra, pídesela o ejecuta
+`uv run scripts/destilar.py --rescatar N -- <id>`, que no gasta. Si no se puede puntuar, no se descarta nada y te avisa. La tabla
+está en [FORMATO.md](FORMATO.md#qué-se-guarda-de-un-video).
 
 Para que «útil» sea útil para ti, escribe en `~/.local/share/aprender/intereses.md` en qué trabajas y qué te interesa, en unas
-líneas y sin nombres de clientes ni datos de una empresa: se envían al modelo con la consulta. No pueden llevar palabras de
-`privadas.txt`, y una nota que copie 5 palabras seguidas de ellos se rechaza. Sin ese archivo cuenta solo tu objetivo.
+líneas y sin nombres de clientes ni datos de una empresa: se envían al modelo que puntúa. El que escribe las notas nunca los ve.
+No pueden llevar palabras de `privadas.txt`. Sin ese archivo cuenta solo tu objetivo.
 
 Si el video no tiene subtítulos hace falta Whisper, que descarga varios gigas: `bash scripts/preparar.sh --audio`. Si YouTube
 bloquea, se para: no se usan cookies ni se insiste. Se probó en Linux con un video de 9 minutos: sin tarjeta gráfica tardó 24 y

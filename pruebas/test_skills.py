@@ -118,21 +118,35 @@ class Aprender(Skill):
         self.assertIn("ampliada", cierre)
         self.assertIn("Repetidas", cierre)
 
-    def test_lo_que_no_llega_se_ensena_y_solo_se_rescata_si_lo_piden(self):
+    def test_repasa_lo_que_no_llega_y_rescata_lo_que_sirve(self):
         paso = self.paso(5)
         for texto in (
-            "«No llegan»",
-            "en el cierre",
-            "no rescates ninguna por tu cuenta",
-            "Solo si la persona lo pide",
+            "Repasa «No llegan»",
+            "rescata, sin preguntar",
+            "cambiarían algo concreto de lo que la persona construye o necesita",
+            "En la duda, no",
+            "si pide otra, también",
             'destilar.py" --rescatar N -- <id>',
             "pasos 5 a 8",
+            "no los copies a una nota",
         ):
             self.assertIn(texto, paso)
+        self.assertNotIn("por tu cuenta", paso)
         cierre = (SKILLS / self.nombre / "assets" / "cierre.md").read_text(encoding="utf-8")
+        (rescatadas,) = [linea for linea in cierre.splitlines() if linea.startswith("Rescatadas")]
+        self.assertIn("por qué", rescatadas)
         (linea,) = [linea for linea in cierre.splitlines() if linea.startswith("No llegaron")]
         for texto in ("número", 'destilar.py" --rescatar N -- <id>'):
             self.assertIn(texto, linea)
+
+    def test_si_no_se_pudo_puntuar_lo_dice(self):
+        self.assertIn("Si avisa de que no se pudieron puntuar, dilo", self.paso(5))
+        cierre = (SKILLS / self.nombre / "assets" / "cierre.md").read_text(encoding="utf-8")
+        self.assertIn("sin puntuar", cierre)
+
+    def test_los_pasos_caben_en_su_ancho(self):
+        largas = [linea for linea in self.partes["Pasos"].splitlines() if len(linea) > 130]
+        self.assertEqual(largas, [])
 
     def test_los_intereses_no_se_abren_sin_que_lo_pidan(self):
         self.assertIn("Tampoco abres ni cambias `intereses.md` salvo que la persona lo pida", en_una_linea(self.texto))

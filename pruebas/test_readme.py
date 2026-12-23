@@ -79,7 +79,9 @@ class Ordenes(unittest.TestCase):
     def test_dice_que_se_guarda_como_escribir_los_intereses_y_como_rescatar(self):
         prosa = " ".join(TEXTO.split())
         for texto in (
-            "7 o más de 10",
+            "6 o más de 8",
+            "otra consulta, aparte",
+            "nunca los ve",
             "No llegan",
             "intereses.md",
             "sin nombres de clientes ni datos de una empresa",
