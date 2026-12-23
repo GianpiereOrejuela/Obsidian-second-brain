@@ -2,7 +2,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["pyyaml"]
 # ///
-"""Valida, enseña, aprueba y quita las notas del segundo cerebro. El contrato de una nota está en FORMATO.md."""
+"""Valida, enseña, aprueba, clasifica y quita las notas del segundo cerebro. El contrato de una nota está en FORMATO.md."""
 
 import argparse
 import calendar
@@ -33,6 +33,8 @@ ENLACE = re.compile(r"\[\[(.*?)\]\]")
 ABRE_BLOQUE = re.compile(r"[ \t]*((?:>[ \t]*)*)(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}(?=[^`]*$)|~{3,})")
 CODIGO_EN_LINEA = re.compile(r"(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)")
 PARTES = re.compile(r"\A---\n(.*?\n)---[ \t]*(?:\n|\Z)(.*)\Z", re.S)
+# Lo mismo sobre el archivo sin normalizar (con BOM o saltos de Windows), para reescribir solo parte de él.
+CABECERA_CRUDA = re.compile(r"\A\ufeff?---\r?\n.*?\r?\n(?=---[ \t]*\r?(?:\n|\Z))", re.S)
 SELLOS = re.compile(r"^(?:aprobado|revisar)[ \t]*:.*\n(?:[ \t]+.*\n)*", re.M)
 LISTA_DE_FICHA = re.compile(rf"\s*(?:## Notas\s*(?:- \[\[{SLUG}\]\]\s*)*)?")
 MARCA_DE_TIEMPO = re.compile(r"\b\d{1,3}(?::\d{2}){1,2}\b")
@@ -586,6 +588,88 @@ def preparar_retirada(slug, terminos):
     return archivos, campos["title"].strip()
 
 
+def leer_cambios(archivo, notas, terminos):
+    """{slug: campos nuevos} del archivo de `clasificar`. Con una sola línea mala no vale ninguna."""
+    motivo_de = {
+        "area": "el área no está en CATALOGO.md",
+        "tipo": "el tipo no vale (ver CATALOGO.md)",
+        "tags": "algún tema no vale (ver FORMATO.md)",
+    }
+    cambios, fallos = {}, []
+    for numero, linea in enumerate(leer(Path(archivo)).split("\n"), 1):
+        if not linea.strip():
+            continue
+        columnas = [columna.strip() for columna in linea.split("\t")]
+        if len(columnas) != 4:
+            fallos.append(f"línea {numero}: no tiene cuatro columnas separadas por tabuladores (slug, área, tipo, temas)")
+            continue
+        slug, area, tipo, temas = columnas
+        nuevos = {"area": area, "tipo": tipo, "tags": [tema.strip() for tema in temas.split(",")]}
+        motivos = [motivo_de[campo] for campo, valor in nuevos.items() if not CAMPOS_NOTA[campo](valor)]
+        if slug not in notas:
+            motivos.append(f"no hay ninguna nota publicada «{nombrar(slug, terminos)}»")
+        elif slug in cambios:
+            motivos.append("la nota ya está en otra línea")
+        fallos += [f"línea {numero}: {motivo}" for motivo in motivos]
+        cambios[slug] = nuevos
+    if fallos:
+        raise Rechazo(*fallos)
+    if not cambios:
+        raise Rechazo("el archivo no trae ninguna nota que clasificar")
+    return cambios
+
+
+def reescribir_campos(datos, cambios):
+    """Los bytes de una nota con esos campos de la cabecera escritos de nuevo en su sitio y lo demás tal como estaba."""
+    texto = datos.decode()
+    salto = "\r\n" if "\r\n" in texto else "\n"
+    cabecera = CABECERA_CRUDA.match(texto).group()
+    resto = texto[len(cabecera) :]
+    for campo, valor in cambios.items():
+        nuevo = yaml.safe_dump({campo: valor}, allow_unicode=True, sort_keys=False, width=1000).replace("\n", salto)
+        # La línea del campo y las que cuelgan de ella: con sangría o empezadas por «-».
+        bloque = rf"^{campo}[ \t]*:.*\n(?:(?:[ \t]+|-(?=\s)).*\n)*"
+        cabecera = re.sub(bloque, lambda _: nuevo, cabecera, count=1, flags=re.M)
+    return (cabecera + resto).encode()
+
+
+def preparar_clasificacion(archivo, terminos):
+    """{ruta: bytes} de lo que cambia `clasificar`: cada nota distinta de como estaba y el índice."""
+    if fallos := atajos(terminos):
+        raise Rechazo(*fallos)
+    notas, fallos = leer_publicadas(terminos)
+    if fallos:
+        raise Rechazo(*fallos)
+
+    archivos = {}
+    for slug, cambios in sorted(leer_cambios(archivo, notas, terminos).items()):
+        campos = notas[slug][0]
+        distintos = {campo: valor for campo, valor in cambios.items() if campos[campo] != valor}
+        if not distintos:
+            continue
+        ruta = f"conocimientos/{slug}.md"
+        datos = reescribir_campos((RAIZ / ruta).read_bytes(), distintos)
+        texto = decodificar(datos)
+        nuevos = leer_cabecera(texto)[0]
+        if nuevos != {**campos, **cambios}:
+            motivos = ["no se puede cambiar esta cabecera sin tocar lo demás: escríbela como en FORMATO.md"]
+        else:
+            motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, nuevos, terminos)
+            motivos += revisar_copia(texto, nuevos, videos_citados(nuevos))[0]
+        fallos += [f"{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
+        archivos[ruta] = datos
+        notas[slug] = (nuevos, texto)
+    if fallos:
+        raise Rechazo(*fallos)
+    if not archivos:
+        raise Rechazo("no hay nada que publicar: ya está así")
+
+    indice = generar_indice(notas).encode()
+    # Solo el índice es generado: las notas ya se han revisado arriba, con sus saltos de línea normalizados.
+    revisar_generados({"INDICE.md": indice}, terminos)
+    return {**archivos, "INDICE.md": indice}
+
+
 def revisar_generados(archivos, terminos):
     """Lo generado arrastra texto de otras notas: también tiene que estar limpio hoy."""
     fallos = [
@@ -898,6 +982,15 @@ def quitar(slug):
     print(f"Retirada: conocimientos/{slug}.md")
 
 
+def clasificar(archivo):
+    terminos = cargar_privadas()
+    archivos = preparar_clasificacion(archivo, terminos)
+    notas = [ruta for ruta in archivos if ruta != "INDICE.md"]
+    publicar(archivos, f"nota: clasificar {len(notas)} {'nota' if len(notas) == 1 else 'notas'}", [], terminos)
+    for ruta in notas:
+        print(f"Clasificada: {ruta}")
+
+
 def indice():
     terminos = cargar_privadas()
     notas, fallos = leer_publicadas(terminos)
@@ -923,6 +1016,8 @@ def main():
     forma.add_argument("--huella", help="la que enseñó `mostrar`, tras leer la nota")
     forma.add_argument("--verificada", action="store_true", help="sin huella: exige la comprobación de verificar.py")
     orden("quitar", "retira una nota publicada en un commit", lambda a: quitar(a.slug)).add_argument("slug")
+    orden_clasificar = orden("clasificar", "cambia área, tipo y temas de notas publicadas", lambda a: clasificar(a.archivo))
+    orden_clasificar.add_argument("archivo", help="líneas «slug, área, tipo, temas», separadas por tabuladores")
     orden("indice", "genera INDICE.md", lambda a: indice())
     orden_push = orden("pre-push", "lo usa .githooks/pre-push", lambda a: pre_push(a.remoto))
     orden_push.add_argument("remoto")
