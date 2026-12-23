@@ -69,6 +69,20 @@ parecidos: así no conviven dos formas de decir lo mismo.
 `slug`, tabulador, área, tabulador, tipo, tabulador, temas separados por comas. Rehace el índice, en un commit; el resto de cada
 nota queda byte a byte, fechas incluidas. O cambian todas o ninguna: una sola línea mala lo detiene.
 
+## Ampliar o reemplazar una nota
+
+Para ampliar una nota, su borrador parte de la publicada y trae al final una sección `## Por unir` con lo nuevo. `validar`,
+`mostrar` y `aprobar` rechazan un borrador con esa sección: antes hay que unirla con el resto de la nota y quitarla.
+
+Un borrador que reemplaza una nota publicada no puede perder sin que la persona lo vea:
+
+- una fuente,
+- un enlace de `requiere`, `complementa` o `alternativa_a`, ni
+- bajar de `respaldo` (de `oficial` a `corroborado` o `solo-fuente`, o de `corroborado` a `solo-fuente`).
+
+Si pierde algo de eso, `aprobar --verificada` se niega y lo nombra; con `--huella` se puede, y `mostrar` lo enseña arriba.
+`validar <slug>` y `mostrar` avisan además, sin fallar, de las líneas del cuerpo anterior que ya no están, y las enseñan.
+
 ## Cuerpo
 
 1. La idea en una frase.
@@ -144,7 +158,8 @@ Hay dos formas, y se pide exactamente una:
   que sea cierto. Por eso la nota lo atribuye, el índice la marca y el commit lo dice. Si la comprobación usó documentos, no
   vale: la URL que respalde la nota va en `contrastado` con su `respaldo`; si ninguna la respalda, se repite sin `--doc`.
 - **Leída** (`--huella`), tras ver lo que enseña `mostrar`. Es la que toca si la nota contradice otra, quedan avisos tras tres
-  vueltas de corregirla, el video trae órdenes para una IA o la persona pidió leerlas antes.
+  vueltas de corregirla, el video trae órdenes para una IA, pierde algo de la nota que reemplaza o la persona pidió leerlas
+  antes.
 
 `quitar <slug>` retira una nota publicada en un commit, con el índice y las fichas al día; una ficha sin notas también se va. Si
 otra nota enlaza la nota o una ficha que se iría con ella, se niega y dice cuál.
@@ -163,6 +178,7 @@ otra nota enlaza la nota o una ficha que se iría con ella, se niega y dice cuá
 - tiene caracteres que no se ven: de control (salvo salto de línea y tabulador), de ancho cero o de dirección del texto. El
   mensaje da la línea y el código Unicode. Los emojis compuestos con un unificador de ancho cero (U+200D) tampoco pasan;
 - la nota pasa de 80 líneas;
+- el borrador conserva la sección `## Por unir`;
 - contiene un correo, una clave (PEM, AWS, GitHub, OpenAI, Anthropic, Slack, Google, JWT) o una ruta de `/home/` con un nombre
   real (`usuario`, `user`, `username` y `node` sí valen);
 - contiene una palabra de tu lista privada (no importan mayúsculas, acentos ni saltos de línea, tampoco dentro del código);
@@ -181,6 +197,9 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
   `[H:MM:SS] texto`, con títulos de capítulo `### …` entre medias. **Sin la transcripción de un video citado, la nota no se aprueba.**
 - `verificaciones/<slug>.json`: lo que dejó `verificar.py`: huella SHA-256 del borrador, fecha, URL de los documentos, recuento,
   número de avisos y si había órdenes para una IA.
+- `descartes/<id>/<fecha y hora>.json`: las ideas de un video que no acabaron en borrador, repetidas o rechazadas, enteras y
+  cada una con su motivo. Un archivo por cada vez que se destila y descarta algo. Si la respuesta del modelo no tiene la forma
+  pedida, no se escribe ningún borrador y se guarda aquí entera, con el estado `respuesta-rechazada` y su motivo.
 - `gastos/<id>.jsonl`: una línea por consulta a un modelo: fecha con zona, orden, tokens, si son medidos o previstos y, si
   viene, el coste en USD. Nada del contenido. Suman para el tope del video; si no se puede leer, no se consulta.
 

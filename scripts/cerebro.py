@@ -31,6 +31,9 @@ ABRE_NOMBRE = r"[ |][\[(«“‘\"'*_`¿¡—–]*"
 CIERRA_NOMBRE = r"[\])»”’\"'*_`.,;:!?—–]*(?: |\]\(|$)"
 SEPARA_LEMA = re.compile(r" [|\-–—·] ")
 MINIMO_FORMA_CORTA = 3  # letras o cifras
+# La sección donde `destilar.py` deja lo nuevo de una ampliación: mientras siga ahí, la nota está sin unir.
+TITULO_POR_UNIR = "Por unir"
+POR_UNIR = re.compile(rf"^ {{0,3}}#{{1,6}}[ \t]+{TITULO_POR_UNIR}[ \t]*#*[ \t]*$", re.M | re.I)
 
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 ENTRADA_DE_CATALOGO = re.compile(rf"^- `({SLUG})`:", re.M)
@@ -509,10 +512,46 @@ def leer_borrador(slug, terminos):
     return datos, texto, campos
 
 
+def perdido(anterior, nuevo, terminos):
+    """Lo que un borrador deja atrás al reemplazar una nota publicada y solo puede decidir la persona (FORMATO.md)."""
+    motivos = [
+        f"pierde la fuente {nombrar(fuente, terminos)}"
+        for fuente in dict.fromkeys(anterior["fuentes"])
+        if fuente not in nuevo["fuentes"]
+    ]
+    for relacion in RELACIONES:
+        motivos += [
+            f"pierde de «{relacion}» el enlace {nombrar(enlace, terminos)}"
+            for enlace in dict.fromkeys(anterior[relacion] or [])
+            if enlace not in (nuevo[relacion] or [])
+        ]
+    antes, despues = anterior["respaldo"], nuevo["respaldo"]
+    if RESPALDOS.index(despues) > RESPALDOS.index(antes):  # van de más a menos
+        motivos.append(f"baja «respaldo» de {antes} a {despues}")
+    return motivos
+
+
+def lineas_ausentes(anterior, nuevo, terminos):
+    """Las líneas del cuerpo anterior que ya no están en el nuevo. Cambiar de sitio o de sangría no es perderlas."""
+    quedan = {linea.strip() for linea in partir(nuevo)[1].split("\n")}
+    lineas = (linea.strip() for linea in partir(anterior)[1].split("\n"))
+    return [nombrar(linea, terminos) for linea in lineas if linea and linea not in quedan]
+
+
+def avisos_de_reemplazo(perdidas, ausentes):
+    avisos = [f"aviso: al reemplazar la nota publicada, {perdida}" for perdida in perdidas]
+    if ausentes:
+        avisos.append(f"aviso: líneas del cuerpo anterior que ya no están ({len(ausentes)}):")
+        avisos += [f"  > {linea}" for linea in ausentes]
+    return avisos
+
+
 def preparar(slug, terminos):
     """Valida un borrador y devuelve todo lo que publicaría `aprobar`: los bytes exactos de cada archivo."""
     datos, texto, campos = leer_borrador(slug, terminos)
     motivos = revisar_nota(campos, terminos, borrador=True)
+    if POR_UNIR.search(partir(texto)[1]):
+        motivos.append(f"tiene la sección «## {TITULO_POR_UNIR}»: falta unirla con el resto de la nota")
     final = texto
     if not motivos:
         final = sellar(texto, campos)
@@ -566,9 +605,15 @@ def preparar(slug, terminos):
         archivos[f"fuentes/{video}.md"] = generar_ficha(cabecera, video, notas)
     archivos["INDICE.md"] = generar_indice(notas).encode()
     revisar_generados(archivos, terminos)
+    perdidas, ausentes = [], []
+    if anterior:
+        perdidas = perdido(anterior, campos, terminos)
+        ausentes = lineas_ausentes(publicadas[slug][1], final, terminos)
     return {
         "archivos": archivos,
         "avisos": temas_sin_usar(campos["tags"], publicadas, terminos),
+        "perdidas": perdidas,
+        "avisos_de_reemplazo": avisos_de_reemplazo(perdidas, ausentes),
         "retirar": retirar,
         "reemplaza": anterior is not None,
         "titulo": campos["title"].strip(),
@@ -940,7 +985,11 @@ def pre_push(remoto):
 
 def validar(slug):
     terminos = cargar_privadas()
-    avisos = preparar(slug, terminos)["avisos"] if slug else revisar_publicado(terminos)
+    if slug:
+        plan = preparar(slug, terminos)
+        avisos = plan["avisos_de_reemplazo"] + plan["avisos"]
+    else:
+        avisos = revisar_publicado(terminos)
     for aviso in avisos:
         print(aviso, file=sys.stderr)
     print("Sin fallos.")
@@ -950,6 +999,8 @@ def mostrar(slug):
     plan = preparar(slug, cargar_privadas())
     nota = f"conocimientos/{slug}.md"
     print(f"Reemplaza la nota existente {nota}" if plan["reemplaza"] else f"Crea la nota nueva {nota}")
+    for aviso in plan["avisos_de_reemplazo"]:  # arriba: es lo que la persona tiene que mirar antes de dar su sí
+        print(aviso)
     for ruta, datos in plan["archivos"].items():
         if ruta != "INDICE.md":
             print(f"\n=== {ruta} ===\n{datos.decode()}", end="")
@@ -1003,6 +1054,10 @@ def comprobada(slug, plan):
             f"la nota es {SOLO_FUENTE} y se comprobó con documentación: si la respalda, pon su URL en «contrastado» y su"
             " «respaldo»; si no, repite verificar.py sin --doc"
         )
+    motivos += [
+        f"al reemplazar la nota, {perdida}: solo se publica si la persona lo lee (mostrar y --huella)"
+        for perdida in plan["perdidas"]
+    ]
     if motivos:
         raise Rechazo(*motivos)
     recuento = registro["recuento"]
