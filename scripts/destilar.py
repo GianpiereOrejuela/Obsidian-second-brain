@@ -21,7 +21,6 @@ import shlex
 import sys
 import tempfile
 import unicodedata
-from pathlib import Path
 
 import yaml
 
@@ -627,9 +626,11 @@ def informar(respuesta, ideas, ruta, fallo, video, duracion):
 def leer_video(video):
     """(carpeta de trabajo, ficha, duración) de un video ya extraído. De una fuente privada no se lee nada."""
     es_id = re.fullmatch(cerebro.ID_VIDEO, video)
-    carpeta = cerebro.carpeta_de_datos().resolve() / "trabajo" / video
-    # Una fuente que no es un video también es privada: se dice eso y no que el id no vale.
-    existe = es_id or (Path(video).name == video and carpeta.is_dir())
+    trabajo = cerebro.carpeta_de_datos().resolve() / "trabajo"
+    carpeta = trabajo / video
+    # Una fuente que no es un video también es privada: se dice eso y no que el id no vale. Solo cuenta lo que está
+    # dentro de trabajo/, así que ni «..» ni el vacío son una fuente.
+    existe = es_id or video in {ruta.name for ruta in trabajo.glob("*")}
     if existe and cerebro.destino_de(video) == cerebro.PRIVADO:
         raise Fallo("esa fuente es privada: todavía no se estudian", 2)
     if not es_id:

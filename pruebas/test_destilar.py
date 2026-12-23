@@ -1333,7 +1333,7 @@ class Fallos(Destilar):
         self.falla(1, "extraer.py")
 
     def test_un_id_o_un_objetivo_que_no_valen(self):
-        for args in (["../x", "--para", "algo"], [VIDEO, "--para", "  "]):
+        for args in (["../x", "--para", "algo"], ["..", "--para", "algo"], ["", "--para", "algo"], [VIDEO, "--para", "  "]):
             with self.subTest(args=args):
                 self.assertEqual(self.destilar(*args).returncode, 1)
         self.assertEqual(self.llamadas(), [])
