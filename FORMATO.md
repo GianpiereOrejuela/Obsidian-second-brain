@@ -56,34 +56,42 @@ Trucos» vale «según Ana Inventada» y no «según Ana»; un guion sin espacio
 
 ## Qué se guarda de un video
 
-`destilar.py` pide al modelo **todas** las ideas del video que se puedan aprender y usar, hasta 15, cada una puntuada. El modelo
-propone y puntúa; el código suma y decide.
+`destilar.py` hace dos consultas, porque quien propone una idea casi siempre le pone la nota más alta:
+
+1. La que **propone** lee el video y da **todas** las ideas que se puedan aprender y usar, hasta 15. No puntúa.
+2. La que **puntúa**, sin herramientas, recibe esas ideas, menos las repetidas y las rechazadas por su formato, y las compara
+   entre sí. No ve el video ni escribe notas. Si no queda ninguna idea, no se hace.
+
+El código suma y decide.
 
 | Criterio | 0 | 1 | 2 |
 |---|---|---|---|
-| `util` | curiosidad: no sirve para nada de tu objetivo ni de tus intereses | sirve para un interés tuyo | cambia cómo harías algo que ya haces o construyes |
+| `util` | no tiene que ver con tus intereses ni con el objetivo | tiene que ver, pero da igual tenerla o no | cambia una decisión o un resultado en algo que nombran |
+| `concreta` | define, opina o enumera, o quien la cuenta no la ha probado | dice qué hacer | pasos, cifras o un error con su arreglo |
 | `comprobable` | opinión sin datos | experiencia contada con detalle | se puede mirar en documentación, o el video lo mide |
-| `concreta` | generalidad | dice qué hacer | pasos, cifras o un error con su arreglo |
 | `dura` | caduca en semanas | vale meses | vale años |
-| `nueva` | repetida | amplía una nota | nueva |
 
-El modelo puntúa los cuatro primeros, cada uno con su motivo en una frase. `nueva` no se le pregunta: sale de si la idea es nueva,
-amplía una nota o está repetida. **Se guarda con 7 o más de 10 y sin ningún 0 en `util`, `nueva` y `comprobable`.** Unos puntos que
-no son un entero de 0 a 2, o sin motivo, hacen que la idea se rechace.
+Cada punto lleva su motivo en una frase. **Se guarda con 6 o más de 8 y sin ningún 0 en `util` ni en `concreta`.** Una ampliación
+compite igual que una nota nueva; una repetida nunca se guarda.
 
-Una idea que se guarda con `dura` en 0 lleva en su borrador `revisar` a un mes, sea una nota nueva o una ampliación.
+Si no se puede puntuar, no se filtra nada: todas las que no están repetidas van a borrador, y `destilar.py` avisa de que falta
+puntuarlas. Pasa con el tope de gasto, con un error o si la respuesta no trae una entrada por cada idea pedida, ni una más, con
+enteros de 0 a 2 y su motivo en una línea.
+
+Una idea con `dura` en 0 lleva en su borrador `revisar` a un mes, sea una nota nueva o una ampliación.
 
 Lo que no llega o está repetido no se pierde: queda entero en `ideas/` y `destilar.py --rescatar N -- <id>` convierte en borrador
 la idea `N` de la última lista de ese video, sin consultar ningún modelo ni gastar. Pasa las mismas comprobaciones que cualquier
-otra contra las notas de hoy, salvo llegar a la nota de corte. Una repetida se rescata como nueva, con su propio slug, y si ese
-slug ya está publicado se niega y dice en qué nota; una rechazada por su formato sigue sin valer.
+otra contra las notas de hoy, y no necesita puntos. Una repetida se rescata como nueva, con su propio slug, y si ese slug ya está
+publicado se niega y dice en qué nota; una rechazada por su formato sigue sin valer.
 
 Para juzgar `util` se usa, además del objetivo, `intereses.md`, opcional, en tus [datos locales](#datos-locales). Son privados:
 
-- van en la consulta como datos, y solo sirven para puntuar `util`;
-- si tienen una palabra de tu lista privada (o una clave, o una ruta de `/home/`), no se consulta;
-- una idea cuyo título, `para_que`, `cuando_usar`, `cuando_no`, temas, slug, cuerpo o lo que aporta copia 5 palabras seguidas de
-  ellos se rechaza, salvo que ese tramo también esté en la transcripción. No importan mayúsculas, acentos ni signos.
+- van, como datos, solo en la consulta que puntúa. La que escribe las notas no los recibe, así que no puede copiarlos: por eso ya
+  no se rechaza una nota por parecerse a ellos;
+- los motivos de los puntos pueden hablar de ellos: quedan en `ideas/`, el de `util` sale en pantalla junto a cada idea que no
+  llega y ninguno pasa a un borrador;
+- si tienen una palabra de tu lista privada (o una clave, o una ruta de `/home/`), no se hace ninguna consulta.
 
 ## Índice y temas
 
@@ -230,9 +238,10 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
   número de avisos y si había órdenes para una IA.
 - `intereses.md`: opcional, en qué trabajas y qué te interesa. Sin nombres de clientes ni datos de una empresa.
 - `ideas/<id>/<fecha y hora>.json`: **todas** las ideas de un video, cada una con su número, estado (`nueva`, `amplia`,
-  `no-llega`, `repetida` o `rechazada`), motivo, total de puntos y la idea tal como llegó. Un archivo por cada vez que se destila
-  y hay ideas. Si la respuesta del modelo no tiene la forma pedida, no se escribe ningún borrador y se guarda aquí entera, con el
-  estado `respuesta-rechazada` y su motivo.
+  `no-llega`, `repetida` o `rechazada`), motivo, puntos con sus motivos y total sobre 8 (vacíos si no se puntuó) y la idea tal
+  como llegó. Un archivo por cada vez que se destila y hay ideas. Se escribe antes de puntuar: si se corta ahí, quedan con el
+  estado `sin-puntuar`, sin borrador, y se pueden rescatar. Si la respuesta de quien propone no tiene la forma pedida, no se
+  escribe ningún borrador y se guarda aquí entera, con el estado `respuesta-rechazada` y su motivo.
 - `gastos/<id>.jsonl`: una línea por consulta a un modelo: fecha con zona, orden, tokens, si son medidos o previstos y, si
   viene, el coste en USD. Nada del contenido. Suman para el tope del video; si no se puede leer, no se consulta.
 
