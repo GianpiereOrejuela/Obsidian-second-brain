@@ -94,6 +94,10 @@ class Destilar(Maquina):
     def cabecera(self, ruta):
         return yaml.safe_load((self.borradores / ruta).read_text(encoding="utf-8").split("---\n")[1])
 
+    def descartes(self):
+        archivos = sorted((self.datos / "descartes" / VIDEO).glob("*.json"))
+        return [json.loads(ruta.read_text(encoding="utf-8")) for ruta in archivos]
+
 
 class Llamada(Destilar):
     def test_llama_a_claude_aislado_con_los_argumentos_exactos(self):
@@ -282,10 +286,6 @@ class ConNotas(Destilar):
         (self.repo / "fuentes").mkdir(exist_ok=True)
         ficha = f"---\ntitle: Video inventado\ncanal: Canal Inventado\nfecha: 2026-01-02\nurl: {URL}\n---\n"
         (self.repo / "fuentes" / f"{VIDEO}.md").write_text(ficha, encoding="utf-8")
-
-    def descartes(self):
-        archivos = sorted((self.datos / "descartes" / VIDEO).glob("*.json"))
-        return [json.loads(ruta.read_text(encoding="utf-8")) for ruta in archivos]
 
 
 class Publicadas(ConNotas):
@@ -595,24 +595,50 @@ class Gasto(Destilar):
 
 
 class Fallos(Destilar):
-    def test_respuestas_que_no_valen_no_dejan_nada(self):
-        buena = respuesta(borrador())
+    def test_sin_una_respuesta_estructurada_no_queda_nada(self):
+        otra_forma = "claude respondió con una forma que no es la pedida: no se escribe nada\n"
         casos = {
-            "no es JSON": dict(claude_salida=SECRETO),
-            "error declarado": dict(is_error=True),
-            "código de salida": dict(claude_codigo=1),
-            "sin respuesta estructurada": dict(claude_salida=json.dumps({"is_error": False, "result": SECRETO})),
-            "clave de más": dict(respuesta={**buena, "orden": SECRETO}),
-            "clave de menos": dict(respuesta={"borradores": []}),
-            "demasiados borradores": dict(respuesta=respuesta(*[borrador(slug=f"nota-{n}") for n in range(16)])),
-            "demasiados fotogramas": dict(respuesta=respuesta(fotogramas=["00:01"] * 7)),
-            "instrucciones que no son texto": dict(respuesta=respuesta(instrucciones=[{"a": SECRETO}])),
+            "no es JSON": (dict(claude_salida=SECRETO), "claude"),
+            "error declarado": (dict(is_error=True), "claude"),
+            "código de salida": (dict(claude_codigo=1), "claude"),
+            "falta": (dict(claude_salida=json.dumps({"is_error": False, "result": SECRETO})), otra_forma),
+            "es nula": (dict(respuesta=None), otra_forma),
         }
-        for nombre, guion in casos.items():
+        for nombre, (guion, mensaje) in casos.items():
             with self.subTest(nombre):
                 self.setUp()
                 self.guionizar(**guion)
-                self.falla(1, "claude")
+                self.falla(1, mensaje)
+                self.assertEqual(self.descartes(), [])
+
+    def test_una_respuesta_con_otra_forma_no_crea_borradores_y_se_guarda_entera(self):
+        buena = respuesta(borrador(cuerpo=f"{SECRETO} \u202e"))
+        casos = {
+            "clave de más": ({**buena, "orden": SECRETO}, "clave que no está"),
+            "clave de menos": ({"borradores": [borrador(title=SECRETO)]}, "«pide_fotogramas»"),
+            "16 ideas": (respuesta(*[borrador(slug=f"nota-{n}", title=SECRETO) for n in range(16)]), "más de 15 ideas"),
+            "ideas que no son una lista": ({**buena, "borradores": SECRETO}, "«borradores»"),
+            "demasiados fotogramas": ({**buena, "pide_fotogramas": ["00:01"] * 7}, "más de 6 fotogramas"),
+            "fotogramas que no son texto": ({**buena, "pide_fotogramas": [15]}, "«pide_fotogramas»"),
+            "instrucciones que no son texto": ({**buena, "instrucciones_a_ia": [{"a": SECRETO}]}, "«instrucciones_a_ia»"),
+            "no es un objeto": ([SECRETO], "no es un objeto"),
+            "vacía": ({}, "«borradores»"),
+        }
+        for nombre, (mala, motivo) in casos.items():
+            with self.subTest(nombre):
+                self.setUp()
+                self.guionizar(respuesta=mala)
+                error = self.falla(1, "claude respondió con una forma que no es la pedida").stderr
+                (guardado,) = self.descartes()
+                self.assertEqual((guardado["video"], guardado["objetivo"]), (VIDEO, OBJETIVO))
+                self.assertTrue(datetime.datetime.fromisoformat(guardado["fecha"]).tzinfo)
+                (descarte,) = guardado["descartes"]
+                self.assertEqual((descarte["estado"], descarte["respuesta"]), ("respuesta-rechazada", mala))
+                self.assertIn(motivo, descarte["motivo"])
+                self.assertNotIn(SECRETO, descarte["motivo"])
+                (ruta,) = (self.datos / "descartes" / VIDEO).iterdir()
+                self.assertIn(str(ruta), error)
+                self.assertTrue(ruta.read_text(encoding="utf-8").isascii())
 
     def test_un_enlace_simbolico_en_la_carpeta_para_todo(self):
         (self.trabajo / "fotogramas").mkdir()

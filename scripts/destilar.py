@@ -10,6 +10,7 @@ Sale con 4, sin consultar, si la consulta pasa del tope de gasto del video.
 """
 
 import argparse
+import contextlib
 import datetime
 import json
 import re
@@ -88,17 +89,22 @@ def esquema_de(areas, publicadas):
 
 
 def revisar_forma(respuesta):
-    """La respuesta entera tiene la forma del esquema. Lo de dentro de cada borrador se mira aparte."""
-    if (
-        isinstance(respuesta, dict)
-        and set(respuesta) == set(ESQUEMA["properties"])
-        and all(isinstance(valor, list) for valor in respuesta.values())
-        and len(respuesta["borradores"]) <= MAX_BORRADORES
-        and len(respuesta["pide_fotogramas"]) <= MAX_FOTOGRAMAS
-        and all(isinstance(texto, str) for texto in [*respuesta["pide_fotogramas"], *respuesta["instrucciones_a_ia"]])
-    ):
-        return respuesta
-    raise Fallo("claude respondió con una forma que no es la pedida: no se escribe nada")
+    """Por qué no vale la respuesta entera, sin repetir lo que mandó. Lo de dentro de cada borrador se mira aparte."""
+    if not isinstance(respuesta, dict):
+        return ["no es un objeto"]
+    claves = ESQUEMA["properties"]
+    motivos = ["trae una clave que no está en el esquema"] if set(respuesta) - set(claves) else []
+    motivos += [f"«{clave}» falta o no es una lista" for clave in claves if not isinstance(respuesta.get(clave), list)]
+    if motivos:
+        return motivos
+    if len(respuesta["borradores"]) > MAX_BORRADORES:
+        motivos.append(f"trae más de {MAX_BORRADORES} ideas")
+    if len(respuesta["pide_fotogramas"]) > MAX_FOTOGRAMAS:
+        motivos.append(f"pide más de {MAX_FOTOGRAMAS} fotogramas")
+    for clave in ("pide_fotogramas", "instrucciones_a_ia"):
+        if not all(isinstance(texto, str) for texto in respuesta[clave]):
+            motivos.append(f"«{clave}» trae algo que no es texto")
+    return motivos
 
 
 def en_el_video(momento, duracion):
@@ -209,12 +215,10 @@ def leer_notas():
     return publicadas
 
 
-def escribir_borradores(propuestas, video, ficha, duracion, publicadas, objetivo):
-    """Qué pasó con cada idea. Si algo falla a medias, no queda nada de este intento."""
-    revisar_atajos()
-    carpeta = cerebro.RAIZ / "borradores"
-    nuevas, ampliadas, repetidas, rechazos, descartes, hechos = [], [], [], [], [], []
-    guardados = None
+@contextlib.contextmanager
+def todo_o_nada():
+    """Da la función que crea cada archivo. Si algo falla a medias, no queda ninguno."""
+    hechos = []
 
     def nuevo(ruta, texto):
         ruta.parent.mkdir(parents=True, exist_ok=True)
@@ -223,6 +227,31 @@ def escribir_borradores(propuestas, video, ficha, duracion, publicadas, objetivo
             archivo.write(texto)
 
     try:
+        yield nuevo
+    except BaseException:
+        for ruta in hechos:
+            ruta.unlink(missing_ok=True)
+        raise
+
+
+def guardar_descartes(nuevo, video, objetivo, descartes):
+    """Dónde queda, entero y con su motivo, lo que no acabó en borrador."""
+    ahora = datetime.datetime.now().astimezone()
+    ruta = cerebro.carpeta_de_datos().resolve() / "descartes" / video / f"{ahora:%Y-%m-%d_%H-%M-%S-%f}.json"
+    registro = {"fecha": ahora.isoformat(timespec="seconds"), "video": video, "objetivo": objetivo, "descartes": descartes}
+    # Solo ASCII: es texto de un modelo y así ningún carácter que no se ve llega suelto a una terminal.
+    nuevo(ruta, json.dumps(registro, indent=2) + "\n")
+    return ruta
+
+
+def escribir_borradores(propuestas, video, ficha, duracion, publicadas, objetivo):
+    """Qué pasó con cada idea. Si algo falla a medias, no queda nada de este intento."""
+    revisar_atajos()
+    carpeta = cerebro.RAIZ / "borradores"
+    nuevas, ampliadas, repetidas, rechazos, descartes = [], [], [], [], []
+    guardados = None
+
+    with todo_o_nada() as nuevo:
         for numero, recibida in enumerate(propuestas, 1):
             propuesta = recibida  # lo que se descarta se guarda tal como llegó
             if isinstance(propuesta, dict) and isinstance(propuesta.get("cuerpo"), str):
@@ -259,15 +288,7 @@ def escribir_borradores(propuestas, video, ficha, duracion, publicadas, objetivo
             datos["fecha"] = datetime.date.fromisoformat(datos["fecha"])
             nuevo(fichas[0], markdown(datos))
         if descartes:
-            ahora = datetime.datetime.now().astimezone()
-            guardados = cerebro.carpeta_de_datos().resolve() / "descartes" / video / f"{ahora:%Y-%m-%d_%H-%M-%S-%f}.json"
-            registro = {"fecha": ahora.isoformat(timespec="seconds"), "video": video, "objetivo": objetivo}
-            # Solo ASCII: es texto de un modelo y así ningún carácter que no se ve llega suelto a una terminal.
-            nuevo(guardados, json.dumps({**registro, "descartes": descartes}, indent=2) + "\n")
-    except BaseException:
-        for ruta in hechos:
-            ruta.unlink(missing_ok=True)
-        raise
+            guardados = guardar_descartes(nuevo, video, objetivo, descartes)
     return {"nuevas": nuevas, "ampliadas": ampliadas, "repetidas": repetidas, "rechazos": rechazos, "guardados": guardados}
 
 
@@ -367,7 +388,16 @@ def destilar(video, para, tope):
         leidos=len(transcripcion),
         fotogramas=len(fotogramas),
     )
-    respuesta = revisar_forma(respuesta)
+    otra_forma = "claude respondió con una forma que no es la pedida"
+    if respuesta is None:
+        raise Fallo(f"{otra_forma}: no se escribe nada")
+    if motivos := revisar_forma(respuesta):
+        motivo = "; ".join(motivos)
+        # La consulta ya está pagada: se guarda para no tener que repetirla.
+        with todo_o_nada() as nuevo:
+            descarte = {"estado": "respuesta-rechazada", "motivo": motivo, "respuesta": respuesta}
+            guardada = guardar_descartes(nuevo, video, objetivo, [descarte])
+        raise Fallo(f"{otra_forma} ({motivo}): no se escribe ningún borrador. Está entera en {guardada}")
     resultado = escribir_borradores(respuesta["borradores"], video, ficha, duracion, publicadas, objetivo)
     informar(respuesta, resultado, video, duracion)
     # Si propuso notas y ninguna sirvió (ni en borrador ni ya publicada), es un fallo.
