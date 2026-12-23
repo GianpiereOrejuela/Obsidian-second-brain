@@ -181,6 +181,8 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
   `[H:MM:SS] texto`, con títulos de capítulo `### …` entre medias. **Sin la transcripción de un video citado, la nota no se aprueba.**
 - `verificaciones/<slug>.json`: lo que dejó `verificar.py`: huella SHA-256 del borrador, fecha, URL de los documentos, recuento,
   número de avisos y si había órdenes para una IA.
+- `gastos/<id>.jsonl`: una línea por consulta a un modelo: fecha con zona, orden, tokens, si son medidos o previstos y, si
+  viene, el coste en USD. Nada del contenido. Suman para el tope del video; si no se puede leer, no se consulta.
 
 ## Órdenes
 
@@ -188,7 +190,7 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
 uv run scripts/cerebro.py validar <slug>              # revisa un borrador
 uv run scripts/cerebro.py validar                     # revisa todo lo publicado y el índice
 uv run scripts/cerebro.py mostrar <slug>              # enseña lo que se publicaría y su huella; no escribe nada
-uv run scripts/verificar.py <slug> [--doc URL]        # comprueba cada línea; sale con 0, 1 (avisos) o 2 (falta algo)
+uv run scripts/verificar.py <slug> [--doc URL] [--tope N]   # comprueba cada línea; sale con 0, 1 (avisos), 2 (falta algo) o 4 (tope de gasto)
 uv run scripts/cerebro.py aprobar <slug> --huella H   # publica en un commit lo que leíste; nunca hace push
 uv run scripts/cerebro.py aprobar <slug> --verificada # publica en un commit lo comprobado; nunca hace push
 uv run scripts/cerebro.py quitar <slug>               # retira una nota en un commit

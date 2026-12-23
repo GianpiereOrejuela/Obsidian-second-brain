@@ -63,6 +63,10 @@ tema y los párrafos del video cercanos a los minutos citados. El script no se f
 y una línea que el modelo se salta, o un «consejo» con cifras o código, cuenta como aviso. Cada comprobación gasta una consulta
 más de tu cuenta.
 
+Cada video tiene un tope de gasto de 500.000 tokens en 24 horas: cuenta lo que se envía a los modelos y lo que responden, no
+lo que releen de su caché. Una consulta que pasaría del tope no empieza, y con tu «sí» se repite con `--tope N`. Lo gastado
+queda en `~/.local/share/aprender/gastos/`, sin nada del contenido.
+
 La nota se publica sola solo si no hay ningún aviso, no se detectan órdenes para una IA, se comprobó con la página de
 `contrastado` (con ninguna, si es `solo-fuente`) y el borrador no ha cambiado desde la comprobación, que tiene que ser del
 mismo día.
