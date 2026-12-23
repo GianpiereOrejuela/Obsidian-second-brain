@@ -3,8 +3,10 @@
 Un segundo cerebro en Markdown, y el método para crear el tuyo. El contrato de una nota está en `FORMATO.md`.
 
 ## Notas
-- Una nota nace como borrador en `borradores/` y se publica o se retira solo con `scripts/cerebro.py`: `validar`, `mostrar`,
-  `aprobar` y `quitar`. No escribas a mano en `conocimientos/` ni en `fuentes/`. `INDICE.md` se genera, no se edita.
+- Una nota nace como borrador en `borradores/` y se publica, se reclasifica o se retira solo con `scripts/cerebro.py`: `validar`,
+  `mostrar`, `aprobar`, `clasificar` y `quitar`. No escribas a mano en `conocimientos/` ni en `fuentes/`. `INDICE.md` se genera.
+- Las áreas y los tipos están en `CATALOGO.md`. `clasificar` cambia área, tipo y temas; nunca `respaldo`: subirlo pide volver a
+  pasar por borrador, comprobación y `aprobar`.
 - Elegir el video autoriza a guardar lo que salga de él. Sin preguntar, solo con `aprobar --verificada`, después de que
   `scripts/verificar.py` termine sin avisos.
 - Se pregunta, enseñando entero lo que da `mostrar`, si no hay documentación, la nota contradice otra, quedan avisos tras tres
