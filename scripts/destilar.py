@@ -300,12 +300,26 @@ def escribir_borradores(propuestas, video, ficha, duracion, publicadas, objetivo
 
 
 def paginas_comprobadas(slug):
-    """Las páginas con las que se comprobó la última vez. Hay que decirlas antes de que `verificar.py` las borre."""
+    """Qué decir de las páginas con las que se comprobó la última vez, antes de que `verificar.py` las borre.
+
+    Si faltan, se dice: quien compruebe la ampliación con páginas de menos recibe avisos falsos. Vacío si no usó ninguna.
+    """
+    ruta = cerebro.carpeta_de_datos() / "verificaciones" / f"{slug}.json"
     try:
+        ruta.lstat()
         documentos = cerebro.leer_verificacion(slug)["documentos"]
-    except cerebro.Rechazo:
-        return []
-    return [url for url in documentos if cerebro.es_url(url) and not any(map(cerebro.es_oculto, url))]
+    except FileNotFoundError:
+        return "no hay registro de con qué páginas se comprobó la última vez"
+    except (OSError, cerebro.Rechazo):
+        return "el registro de con qué páginas se comprobó la última vez no se puede leer"
+    # `isprintable` descarta también medio carácter suelto, que haría fallar a `print`.
+    paginas = [url for url in documentos if cerebro.es_url(url) and url.isprintable()]
+    faltan = len(documentos) - len(paginas)
+    ocultas = "que no se puede enseñar" if faltan == 1 else "que no se pueden enseñar"
+    if paginas:
+        opciones = shlex.join(parte for url in paginas for parte in ("--doc", url))
+        return "comprobada la última vez con" + (f" (y {faltan} más {ocultas})" if faltan else "") + f": {opciones}"
+    return f"comprobada la última vez con {faltan} {'página' if faltan == 1 else 'páginas'} {ocultas}" if faltan else ""
 
 
 def informar(respuesta, resultado, video, duracion):
@@ -320,9 +334,8 @@ def informar(respuesta, resultado, video, duracion):
     for propuesta in resultado["ampliadas"]:
         print(f"- {propuesta['nota']}: {extraer.limpiar(propuesta['aporta'], TOPE_LINEA)}")
         print(f"  minutos: {', '.join(propuesta['minutos'])}")
-        if paginas := paginas_comprobadas(propuesta["nota"]):
-            opciones = shlex.join(parte for url in paginas for parte in ("--doc", url))
-            print(f"  comprobada la última vez con: {opciones}")
+        if comprobada := paginas_comprobadas(propuesta["nota"]):
+            print(f"  {comprobada}")
     if resultado["repetidas"]:
         print("Repetidas, sin borrador:")
     for propuesta in resultado["repetidas"]:

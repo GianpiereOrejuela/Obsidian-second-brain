@@ -468,28 +468,62 @@ class Ampliaciones(ConNotas):
         self.bien()
         self.assertEqual(self.escritos(), [f"fuentes/{VIDEO}.md", "reintentos.md"])
 
-    def test_dice_que_aporta_y_con_que_paginas_se_comprobo(self):
-        registro = {"huella": "0" * 64, "fecha": "2026-01-03", "recuento": {}, "avisos": 0, "instrucciones_a_ia": False}
-        documentos = [PAGINA, "https://docs.example.com/limites?a=1&b=2", "no es una dirección", 7]
-        (self.datos / "verificaciones").mkdir()
-        (self.datos / "verificaciones" / "reintentos.json").write_text(
-            json.dumps({**registro, "documentos": documentos}), encoding="utf-8"
-        )
+    def registro(self, *documentos, **cambios):
+        datos = {"huella": "0" * 64, "fecha": "2026-01-03", "recuento": {}, "avisos": 0, "instrucciones_a_ia": False}
+        return json.dumps({**datos, "documentos": documentos, **cambios})
+
+    def comprobada_con(self, registro):
+        """La línea que sale tras los minutos de la ampliación, o None. Diga lo que diga, sale con 0 y deja el borrador."""
+        ruta = self.datos / "verificaciones" / "reintentos.json"
+        ruta.parent.mkdir(exist_ok=True)
+        ruta.unlink(missing_ok=True)
+        if registro is not None:
+            ruta.write_text(registro, encoding="utf-8")
+        (self.borradores / "reintentos.md").unlink(missing_ok=True)
         self.guionizar(respuesta=respuesta(self.amplia()))
         salida = self.bien()
-        self.assertIn("- reintentos: Cuándo rendirse.", salida)
-        orden = next(linea for linea in salida.splitlines() if "--doc" in linea).split(": ", 1)[1]
+        self.assertNotIn(SECRETO, salida)
+        self.assertEqual(self.escritos(), ["reintentos.md"])
+        lineas = salida.splitlines()
+        inicio = lineas.index("- reintentos: Cuándo rendirse.")
+        self.assertIn("minutos: ", lineas[inicio + 1])
+        self.assertLessEqual(len(lineas), inicio + 3)
+        return lineas[inicio + 2].strip() if len(lineas) > inicio + 2 else None
+
+    def test_dice_que_aporta_y_con_que_paginas_se_comprobo(self):
+        documentos = [PAGINA, "https://docs.example.com/limites?a=1&b=2"]
+        dicho, orden = self.comprobada_con(self.registro(*documentos)).split(": ", 1)
+        self.assertEqual(dicho, "comprobada la última vez con")
         self.assertEqual(shlex.split(orden), ["--doc", documentos[0], "--doc", documentos[1]])
 
-    def test_sin_verificacion_o_con_una_estropeada_no_dice_paginas(self):
-        (self.datos / "verificaciones").mkdir()
-        for texto in (None, "no es JSON"):
-            with self.subTest(texto):
-                if texto:
-                    (self.datos / "verificaciones" / "reintentos.json").write_text(texto, encoding="utf-8")
-                (self.borradores / "reintentos.md").unlink(missing_ok=True)
-                self.guionizar(respuesta=respuesta(self.amplia()))
-                self.assertNotIn("--doc", self.bien())
+    def test_dice_que_no_hay_registro_de_las_paginas(self):
+        self.assertEqual(self.comprobada_con(None), "no hay registro de con qué páginas se comprobó la última vez")
+
+    def test_dice_que_el_registro_de_las_paginas_no_se_puede_leer(self):
+        danados = {
+            "JSON roto": self.registro(PAGINA, SECRETO)[:-5],
+            "vacío": "",
+            "otra forma": json.dumps([SECRETO]),
+            "sin documentos": json.dumps({"huella": SECRETO}),
+            "documentos que no son una lista": self.registro(documentos=SECRETO),
+        }
+        for caso, texto in danados.items():
+            with self.subTest(caso):
+                dicho = self.comprobada_con(texto)
+                self.assertEqual(dicho, "el registro de con qué páginas se comprobó la última vez no se puede leer")
+
+    def test_dice_cuantas_paginas_del_registro_no_se_pueden_ensenar(self):
+        malas = [SECRETO, 7, f"{PAGINA}\u202e", f"{PAGINA}\x1b[2J", f"{PAGINA}\ud800"]
+        for mala in malas:
+            with self.subTest(repr(mala)):
+                dicho, orden = self.comprobada_con(self.registro(PAGINA, mala)).split(": ", 1)
+                self.assertEqual(dicho, "comprobada la última vez con (y 1 más que no se puede enseñar)")
+                self.assertEqual(shlex.split(orden), ["--doc", PAGINA])
+        dicho = self.comprobada_con(self.registro(*malas))
+        self.assertEqual(dicho, "comprobada la última vez con 5 páginas que no se pueden enseñar")
+
+    def test_una_nota_comprobada_sin_paginas_no_dice_nada(self):
+        self.assertIsNone(self.comprobada_con(self.registro()))
 
     def test_no_pisa_un_borrador_y_guarda_la_idea(self):
         self.borradores.mkdir()
