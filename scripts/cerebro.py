@@ -24,8 +24,13 @@ CARPETAS = ("borradores", "conocimientos", "fuentes")
 MAX_LINEAS = 80
 TRAMO_COPIADO = 12
 PALABRAS_ENTRE = 4  # las que caben entre «según» y el canal en una atribución
-# Lo que puede separar dos palabras de una atribución: un signo que corta la frase, no.
-SIN_CORTE = r"[^\w.,;:!?]+"
+# Lo que puede separar dos palabras de una atribución: un signo que corta la frase, no. El guion bajo es cursiva en Markdown.
+SIN_CORTE = r"(?:[^\w.,;:!?]|_)"
+# Lo único que puede ir pegado al nombre del canal: cualquier otro signo sería parte de otro nombre («C» no es «C++»).
+ABRE_NOMBRE = r"[ |][\[(«“‘\"'*_`¿¡—–]*"
+CIERRA_NOMBRE = r"[\])»”’\"'*_`.,;:!?—–]*(?: |\]\(|$)"
+SEPARA_LEMA = re.compile(r" [|\-–—·] ")
+MINIMO_FORMA_CORTA = 3  # letras o cifras
 
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 ENTRADA_DE_CATALOGO = re.compile(rf"^- `({SLUG})`:", re.M)
@@ -239,12 +244,19 @@ def revisar_nota(campos, terminos, borrador=False):
     return motivos
 
 
+def forma_corta(canal):
+    """El canal sin su lema («Ana Inventada | Recetas»), o entero si no lleva o si lo que queda es demasiado corto."""
+    canal = " ".join(canal.split())
+    corta = SEPARA_LEMA.split(canal, maxsplit=1)[0]
+    return corta if len(re.findall(r"[^\W_]", corta)) >= MINIMO_FORMA_CORTA else canal
+
+
 def atribuye(parrafo, canal):
-    """Si el párrafo dice «según <canal>», sin mirar mayúsculas ni acentos."""
-    nombre = r"[\W_]+".join(re.findall(r"[^\W_]+", sin_acentos(canal)))
-    frase = rf"\bsegun(?:{SIN_CORTE}[^\W_]+){{0,{PALABRAS_ENTRE}}}?{SIN_CORTE}{nombre}(?![^\W_])"
-    # El guion bajo es cursiva en Markdown, no parte de una palabra.
-    return bool(nombre and re.search(frase, sin_acentos(parrafo).replace("_", " ")))
+    """Si el párrafo dice «según <canal>», entero o en su forma corta, sin mirar mayúsculas, acentos ni espacios repetidos."""
+    nombres = "|".join(re.escape(nombre) for nombre in map(aplanar, (canal, forma_corta(canal))) if nombre)
+    entre = rf"(?:{SIN_CORTE}+[^\W_]+){{0,{PALABRAS_ENTRE}}}?{SIN_CORTE}*?"
+    frase = rf"(?<![^\W_])segun{entre}{ABRE_NOMBRE}(?:{nombres}){CIERRA_NOMBRE}"
+    return bool(nombres and re.search(frase, aplanar(parrafo)))
 
 
 def revisar_atribucion(texto, campos, canales, terminos):
@@ -254,7 +266,8 @@ def revisar_atribucion(texto, campos, canales, terminos):
     idea = re.split(r"\n[ \t]*\n", partir(texto)[1].strip(), maxsplit=1)[0]
     if any(atribuye(idea, canal) for canal in canales):
         return []
-    frases = dict.fromkeys(f"«según {nombrar(canal, terminos)}»" for canal in canales)
+    # Primero se calla y luego se acorta: si el lema es privado, tampoco se dice el resto.
+    frases = dict.fromkeys(f"«según {forma_corta(nombrar(canal, terminos))}»" for canal in canales)
     quien = " o ".join(frases) or "«según» y el canal de su ficha"
     return [f"la nota es {SOLO_FUENTE}: su primer párrafo tiene que decir {quien}"]
 
