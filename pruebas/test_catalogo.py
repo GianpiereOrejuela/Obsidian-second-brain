@@ -4,7 +4,7 @@ import re
 import sys
 import unittest
 
-from base import CUERPO, RAIZ, Cerebro, hoy, nota
+from base import CUERPO, RAIZ, VIDEO, Cerebro, ficha, hoy, nota
 
 sys.path.insert(0, str(RAIZ / "scripts"))
 import cerebro  # noqa: E402
@@ -81,6 +81,78 @@ class Campos(Cerebro):
         self.assertEqual(claves[claves.index("contrastado") - 1], "respaldo")
         self.borrador(texto=re.sub(r"(area: .*\n)(tipo: .*\n)", r"\2\1", nota()))
         self.rechaza("orden de FORMATO.md")
+
+
+class Atribucion(Cerebro):
+    """Una nota `solo-fuente` dice en su primer párrafo de quién es lo que cuenta."""
+
+    MOTIVO = "«según Canal Inventado»"
+
+    def cuerpo(self, idea, **cambios):
+        return nota(f"{idea}\n\n- Detente al quinto intento.\n", atribuir=False, **cambios)
+
+    def test_sin_atribuir_no_se_publica_y_el_motivo_dice_que_escribir(self):
+        for idea in (
+            "Espera cada vez más entre intentos.",
+            "Espera cada vez más.\n\nLo dice, según parece, poca gente: según Canal Inventado.",
+            "Según otra persona, espera cada vez más.",
+            "Según Canal Inventados, espera cada vez más.",
+            "Espera según convenga. Canal Inventado no lo dice.",
+            "Según la documentación, y no Canal Inventado, espera.",
+            "Según cuenta en uno de sus videos Canal Inventado, espera.",
+            "Canal Inventado dice que esperes.",
+        ):
+            with self.subTest(idea):
+                self.borrador(texto=self.cuerpo(idea))
+                self.rechaza(self.MOTIVO)
+
+    def test_vale_sin_mayusculas_ni_acentos_y_con_pocas_palabras_en_medio(self):
+        for idea in (
+            "Según Canal Inventado, espera cada vez más.",
+            "Espera cada vez más, SEGUN CANAL INVENTADO.",
+            "Según el canal Canál Inventado, espera cada vez más.",
+            "Espera, según explica el canal **Canal Inventado**.",
+            "Espera cada vez más entre intentos, según\nCanal Inventado.",
+        ):
+            with self.subTest(idea):
+                self.borrador(texto=self.cuerpo(idea))
+                resultado = self.cerebro("validar", "reintentos")
+                self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_una_nota_con_pagina_no_tiene_que_atribuir(self):
+        self.borrador(texto=self.cuerpo("Espera cada vez más.", contrastado=DOC))
+        resultado = self.cerebro("validar", "reintentos")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_vale_el_canal_de_cualquiera_de_sus_videos_y_de_ningun_otro(self):
+        otro = "otroVideo_1"
+        self.transcripcion(otro, "## Transcript\n[00:10] una frase del segundo video inventado\n")
+        self.escribir(f"fuentes/{otro}.md", ficha("Segundo video", canal="Otro Taller"))
+        self.borrador(texto=self.cuerpo("Según Otro Taller, espera."))
+        self.rechaza(self.MOTIVO)
+        fuentes = [f"[[{VIDEO}|02:15]]", f"[[{otro}|00:10]]"]
+        self.borrador(texto=self.cuerpo("Según Otro Taller, espera.", fuentes=fuentes))
+        resultado = self.cerebro("validar", "reintentos")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_el_canal_del_video_que_la_nota_deja_de_citar_no_cuenta(self):
+        self.borrador()
+        self.aprobar()
+        otro = "otroVideo_1"
+        self.transcripcion(otro)
+        self.escribir(f"borradores/fuentes/{otro}.md", ficha("Segundo video", canal="Otro Taller"))
+        self.borrador(texto=self.cuerpo("Según Canal Inventado, espera.", fuentes=[f"[[{otro}|00:10]]"]), con_ficha=False)
+        self.rechaza("«según Otro Taller»")
+
+    def test_tambien_al_revisar_lo_publicado(self):
+        self.borrador()
+        self.aprobar()
+        publicada = self.leer("conocimientos/reintentos.md")
+        self.escribir("conocimientos/reintentos.md", publicada.replace("Según Canal Inventado. ", ""))
+        resultado = self.cerebro("validar")
+        self.assertNotEqual(resultado.returncode, 0)
+        self.assertIn(f"conocimientos/reintentos.md: la nota es solo-fuente", resultado.stderr)
+        self.assertIn(self.MOTIVO, resultado.stderr)
 
 
 class TemasNuevos(Cerebro):

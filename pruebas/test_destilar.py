@@ -41,7 +41,7 @@ def borrador(**cambios):
         "cuando_usar": "Cuando un servicio externo falla de vez en cuando.",
         "cuando_no": "Cuando el error es de los datos.",
         "minutos": ["00:15", "1:02:03"],
-        "cuerpo": "Espera cada vez más entre intentos.\n\n- Empieza en 2 segundos.",
+        "cuerpo": "Según Canal Inventado, espera cada vez más entre intentos.\n\n- Empieza en 2 segundos.",
         **cambios,
     }
 

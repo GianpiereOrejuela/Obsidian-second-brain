@@ -187,8 +187,8 @@ class Consulta(Verificar):
         self.assertIn("5. Una idea que sigue en la línea de abajo.\n6. ```bash reintentar --veces 5  esperar ```", self.peticion())
 
     def test_las_otras_notas_son_solo_las_del_mismo_primer_tema(self):
-        self.escribir("conocimientos/cercana.md", nota("Sobre lo mismo.\n", aprobado=hoy(), revisar=hoy()))
-        self.escribir("borradores/vecina.md", nota("Otro borrador del tema.\n"))
+        self.escribir("conocimientos/cercana.md", nota("Sobre lo mismo.\n", atribuir=False, aprobado=hoy(), revisar=hoy()))
+        self.escribir("borradores/vecina.md", nota("Otro borrador del tema.\n", atribuir=False))
         self.escribir("conocimientos/lejana.md", nota("Sobre páginas.\n", tags=["webs"], aprobado=hoy(), revisar=hoy()))
         self.sale(0)
         for texto in ("## cercana\nSobre lo mismo.", "## vecina\nOtro borrador del tema."):

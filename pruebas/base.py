@@ -33,7 +33,10 @@ CAMPOS = {
     "respaldo": "solo-fuente",
     "contrastado": "solo-fuente",
 }
-CUERPO = "Espera cada vez más entre intentos.\n\n- Empieza en 2 segundos y duplica.\n- Detente al quinto intento.\n"
+CANAL = "Canal Inventado"
+CUERPO = (
+    f"Según {CANAL}. Espera cada vez más entre intentos.\n\n- Empieza en 2 segundos y duplica.\n- Detente al quinto intento.\n"
+)
 
 TRANSCRIPCION = """# Video inventado
 
@@ -50,19 +53,22 @@ TRANSCRIPCION = """# Video inventado
 """
 
 
-def nota(cuerpo=CUERPO, **cambios):
+def nota(cuerpo=CUERPO, atribuir=True, **cambios):
     campos = {**CAMPOS, **cambios}
     # Van juntos: una nota comparada con una página no es `solo-fuente`, salvo que la prueba diga otra cosa.
     if campos["contrastado"] != CAMPOS["contrastado"] and "respaldo" not in cambios:
         campos["respaldo"] = "oficial"
+    # Una nota `solo-fuente` dice quién lo cuenta: cada prueba no tiene que repetirlo en su cuerpo.
+    if atribuir and campos["respaldo"] == "solo-fuente" and CANAL not in cuerpo:
+        cuerpo = f"Según {CANAL}.\n\n{cuerpo}"
     campos = {clave: valor for clave, valor in campos.items() if valor is not OMITIR}
     cabecera = yaml.safe_dump(campos, allow_unicode=True, sort_keys=False, width=1000)
     return f"---\n{cabecera}---\n\n{cuerpo}"
 
 
-def ficha(titulo="Cómo reintentar sin molestar"):
+def ficha(titulo="Cómo reintentar sin molestar", canal=CANAL):
     return (
-        f"---\ntitle: {titulo}\ncanal: Canal Inventado\nfecha: 2026-01-02\n"
+        f"---\ntitle: {titulo}\ncanal: {canal}\nfecha: 2026-01-02\n"
         "url: https://example.com/video\n---\n"
     )
 
