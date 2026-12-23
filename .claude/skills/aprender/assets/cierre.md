@@ -5,6 +5,7 @@ Video: <título> · <duración> · origen: <subtítulos o audio>
 | <slug> | <para_que> | publicada tras comprobarla / publicada tras leerla / borrador / descartada |
 
 Contrastado con documentación: <qué notas, o ninguna>
+Solo según su fuente (`solo-fuente`): <qué notas y qué se buscó para cada una, o ninguna>
 Pendiente: <borradores sin aprobar y por qué, fotogramas que faltaron o nada>
 Para quitar una: `uv run "<RAIZ>/scripts/cerebro.py" quitar <slug>`
 Sin push: las notas están en commits locales. Antes de pedirlo, repasa lo que se hará público.
