@@ -188,6 +188,13 @@ class Tope(Consulta):
         self.consultar(tope=1_000 + PREVISTO)
         self.assertEqual(len(self.llamadas("claude")), 1)
 
+    def test_lo_que_vendra_despues_cuenta_en_el_tope_y_no_en_lo_apuntado(self):
+        self.assertIn("5.007", str(self.falla(tope=PREVISTO + 999, despues=1_000)))
+        self.assertEqual(self.llamadas("claude"), [])
+        self.guionizar(salida=sobre(uso=None))
+        self.consultar(tope=PREVISTO + 1_000, despues=1_000)
+        self.assertEqual([a["tokens"] for a in self.apuntes()], [PREVISTO])
+
     def test_basta_que_pase_un_video_y_no_apunta_en_ninguno(self):
         self.apuntar(modelo.TOPE, video=OTRO)
         self.assertIn(OTRO, str(self.falla(videos=(VIDEO, OTRO))))
