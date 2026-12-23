@@ -1,10 +1,11 @@
 ---
 title: Convertir instrucciones repetidas en una skill
-tipo: tecnica
+area: ia
+tipo: herramienta
 tags:
 - claude-code
+- anthropic
 - skills
-- automatizacion
 para_que: Escribir un procedimiento una vez y lanzarlo con una orden, sin volver a explicarlo.
 cuando_usar: Cuando pegas en el chat las mismas instrucciones, una lista de control o un proceso de varios pasos.
 cuando_no: Cuando es un dato o una regla corta que vale siempre (va en CLAUDE.md) o algo que harás una sola vez.
@@ -19,6 +20,7 @@ fuentes:
 - '[[Bf7hfpItrDk|1:00:59]]'
 - '[[Bf7hfpItrDk|1:02:13]]'
 - '[[Bf7hfpItrDk|1:05:16]]'
+respaldo: oficial
 contrastado: https://code.claude.com/docs/en/skills
 aprobado: 2026-12-22
 revisar: 2027-06-22

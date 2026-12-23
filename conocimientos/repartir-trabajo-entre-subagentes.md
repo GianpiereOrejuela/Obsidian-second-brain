@@ -1,10 +1,11 @@
 ---
 title: Repartir trabajo entre subagentes
-tipo: tecnica
+area: ia
+tipo: herramienta
 tags:
 - claude-code
+- anthropic
 - subagentes
-- paralelismo
 para_que: Hacer varias tareas independientes a la vez y mantener tu conversación limpia.
 cuando_usar: Cuando las tareas no dependen entre sí, generan mucha salida o quieres una revisión de alguien que no vio el trabajo.
 cuando_no: Cuando el cambio es pequeño, las tareas tocan los mismos archivos o necesitas ir y venir con el agente.
@@ -18,6 +19,7 @@ fuentes:
 - '[[Bf7hfpItrDk|1:09:03]]'
 - '[[Bf7hfpItrDk|1:10:11]]'
 - '[[Bf7hfpItrDk|1:10:39]]'
+respaldo: oficial
 contrastado: https://code.claude.com/docs/en/sub-agents
 aprobado: 2026-12-22
 revisar: 2027-06-22

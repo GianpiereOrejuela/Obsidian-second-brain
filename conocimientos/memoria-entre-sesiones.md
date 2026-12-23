@@ -1,10 +1,11 @@
 ---
 title: Memoria entre sesiones de Claude Code, y dónde encaja Obsidian
-tipo: tecnica
+area: ia
+tipo: herramienta
 tags:
 - claude-code
-- memoria
-- obsidian
+- anthropic
+- contexto
 para_que: No tener que explicar de nuevo en cada sesión lo que ya le contaste a Claude Code.
 cuando_usar: Cuando repites correcciones, preferencias o decisiones que Claude Code ya debería conocer.
 cuando_no: Cuando es una regla que debe cumplirse siempre (va en un hook) o un dato secreto.
@@ -17,6 +18,7 @@ fuentes:
 - '[[P2oqfdq0QUc|03:05]]'
 - '[[P2oqfdq0QUc|03:37]]'
 - '[[P2oqfdq0QUc|03:59]]'
+respaldo: oficial
 contrastado: https://code.claude.com/docs/en/memory
 aprobado: 2026-12-22
 revisar: 2027-06-22

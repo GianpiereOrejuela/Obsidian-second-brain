@@ -1,10 +1,11 @@
 ---
 title: Usar Claude Code dentro de VS Code para ver los archivos del proyecto
+area: ia
 tipo: herramienta
 tags:
 - claude-code
+- anthropic
 - vscode
-- flujo-de-trabajo
 para_que: Conversar con Claude Code y, a la vez, ver los archivos y el estado del proyecto.
 cuando_usar: Al desarrollar con Claude Code webs, agentes, automatizaciones u otras aplicaciones.
 cuando_no: Cuando trabajas en un servidor sin escritorio o la terminal con tu editor de siempre ya te basta.
@@ -16,6 +17,7 @@ fuentes:
 - '[[P2oqfdq0QUc|05:57]]'
 - '[[P2oqfdq0QUc|06:23]]'
 - '[[P2oqfdq0QUc|06:53]]'
+respaldo: oficial
 contrastado: https://code.claude.com/docs/en/vs-code
 aprobado: 2026-12-22
 revisar: 2027-06-22

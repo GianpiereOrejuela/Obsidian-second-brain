@@ -1,10 +1,11 @@
 ---
 title: Cambiar un video ya hecho con Google Flow
-tipo: tecnica
+area: video-e-imagen
+tipo: herramienta
 tags:
 - google-flow
+- google
 - video
-- edicion
 para_que: Cambiar el lugar, la ropa, la luz o el personaje de un video escribiendo solo el cambio.
 cuando_usar: Cuando ya tienes un video, grabado por ti o generado, y quieres cambiar su aspecto.
 cuando_no: Cuando lo principal es cambiar la voz o lo que se dice; ahí suele tartamudear o decir otra cosa.
@@ -19,6 +20,7 @@ fuentes:
 - '[[wfK9j_cYR_A|23:53]]'
 - '[[wfK9j_cYR_A|24:37]]'
 - '[[wfK9j_cYR_A|25:06]]'
+respaldo: oficial
 contrastado: https://support.google.com/flow/answer/16935718
 aprobado: 2026-12-22
 revisar: 2027-06-22
