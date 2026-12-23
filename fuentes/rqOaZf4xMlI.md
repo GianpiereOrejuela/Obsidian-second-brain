@@ -7,4 +7,5 @@ url: https://www.youtube.com/watch?v=rqOaZf4xMlI
 
 ## Notas
 
+- [[patron-factory-method]]
 - [[patron-strategy]]

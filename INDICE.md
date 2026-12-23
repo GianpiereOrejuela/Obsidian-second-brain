@@ -22,4 +22,5 @@
 
 ## patrones-de-diseno
 
+- [[patron-factory-method]]: Que el código que usa un objeto no tenga que saber qué clase concreta se crea ni cómo se construye. · Cuándo usar: Cuando no sabes de antemano qué tipo exacto de objeto hará falta, o quieres añadir tipos nuevos sin tocar el código que los usa.
 - [[patron-strategy]]: Que una misma acción tenga varias formas de hacerse y puedas cambiar de una a otra sin tocar el resto. · Cuándo usar: Cuando un condicional enorme elige entre variantes del mismo algoritmo, o hay que cambiarlas mientras el programa corre.
