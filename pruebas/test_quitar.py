@@ -6,6 +6,7 @@ from base import VIDEO, Cerebro, ficha, nota
 
 FICHA = f"fuentes/{VIDEO}.md"
 NOTA = "conocimientos/reintentos.md"
+OTRO_VIDEO = "otroVideo_1"
 
 
 class Quitar(Cerebro):
@@ -17,6 +18,12 @@ class Quitar(Cerebro):
     def otra(self, cuerpo="Otra idea distinta.\n", **cambios):
         self.borrador("otra-idea", nota(cuerpo, **cambios))
         self.aprobar("otra-idea")
+
+    def de_otro_video(self, cuerpo="Sale de otro video.\n", **cambios):
+        self.transcripcion(OTRO_VIDEO)
+        self.escribir(f"borradores/fuentes/{OTRO_VIDEO}.md", ficha("Segundo video"))
+        self.borrador("aparte", nota(cuerpo, fuentes=[f"[[{OTRO_VIDEO}|00:10]]"], **cambios), con_ficha=False)
+        self.aprobar("aparte")
 
     def quitar(self, slug="reintentos"):
         resultado = self.cerebro("quitar", slug)
@@ -55,13 +62,9 @@ class Quitar(Cerebro):
         self.assertNotIn("reintentos", self.leer("INDICE.md"))
 
     def test_solo_toca_las_fichas_de_los_videos_de_esa_nota(self):
-        otro = "otroVideo_1"
-        self.transcripcion(otro)
-        self.escribir(f"borradores/fuentes/{otro}.md", ficha("Segundo video"))
-        self.borrador("aparte", nota("Sale de otro video.\n", fuentes=[f"[[{otro}|00:10]]"]), con_ficha=False)
-        self.aprobar("aparte")
+        self.de_otro_video()
         self.quitar()
-        self.assertTrue((self.repo / "fuentes" / f"{otro}.md").is_file())
+        self.assertTrue((self.repo / "fuentes" / f"{OTRO_VIDEO}.md").is_file())
         self.assertFalse((self.repo / FICHA).exists())
 
     def test_se_niega_si_otra_nota_la_enlaza_y_dice_cual(self):
@@ -73,6 +76,22 @@ class Quitar(Cerebro):
                 self.otra(**cambios)
                 self.se_niega("conocimientos/otra-idea.md")
                 self.quitar("otra-idea")
+
+    def test_se_niega_si_otra_nota_enlaza_la_ficha_que_se_iria(self):
+        for nombre, cambios in {
+            "en el cuerpo": dict(cuerpo=f"Mira [[{VIDEO}]].\n"),
+            "en la cabecera": dict(para_que=f"Ampliar lo que cuenta [[{VIDEO}|el primer video]]."),
+        }.items():
+            with self.subTest(nombre):
+                self.de_otro_video(**cambios)
+                self.se_niega(f"conocimientos/aparte.md: enlaza [[{VIDEO}]]")
+                self.quitar("aparte")
+
+    def test_un_enlace_a_una_ficha_que_se_queda_no_la_retiene(self):
+        self.otra()
+        self.de_otro_video(f"Mira [[{VIDEO}]].\n")
+        self.quitar()
+        self.assertTrue((self.repo / FICHA).is_file())
 
     def test_un_enlace_dentro_de_un_bloque_de_codigo_no_la_retiene(self):
         self.otra("```\n[[reintentos]]\n```\n")

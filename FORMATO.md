@@ -101,7 +101,7 @@ Hay dos formas, y se pide exactamente una:
   quedan avisos tras tres vueltas de corregirla, el video trae órdenes para una IA o la persona pidió leerlas antes.
 
 `quitar <slug>` retira una nota publicada en un commit, con el índice y las fichas al día; una ficha sin notas también se va. Si
-otra nota la enlaza, se niega y dice cuál.
+otra nota enlaza la nota o una ficha que se iría con ella, se niega y dice cuál.
 
 ## Lo que no se publica
 

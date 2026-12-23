@@ -519,13 +519,6 @@ def preparar_retirada(slug, terminos):
     if slug not in notas:
         raise Rechazo(f"conocimientos/{nombrar(slug, terminos)}.md: no existe la nota")
     campos = notas.pop(slug)[0]
-    enlazan = [
-        f"{nombrar(f'conocimientos/{otra}.md', terminos)}: enlaza [[{nombrar(slug, terminos)}]]; quita antes ese enlace"
-        for otra, (datos, texto) in sorted(notas.items())
-        if slug in enlazados(texto, datos)
-    ]
-    if enlazan:
-        raise Rechazo(*enlazan)
 
     archivos = {f"conocimientos/{slug}.md": None}
     for video in sorted(videos_citados(campos)):
@@ -538,6 +531,17 @@ def preparar_retirada(slug, terminos):
             archivos[f"fuentes/{video}.md"] = generar_ficha(cabecera, video, notas)
         else:
             raise Rechazo(f"fuentes/{video}.md: no tiene cabecera YAML entre dos líneas ---")
+
+    # Otra nota puede enlazar una ficha sin tener ese video en `fuentes`.
+    se_van = {Path(ruta).stem for ruta, datos in archivos.items() if datos is None}
+    enlazan = [
+        f"{nombrar(f'conocimientos/{otra}.md', terminos)}: enlaza [[{nombrar(destino, terminos)}]]; quita antes ese enlace"
+        for otra, (datos, texto) in sorted(notas.items())
+        for destino in sorted(se_van.intersection(enlazados(texto, datos)))
+    ]
+    if enlazan:
+        raise Rechazo(*enlazan)
+
     archivos["INDICE.md"] = generar_indice(notas).encode()
     revisar_generados(archivos, terminos)
     return archivos, campos["title"].strip()
