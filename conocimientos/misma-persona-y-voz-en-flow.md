@@ -41,6 +41,6 @@ revisar: 2027-06-22
 
 **Errores comunes:**
 - Usar fotos con el fondo cargado. Salen mejor con el fondo liso.
-- Subir fotos tuyas y que Flow las bloquee por sus normas; el avatar lo evita (5:35).
+- Subir fotos tuyas cuando ya hay muchas en internet: Flow puede bloquearlas por sus normas. El avatar lo evita (5:35).
 - No pedir otra ropa: tu avatar puede salir siempre con la misma (7:12).
 - Contar con la voz de tu avatar sin probarla: al autor nunca le funcionó (19:58).
