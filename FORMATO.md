@@ -302,15 +302,20 @@ Mira cada commit que sube, aunque uno posterior lo borre, y sus avisos no repite
 De un enlace `[[…]]` solo se ignora el destino, y solo si es el nombre de una nota o el id de una fuente: enlazar la misma nota o
 citar el mismo video no es copiar. Lo que va tras `#` o tras `|`, y cualquier otro destino, es texto y se compara.
 
-Nombres, claves, correos y tu lista privada se buscan en el archivo tal como está escrito y, además, en los valores ya interpretados
-de su cabecera YAML: ahí un escape (`"\x74arifa"`) se lee como la letra que esconde. Una cabecera que no se puede interpretar se mira
-solo tal como está escrita.
+Nombres, claves, correos y tu lista privada se buscan en el archivo tal como está escrito y, además, en cada texto ya interpretado
+de su cabecera YAML, sea nombre de campo o valor, de cualquier tipo y aunque el campo se repita: ahí un escape (`"\x74arifa"`) se lee
+como la letra que esconde. Una cabecera que no se puede interpretar se mira solo tal como está escrita; si además lleva una barra
+invertida (`\`), podría esconder un escape y el push se detiene.
 
 Los controles de nombres y de tramos se pasan también al `validar`, `mostrar` y `aprobar` una nota pública, con su título y su
 mensaje de commit: así se ve antes de tener un commit que rehacer.
 
-**Lo que no cubre:** menos de 8 palabras seguidas, lo privado contado con otras palabras y el texto de un PR (título y
-descripción). Eso lo revisas tú.
+**Lo que no cubre:** el control es contra descuidos, no contra quien quiera esconder algo. Esto lo revisas tú:
+
+- menos de 8 palabras seguidas y lo privado contado con otras palabras;
+- el texto de un PR (título y descripción);
+- texto escapado fuera de la cabecera: `\uXXXX` en un JSON o en código, `&#…;` de HTML o `%XX` en una URL;
+- los archivos de `privado/` que no sean `.md` de `conocimientos/`, `fuentes/` o `borradores/`: lo que digan no se compara.
 
 ## Lo que no se publica
 
