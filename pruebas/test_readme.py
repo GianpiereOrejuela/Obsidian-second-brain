@@ -75,8 +75,9 @@ class Ordenes(unittest.TestCase):
             self.assertIn(texto, TEXTO)
         self.assertNotIn("En construcción", TEXTO)
         sin_probar = TEXTO.split("## Lo que no está probado")[1].split("\n## ")[0]
-        for texto in ("macOS", "sin subtítulos", "Obsidian"):
-            self.assertIn(texto, sin_probar)
+        self.assertIn("macOS", sin_probar)
+        for probado in ("sin subtítulos", "Obsidian"):
+            self.assertNotIn(probado, sin_probar)
 
 
 class EmpezarDeCero(Cerebro):

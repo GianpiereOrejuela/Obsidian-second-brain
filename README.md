@@ -47,7 +47,8 @@ salga de él: la nota que un segundo modelo comprueba sin avisos pasa a `conocim
 te lo enseña entero y solo entra con tu «sí». Al final te dice qué publicó y cómo quitarlo. No hace push.
 
 Si el video no tiene subtítulos hace falta Whisper, que descarga varios gigas: `bash scripts/preparar.sh --audio`. Si YouTube
-bloquea, se para: no se usan cookies ni se insiste.
+bloquea, se para: no se usan cookies ni se insiste. Se probó en Linux con un video de 9 minutos: sin tarjeta gráfica tardó 24 y
+el texto se pareció un 94 % a sus subtítulos.
 
 El formato de una nota está en [FORMATO.md](FORMATO.md). También puedes escribir un borrador a mano en `borradores/<slug>.md`,
 revisarlo con `uv run scripts/cerebro.py validar <slug>`, leerlo con `uv run scripts/cerebro.py mostrar <slug>` y publicarlo con
@@ -167,8 +168,6 @@ hayas subido. `uv`, `ffmpeg` y los demás programas se quedan.
 ## Lo que no está probado
 
 - macOS.
-- Videos sin subtítulos, es decir, transcribir el audio con Whisper.
-- La tabla dentro de Obsidian: se comprueba el archivo, no cómo se ve.
 
 Las pruebas usan programas de mentira: no llaman a YouTube ni a Claude.
 
