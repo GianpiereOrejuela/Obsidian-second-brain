@@ -182,6 +182,35 @@ class Nombres(ConSecretos):
         for hallado in (CLAVE, PRIVADA, "persona@"):
             self.assertNotIn(hallado, salida)
 
+    def test_ninguna_forma_de_yaml_esconde_un_texto_de_la_cabecera(self):
+        nombre, frase, correo = '"\\x74arifa-del-proveedor"', f'"\\x65{FRASE[1:]}"', '"persona\\x40example.org"'
+        nombra, copia = "nombra una nota o una fuente privada", "copia 8 o más palabras"
+        casos = {
+            "set.md": (f"title: !!set {{{nombre}: null}}", nombra),
+            "pairs.md": (f"title: !!pairs [{{{nombre}: 1}}]", nombra),
+            "omap.md": (f"title: !!omap [{{{nombre}: 1}}]", nombra),
+            "clave-compuesta.md": (f"? [{nombre}, b]\n: 1", nombra),
+            "repetido.md": (f"title: {nombre}\ntitle: otra cosa", nombra),
+            "fuentes/.correo.md": (f"canal: !!set {{{correo}: null}}", "contiene un correo"),
+            "frase.md": (f"dice: !!set {{{frase}: null}}", copia),
+            "rota.md": (f"title: {nombre}\ndice: [sin cerrar", "la cabecera no se puede interpretar: no se puede comprobar"),
+            "fuera-de-rango.md": (f'title: {nombre}\ndice: "\\UFFFFFFFF"', "la cabecera no se puede interpretar: no se puede comprobar"),
+        }
+        for ruta, (cabecera, _) in casos.items():
+            self.escribir(ruta, f"---\n{cabecera}\n---\n")
+        self.confirmar("formas de yaml")
+        salida = self.bloquea("push detenido")
+        self.callado(salida)
+        self.assertNotIn("persona", salida)
+        for ruta, (_, motivo) in casos.items():
+            with self.subTest(ruta):
+                self.assertIn(f" {ruta}: {motivo}", salida)
+        self.deshacer()
+        self.con_archivo("rota.md", "---\ntitle: otra cosa\ndice: [sin cerrar\n---\nEn el cuerpo, una \\ no importa.\n")
+        self.borrador()
+        self.aprobar()
+        self.pasa()
+
     def test_unos_acentos_escapados_o_una_cabecera_rota_pasan(self):
         self.con_archivo("apuntes.md", '---\ntitle: "Reuni\\u00f3n de ma\\xf1ana"\n---\n')
         self.con_archivo("fuera.md", '---\ndice: "persona\\x40example.org"\n---\n')

@@ -179,6 +179,18 @@ def leer_cabecera(texto):
     return campos, None
 
 
+def textos_de_cabecera(texto):
+    """Cada texto de la cabecera ya interpretado, o None si no se puede interpretar. Sin cabecera, ninguno.
+
+    Salen de los sucesos de YAML y no de los campos montados: así no se escapa ningún tipo, etiqueta ni campo repetido.
+    """
+    try:
+        sucesos = list(yaml.parse(partir(texto)[0] or "", Loader=yaml.SafeLoader))
+    except (yaml.YAMLError, ValueError, OverflowError):  # los dos últimos, por un escape fuera de Unicode
+        return None
+    return [suceso.value for suceso in sucesos if isinstance(suceso, yaml.ScalarEvent)]
+
+
 def es_linea(valor):
     return isinstance(valor, str) and bool(valor.strip()) and "\n" not in valor.strip()
 
@@ -339,13 +351,13 @@ def partes_de(texto):
     cabecera, cuerpo = partir(texto)
     sueltas = [cuerpo]
     if cabecera is not None:
-        campos = leer_cabecera(texto)[0]
-        if campos is None:
+        textos = textos_de_cabecera(texto)
+        if textos is None:
             sueltas.append(cabecera)
         else:
             # Los nombres de campo no son texto; una clave inventada, sí.
-            inventadas = [clave for clave in campos if clave not in CAMPOS_NOTA and clave not in CAMPOS_FICHA]
-            sueltas += valores([*inventadas, *campos.values()]) + re.findall(r"(?:^|\s)#(.*)", cabecera)
+            sueltas += [parte for parte in textos if parte not in CAMPOS_NOTA and parte not in CAMPOS_FICHA]
+            sueltas += re.findall(r"(?:^|\s)#(.*)", cabecera)
     return [lectura for parte in sueltas for lectura in lecturas(parte)]
 
 
@@ -373,17 +385,18 @@ def revisar_ocultos(texto):
     return [f"línea {n}: carácter oculto U+{ord(letra):04X}" for n, letra in dict.fromkeys(hallados)]
 
 
-def revisar_textos(textos, terminos, sin_correos):
-    """Lo que no puede estar en ninguno de esos textos: el archivo en bruto y los valores ya interpretados de su cabecera."""
+def revisar_textos(texto, terminos, sin_correos, ruta=""):
+    """Lo que no puede estar en un archivo: ni en su nombre, ni tal como está escrito, ni en su cabecera ya interpretada."""
+    textos = [ruta, texto, *(textos_de_cabecera(texto) or [])]
     motivos = [motivo for parte in textos for motivo in privado(parte, terminos)]
     if sin_correos and any(CORREO.search(parte) for parte in textos):
         motivos.append("contiene un correo")
     return list(dict.fromkeys(motivos))
 
 
-def revisar_contenido(ruta, texto, campos, terminos, original=None):
+def revisar_contenido(ruta, texto, terminos, original=None):
     """`original` es el archivo tal como está escrito, si `texto` ya no tiene sus mismas líneas."""
-    return revisar_ocultos(original or texto) + revisar_textos([ruta, texto, *valores(campos)], terminos, terminos.personales)
+    return revisar_ocultos(original or texto) + revisar_textos(texto, terminos, terminos.personales, ruta)
 
 
 def sin_codigo(texto):
@@ -451,11 +464,11 @@ def revisar_largo(texto):
 
 def revisar_ficha(texto, campos, motivo, terminos):
     if campos is None:
-        return [motivo, *revisar_contenido("", texto, {}, terminos)]
+        return [motivo, *revisar_contenido("", texto, terminos)]
     motivos = revisar_campos(campos, CAMPOS_FICHA, terminos)
     if not LISTA_DE_FICHA.fullmatch(partir(texto)[1]):
         motivos.append("la ficha solo lleva cabecera: la lista de notas la escribe cerebro.py")
-    return motivos + revisar_contenido("", texto, campos, terminos)
+    return motivos + revisar_contenido("", texto, terminos)
 
 
 # Las dos raíces
@@ -680,7 +693,7 @@ def leer_borrador(raiz, slug, terminos):
         raise Rechazo(f"{etiqueta}: no es texto UTF-8") from error
     campos, motivo = leer_cabecera(texto)
     if campos is None:
-        motivos = [motivo, *revisar_contenido(f"{slug}.md", texto, {}, terminos)]
+        motivos = [motivo, *revisar_contenido(f"{slug}.md", texto, terminos)]
         raise Rechazo(*(f"{etiqueta}: {motivo}" for motivo in motivos))
     return datos, texto, campos
 
@@ -769,7 +782,7 @@ def preparar(raiz, slug, terminos):
     motivos += revisar_fuentes(raiz, citados)
     motivos += revisar_largo(final)
     motivos += revisar_atribucion(final, campos, canales, terminos)
-    motivos += revisar_contenido(f"{slug}.md", final, campos, terminos, original=texto)
+    motivos += revisar_contenido(f"{slug}.md", final, terminos, original=texto)
     motivos += revisar_enlaces(final, campos, destinos, borradores, terminos)
     motivos += copiados + [f"falta la transcripción del video {video}: no se puede aprobar" for video in sin_transcripcion]
     motivos += privado(f"nota: {campos.get('title')}", terminos)  # el mensaje de su commit, antes de que exista
@@ -936,7 +949,7 @@ def preparar_clasificacion(raiz, archivo, terminos):
         if nuevos != {**campos, **cambios}:
             motivos = ["no se puede cambiar esta cabecera sin tocar lo demás: escríbela como en FORMATO.md"]
         else:
-            motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, nuevos, terminos)
+            motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, terminos)
             motivos += revisar_copia(texto, nuevos, videos_citados(nuevos))[0]
             motivos += revisar_fuentes(raiz, videos_citados(nuevos))
         fallos += [f"{raiz.prefijo}{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
@@ -959,7 +972,7 @@ def revisar_generados(raiz, archivos, terminos):
         f"{raiz.prefijo}{nombrar(ruta, terminos)}: {motivo}"
         for ruta, datos in archivos.items()
         if datos is not None
-        for motivo in revisar_contenido(ruta, datos.decode(), {}, terminos)
+        for motivo in revisar_contenido(ruta, datos.decode(), terminos)
     ]
     if fallos:
         raise Rechazo(*fallos)
@@ -977,7 +990,7 @@ def revisar_publicado(raiz, terminos):
     borradores = {ruta.stem for ruta in (raiz.carpeta / "borradores").glob("*.md")}
     revisados, sin_transcripcion, canales = [], set(), {}
     for slug, (campos, texto) in notas.items():
-        motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, campos or {}, terminos)
+        motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, terminos)
         if raiz.privada:
             motivos += revisar_nombre_privado(raiz, slug)
         revisados.append((f"conocimientos/{slug}.md", texto, campos or {}, videos_citados(campos or {}), motivos))
@@ -1127,8 +1140,9 @@ def revisar_cambios(publica, commit, terminos):
             if "\0" in texto:
                 motivos.append("no es texto: no se puede comprobar")
             else:
-                textos = [texto, *valores(leer_cabecera(texto)[0])]
-                motivos += revisar_textos(textos, terminos, sin_correos=ruta.split("/")[0] in PUBLICADO)
+                motivos += revisar_textos(texto, terminos, sin_correos=ruta.split("/")[0] in PUBLICADO)
+                if textos_de_cabecera(texto) is None and "\\" in partir(texto)[0]:  # podría esconder un escape
+                    motivos.append("la cabecera no se puede interpretar: no se puede comprobar")
         if modo == "120000":  # hacia dónde apunta puede ser privado, y en otro equipo llevaría a otro sitio
             motivos.append("es un enlace simbólico")
         fallos += [f"{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
