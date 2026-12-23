@@ -25,6 +25,7 @@ MAX_LINEAS = 80
 TRAMO_COPIADO = 12
 
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+ENTRADA_DE_CATALOGO = re.compile(rf"^- `({SLUG})`:", re.M)
 ID_VIDEO = r"[A-Za-z0-9_-]{11}"
 FUENTE = re.compile(rf"\[\[({ID_VIDEO})\|(?:\d{{2}}|\d{{1,2}}:[0-5]\d):[0-5]\d\]\]")
 ENLACE = re.compile(r"\[\[(.*?)\]\]")
@@ -170,18 +171,38 @@ def es_fecha(valor):
     return type(valor) is datetime.date
 
 
+def leer_catalogo(seccion):
+    """Los nombres de una lista de CATALOGO.md: `Áreas` o `Tipos`."""
+    try:
+        texto = leer(RAIZ / "CATALOGO.md")
+    except (OSError, UnicodeDecodeError) as error:
+        raise Rechazo(f"CATALOGO.md no se puede leer ({type(error).__name__}): sin él no se sabe qué áreas valen") from error
+    partes = re.split(rf"^## {seccion}[ \t]*$", texto, maxsplit=1, flags=re.M)
+    lista = re.split(r"^## ", partes[1], maxsplit=1, flags=re.M)[0] if len(partes) == 2 else ""
+    if not (entradas := ENTRADA_DE_CATALOGO.findall(lista)):
+        raise Rechazo(f"CATALOGO.md no trae ninguna entrada en «## {seccion}» (una por línea: - `nombre`: qué es)")
+    return entradas
+
+
 RELACIONES = ("requiere", "complementa", "alternativa_a")
 SELLADOS = ("aprobado", "revisar")
+# Los tipos son del código; las áreas, del catálogo, para que añadir una sea editarlo.
+TIPOS = ("herramienta", "tecnica", "practica", "concepto", "advertencia")
+# `solo-fuente` es el único respaldo sin una página con la que se comparó la nota.
+SOLO_FUENTE = "solo-fuente"
+RESPALDOS = ("oficial", "corroborado", SOLO_FUENTE)
 CAMPOS_NOTA = {
     "title": es_linea,
-    "tipo": lambda valor: valor in ("tecnica", "concepto", "herramienta", "advertencia"),
+    "area": lambda valor: valor in leer_catalogo("Áreas"),
+    "tipo": lambda valor: valor in TIPOS,
     "tags": lambda valor: es_lista_de(valor, es_tema),
     "para_que": es_linea,
     "cuando_usar": es_linea,
     "cuando_no": es_linea,
     **dict.fromkeys(RELACIONES, es_relacion),
     "fuentes": lambda valor: es_lista_de(valor, FUENTE.fullmatch),
-    "contrastado": lambda valor: valor == "solo-video" or es_url(valor),
+    "respaldo": lambda valor: valor in RESPALDOS,
+    "contrastado": lambda valor: valor == SOLO_FUENTE or es_url(valor),
     **dict.fromkeys(SELLADOS, es_fecha),
 }
 CAMPOS_FICHA = {"title": es_linea, "canal": es_linea, "fecha": es_fecha, "url": es_url}
@@ -206,6 +227,10 @@ def revisar_nota(campos, terminos, borrador=False):
     motivos = revisar_campos(campos, CAMPOS_NOTA, terminos, SELLADOS if borrador else ())
     if [clave for clave in campos if clave in CAMPOS_NOTA] != [clave for clave in CAMPOS_NOTA if clave in campos]:
         motivos.append("los campos no van en el orden de FORMATO.md")
+    respaldo, contrastado = campos.get("respaldo"), campos.get("contrastado")
+    if respaldo in RESPALDOS and CAMPOS_NOTA["contrastado"](contrastado):
+        if (respaldo == SOLO_FUENTE) != (contrastado == SOLO_FUENTE):
+            motivos.append(f"«respaldo» y «contrastado» no concuerdan: {SOLO_FUENTE} va en los dos o en ninguno")
     return motivos
 
 
@@ -387,12 +412,13 @@ def leer_publicadas(terminos):
 
 
 def generar_indice(notas):
-    temas = {}
+    areas = {}
     for slug, (campos, _) in sorted(notas.items()):
-        temas.setdefault(campos["tags"][0], []).append(
-            f"- [[{slug}]]: {campos['para_que'].strip()} · Cuándo usar: {campos['cuando_usar'].strip()}\n"
+        areas.setdefault(campos["area"], []).append(
+            f"- [[{slug}]] ({campos['tipo']} · {', '.join(campos['tags'])}): {campos['para_que'].strip()}"
+            f" · Cuándo usar: {campos['cuando_usar'].strip()}\n"
         )
-    bloques = [f"\n## {tema}\n\n{''.join(lineas)}" for tema, lineas in sorted(temas.items())]
+    bloques = [f"\n## {area}\n\n{''.join(lineas)}" for area, lineas in sorted(areas.items())]
     aviso = "# Índice\n\n<!-- Lo genera scripts/cerebro.py. No se edita a mano. -->\n"
     return aviso + ("".join(bloques) or "\nTodavía no hay notas.\n")
 
@@ -499,12 +525,25 @@ def preparar(slug, terminos):
     revisar_generados(archivos, terminos)
     return {
         "archivos": archivos,
+        "avisos": temas_sin_usar(campos["tags"], publicadas, terminos),
         "retirar": retirar,
         "reemplaza": anterior is not None,
         "titulo": campos["title"].strip(),
         "borrador": datos,
         "contrastado": campos["contrastado"],
     }
+
+
+def temas_sin_usar(temas, publicadas, terminos):
+    """Un aviso por cada tema que ninguna nota publicada usa: puede ser otra forma de escribir uno que ya hay."""
+    usados = sorted({tema for campos, _ in publicadas.values() if campos for tema in campos["tags"]})
+    avisos = []
+    for tema in dict.fromkeys(temas):
+        if tema not in usados:
+            parecidos = ", ".join(nombrar(otro, terminos) for otro in difflib.get_close_matches(tema, usados))
+            aviso = f"aviso: el tema «{nombrar(tema, terminos)}» no lo usa ninguna nota publicada"
+            avisos.append(f"{aviso}; parecidos: {parecidos}" if parecidos else aviso)
+    return avisos
 
 
 def preparar_retirada(slug, terminos):
@@ -773,11 +812,9 @@ def pre_push(remoto):
 
 def validar(slug):
     terminos = cargar_privadas()
-    if slug:
-        preparar(slug, terminos)
-    else:
-        for aviso in revisar_publicado(terminos):
-            print(aviso, file=sys.stderr)
+    avisos = preparar(slug, terminos)["avisos"] if slug else revisar_publicado(terminos)
+    for aviso in avisos:
+        print(aviso, file=sys.stderr)
     print("Sin fallos.")
 
 
@@ -831,7 +868,7 @@ def comprobada(slug, plan):
     if registro["instrucciones_a_ia"]:
         motivos.append("hay órdenes para una IA: solo se publica si la persona la lee (mostrar y --huella)")
     if plan["contrastado"] not in registro["documentos"]:
-        motivos.append("no se comprobó con la documentación de «contrastado» (con solo-video no hay ninguna)")
+        motivos.append(f"no se comprobó con la documentación de «contrastado» (con {SOLO_FUENTE} no hay ninguna)")
     if motivos:
         raise Rechazo(*motivos)
     recuento = registro["recuento"]

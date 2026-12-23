@@ -12,6 +12,7 @@ import yaml
 from falsos import RAIZ, Maquina
 
 sys.path.insert(0, str(RAIZ / "scripts"))
+import cerebro  # noqa: E402
 import destilar  # noqa: E402
 import extraer  # noqa: E402
 
@@ -33,6 +34,7 @@ def borrador(**cambios):
     return {
         "slug": "reintentar-con-espera",
         "title": "Reintentar con espera: creciente",
+        "area": "automatizacion",
         "tipo": "tecnica",
         "tags": ["automatizacion"],
         "para_que": "Evitar que un fallo pasajero detenga el flujo.",
@@ -97,12 +99,31 @@ class Llamada(Destilar):
         esperado += ["--disable-slash-commands", "--no-session-persistence", "--max-budget-usd", "1"]
         esperado += ["--output-format", "json", "--json-schema", esquema]
         self.assertEqual(argv, esperado)
-        self.assertEqual(json.loads(esquema), destilar.ESQUEMA)
+        self.assertEqual(json.loads(esquema), destilar.esquema_de(cerebro.leer_catalogo("Áreas")))
         self.assertEqual(llamada["cwd"], str(self.trabajo))
         self.assertEqual((self.base / "stdin").read_text(encoding="utf-8"), "cerrado")
         self.assertIn(OBJETIVO, argv[1])
         for texto in ("algo dicho", "Video inventado", "Canal Inventado"):
             self.assertNotIn(texto, " ".join(argv))
+
+    def test_el_modelo_recibe_las_definiciones_del_catalogo_y_solo_puede_elegir_sus_areas(self):
+        catalogo = self.repo / "CATALOGO.md"
+        catalogo.write_text(
+            catalogo.read_text(encoding="utf-8").replace("## Áreas\n\n", "## Áreas\n\n- `cocina`: recetas.\n"),
+            encoding="utf-8",
+        )
+        self.bien()
+        argv = self.llamadas("claude")[0]["argv"]
+        for texto in ("- `cocina`: recetas.", "- `practica`: cómo conviene trabajar.", OBJETIVO):
+            self.assertIn(texto, argv[1])
+        nota = json.loads(argv[-1])["properties"]["borradores"]["items"]["properties"]
+        self.assertEqual(nota["area"]["enum"][:2], ["cocina", "ia"])
+        self.assertEqual(nota["tipo"]["enum"], list(cerebro.TIPOS))
+
+    def test_sin_catalogo_no_gasta_la_consulta(self):
+        (self.repo / "CATALOGO.md").unlink()
+        self.falla(2, "CATALOGO.md")
+        self.assertEqual(self.llamadas("claude"), [])
 
     def test_nombra_los_fotogramas_que_ya_hay(self):
         (self.trabajo / "fotogramas").mkdir()
@@ -126,7 +147,8 @@ class Borradores(Destilar):
         self.assertEqual(self.escritos(), [f"fuentes/{VIDEO}.md", "reintentar-con-espera.md"])
         campos = self.cabecera("reintentar-con-espera.md")
         self.assertEqual(campos["fuentes"], [f"[[{VIDEO}|00:15]]", f"[[{VIDEO}|1:02:03]]"])
-        self.assertEqual(campos["contrastado"], "solo-video")
+        self.assertEqual((campos["respaldo"], campos["contrastado"]), ("solo-fuente", "solo-fuente"))
+        self.assertEqual((campos["area"], campos["tipo"]), ("automatizacion", "tecnica"))
         self.assertEqual([campos[c] for c in ("requiere", "complementa", "alternativa_a")], [[], [], []])
         validacion = self.script("cerebro.py", "validar", "reintentar-con-espera")
         self.assertEqual(validacion.returncode, 0, validacion.stderr)
@@ -150,6 +172,7 @@ class Borradores(Destilar):
             "campo de más": {**borrador(slug="otro"), "aprobado": SECRETO},
             "campo de menos": {k: v for k, v in borrador(slug="otro").items() if k != "tipo"},
             "tipo": borrador(slug="otro", tipo="orden"),
+            "area": borrador(slug="otro", area=SECRETO),
             "tags": borrador(slug="otro", tags=[]),
             "title": borrador(slug="otro", title="dos\nlíneas"),
             "para_que": borrador(slug="otro", para_que="a" * 301),
@@ -302,7 +325,7 @@ class Fallos(Destilar):
         self.falso("claude", "time.sleep(30)\n")
         with mock.patch.dict(os.environ, self.entorno, clear=True), mock.patch.object(destilar, "TIEMPO_MAXIMO", 0.5):
             with self.assertRaises(extraer.Fallo) as fallo:
-                destilar.preguntar(self.trabajo, "petición")
+                destilar.preguntar(self.trabajo, "petición", ["ia"])
         self.assertIn("tardó demasiado", str(fallo.exception))
 
 

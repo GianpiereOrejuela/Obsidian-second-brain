@@ -78,7 +78,7 @@ class Verificada(Cerebro):
         self.comprobada(documentos=["https://docs.example.com/otra.md"])
         self.se_niega("contrastado")
 
-    def test_una_nota_solo_video_no_se_publica_sola(self):
+    def test_una_nota_solo_fuente_no_se_publica_sola(self):
         self.borrador(texto=nota())
         self.comprobada()
         self.se_niega("contrastado")

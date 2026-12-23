@@ -362,10 +362,10 @@ def verificar(slug, docs):
     if campos is None or cerebro.revisar_nota(campos, [], borrador=True):
         raise Fallo(f"el borrador no cumple el formato: ejecuta antes cerebro.py validar {slug}")
 
-    contrastado = [] if campos["contrastado"] == "solo-video" else [campos["contrastado"]]
+    contrastado = [] if campos["contrastado"] == cerebro.SOLO_FUENTE else [campos["contrastado"]]
     urls = list(dict.fromkeys(contrastado + docs))
     if not urls:
-        raise Fallo("la nota dice solo-video y no hay documentación con la que comprobarla: añade --doc <url>")
+        raise Fallo(f"la nota dice {cerebro.SOLO_FUENTE} y no hay documentación con la que comprobarla: añade --doc <url>")
     if not all(map(cerebro.es_url, urls)):
         raise Fallo("la documentación solo se baja por https://")
 

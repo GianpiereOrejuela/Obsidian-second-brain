@@ -83,7 +83,7 @@ class Campos(Cerebro):
         self.rechaza("YAML inválido")
 
     def test_fecha_imposible(self):
-        self.borrador(texto=nota().replace("contrastado: solo-video\n", "contrastado: solo-video\nrevisar: 2026-13-45\n"))
+        self.borrador(texto=nota().replace("contrastado: solo-fuente\n", "contrastado: solo-fuente\nrevisar: 2026-13-45\n"))
         self.rechaza("YAML inválido")
 
     def test_sin_cabecera(self):

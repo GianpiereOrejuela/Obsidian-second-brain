@@ -70,7 +70,7 @@ class Mostrar(Cerebro):
         self.assertIn(f"aprobado: {hoy()}", salida)
         self.assertIn("revisar: ", salida)
         self.assertIn("- [[reintentos]]", salida)
-        self.assertIn(f"+- [[reintentos]]: {CAMPOS['para_que']}", salida)
+        self.assertIn(f"+- [[reintentos]] (tecnica · automatizacion): {CAMPOS['para_que']}", salida)
         self.assertRegex(salida, r"Huella: [0-9a-f]{64}")
 
     def test_la_huella_cubre_los_bytes_y_sus_rutas(self):
@@ -153,16 +153,24 @@ class Aprobar(Cerebro):
 
 
 class Indice(Cerebro):
-    def test_agrupa_por_primer_tema_de_forma_determinista(self):
-        for slug, temas in (("zeta", ["webs"]), ("beta", ["agentes", "webs"]), ("alfa", ["webs"])):
-            self.escribir(f"conocimientos/{slug}.md", nota(tags=temas, aprobado=hoy(), revisar=hoy()))
+    def test_agrupa_por_area_con_tipo_y_temas_de_forma_determinista(self):
+        for slug, area, tipo, temas in (
+            ("zeta", "programacion", "tecnica", ["webs"]),
+            ("beta", "ia", "practica", ["agentes", "webs"]),
+            ("alfa", "programacion", "advertencia", ["webs"]),
+        ):
+            self.escribir(f"conocimientos/{slug}.md", nota(area=area, tipo=tipo, tags=temas, aprobado=hoy(), revisar=hoy()))
         self.assertEqual(self.cerebro("indice").returncode, 0)
         primero = self.leer("INDICE.md")
         self.cerebro("indice")
         self.assertEqual(self.leer("INDICE.md"), primero)
         lineas = [linea for linea in primero.splitlines() if linea.startswith(("## ", "- "))]
         self.assertEqual([linea.split(":")[0] for linea in lineas], [
-            "## agentes", "- [[beta]]", "## webs", "- [[alfa]]", "- [[zeta]]",
+            "## ia",
+            "- [[beta]] (practica · agentes, webs)",
+            "## programacion",
+            "- [[alfa]] (advertencia · webs)",
+            "- [[zeta]] (tecnica · webs)",
         ])
         self.assertIn(CAMPOS["cuando_usar"], primero)
 
