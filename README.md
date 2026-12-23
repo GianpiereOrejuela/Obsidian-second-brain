@@ -46,6 +46,10 @@ borradores en `borradores/` y Claude contrasta cada uno con la documentación of
 salga de él: la nota que un segundo modelo comprueba sin avisos pasa a `conocimientos/`, en un commit, sin preguntarte. Lo dudoso
 te lo enseña entero y solo entra con tu «sí». Al final te dice qué publicó y cómo quitarlo. No hace push.
 
+Aprender de otro video no repite notas: cada idea sale como nueva, como ampliación de una nota que ya tienes o como repetida, y
+lo repetido queda guardado en tu carpeta de datos, sin borrador. Una ampliación parte de la nota publicada, y si al unirla se
+pierde una fuente, un enlace o respaldo, no se publica sin que la leas.
+
 Si el video no tiene subtítulos hace falta Whisper, que descarga varios gigas: `bash scripts/preparar.sh --audio`. Si YouTube
 bloquea, se para: no se usan cookies ni se insiste. Se probó en Linux con un video de 9 minutos: sin tarjeta gráfica tardó 24 y
 el texto se pareció un 94 % a sus subtítulos.
@@ -118,7 +122,8 @@ Enlaza las skills del repo en `~/.claude/skills/` (o en `$CLAUDE_CONFIG_DIR/skil
 - `conocimientos`, que busca en el índice las notas que aplican a tu tarea. Para una tarea abre como máximo tres, más las que
   estas requieren. Descarta las que no convienen, avisa de las vencidas o sin contrastar y cita cada una con su minuto. Solo
   lee y nunca usa borradores. Está descrita para que Claude la use al diseñar automatizaciones, agentes o contenido. También
-  puedes preguntar: «¿qué sabes de reintentos?».
+  puedes preguntar: «¿qué sabes de reintentos?». Si pones delante un área, un tipo o un tema («solo programación: …»), usa
+  solo esas notas.
 
 Las notas están fuera de tu proyecto, así que Claude puede pedirte permiso para leerlas. Con `claude -p` no hay nadie que lo dé
 y no las lee. Para darlo de una vez, abre Claude Code así:
