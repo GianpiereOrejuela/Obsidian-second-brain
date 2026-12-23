@@ -44,6 +44,7 @@ def raiz_privada(carpeta):
     """La raíz privada tal como la deja `preparar.sh`: su propio git, sin remotos y con un primer commit."""
     shutil.copytree(_plantilla_privada().name, carpeta)
 
+
 # Cabecera común de los programas falsos: apuntan la llamada y leen de `guion.json` qué deben hacer.
 COMUN = """#!{python}
 import json, os, sys, time
