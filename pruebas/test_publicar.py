@@ -4,11 +4,14 @@ import datetime
 import hashlib
 import importlib.util
 import re
+import sys
 import unittest
 
 import yaml
 
 from base import CAMPOS, RAIZ, VIDEO, Cerebro, ficha, hoy, nota
+
+sys.path.insert(0, str(RAIZ / "scripts"))
 
 
 def cabecera(texto):
