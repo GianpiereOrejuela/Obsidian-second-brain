@@ -27,7 +27,7 @@ Los campos van en este orden. Los enlaces `[[…]]` van siempre entre comillas.
 | `respaldo` | `oficial`, `corroborado` o `solo-fuente` |
 | `contrastado` | una URL `https://` o `solo-fuente` |
 | `aprobado` | fecha; la pone `cerebro.py` |
-| `revisar` | fecha; la pone `cerebro.py` (seis meses después, salvo que el borrador ya traiga una) |
+| `revisar` | fecha; la pone `cerebro.py` (seis meses después, salvo que el borrador ya traiga una, como la [corta](#qué-se-guarda-de-un-video)) |
 
 No hay más campos. El id de un video son 11 caracteres (`[A-Za-z0-9_-]`) y puede empezar por `-`.
 
@@ -53,6 +53,37 @@ El nombre va entero y con sus signos, tal como está en la ficha: con `canal: C+
 mayúsculas, acentos ni espacios repetidos. Si el canal lleva un lema, basta la forma corta: lo que va antes del primer separador
 con espacios a los lados (` | `, ` - `, ` – `, ` — ` o ` · `), si tiene al menos tres letras o cifras. De «Ana Inventada | Recetas y
 Trucos» vale «según Ana Inventada» y no «según Ana»; un guion sin espacios («Auto-Ayuda») no separa nada.
+
+## Qué se guarda de un video
+
+`destilar.py` pide al modelo **todas** las ideas del video que se puedan aprender y usar, hasta 15, cada una puntuada. El modelo
+propone y puntúa; el código suma y decide.
+
+| Criterio | 0 | 1 | 2 |
+|---|---|---|---|
+| `util` | curiosidad: no sirve para nada de tu objetivo ni de tus intereses | sirve para un interés tuyo | cambia cómo harías algo que ya haces o construyes |
+| `comprobable` | opinión sin datos | experiencia contada con detalle | se puede mirar en documentación, o el video lo mide |
+| `concreta` | generalidad | dice qué hacer | pasos, cifras o un error con su arreglo |
+| `dura` | caduca en semanas | vale meses | vale años |
+| `nueva` | repetida | amplía una nota | nueva |
+
+El modelo puntúa los cuatro primeros, cada uno con su motivo en una frase. `nueva` no se le pregunta: sale de si la idea es nueva,
+amplía una nota o está repetida. **Se guarda con 7 o más de 10 y sin ningún 0 en `util`, `nueva` y `comprobable`.** Unos puntos que
+no son un entero de 0 a 2, o sin motivo, hacen que la idea se rechace.
+
+Una idea que se guarda con `dura` en 0 lleva en su borrador `revisar` a un mes, sea una nota nueva o una ampliación.
+
+Lo que no llega o está repetido no se pierde: queda entero en `ideas/` y `destilar.py --rescatar N -- <id>` convierte en borrador
+la idea `N` de la última lista de ese video, sin consultar ningún modelo ni gastar. Pasa las mismas comprobaciones que cualquier
+otra contra las notas de hoy, salvo llegar a la nota de corte. Una repetida se rescata como nueva, con su propio slug; una
+rechazada por su formato sigue sin valer.
+
+Para juzgar `util` se usa, además del objetivo, `intereses.md`, opcional, en tus [datos locales](#datos-locales). Son privados:
+
+- van en la consulta como datos, y solo sirven para puntuar `util`;
+- si tienen una palabra de tu lista privada, no se consulta;
+- una idea cuyo título, `para_que`, `cuando_usar`, `cuando_no`, temas, slug, cuerpo o lo que aporta copia 5 palabras seguidas de
+  ellos se rechaza, salvo que ese tramo también esté en la transcripción. No importan mayúsculas, acentos ni signos.
 
 ## Índice y temas
 
@@ -197,15 +228,18 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
   `[H:MM:SS] texto`, con títulos de capítulo `### …` entre medias. **Sin la transcripción de un video citado, la nota no se aprueba.**
 - `verificaciones/<slug>.json`: lo que dejó `verificar.py`: huella SHA-256 del borrador, fecha, URL de los documentos, recuento,
   número de avisos y si había órdenes para una IA.
-- `descartes/<id>/<fecha y hora>.json`: las ideas de un video que no acabaron en borrador, repetidas o rechazadas, enteras y
-  cada una con su motivo. Un archivo por cada vez que se destila y descarta algo. Si la respuesta del modelo no tiene la forma
-  pedida, no se escribe ningún borrador y se guarda aquí entera, con el estado `respuesta-rechazada` y su motivo.
+- `intereses.md`: opcional, en qué trabajas y qué te interesa. Sin nombres de clientes ni datos de una empresa.
+- `ideas/<id>/<fecha y hora>.json`: **todas** las ideas de un video, cada una con su número, estado (`nueva`, `amplia`,
+  `no-llega`, `repetida` o `rechazada`), motivo, total de puntos y la idea tal como llegó. Un archivo por cada vez que se destila
+  y hay ideas. Si la respuesta del modelo no tiene la forma pedida, no se escribe ningún borrador y se guarda aquí entera, con el
+  estado `respuesta-rechazada` y su motivo.
 - `gastos/<id>.jsonl`: una línea por consulta a un modelo: fecha con zona, orden, tokens, si son medidos o previstos y, si
   viene, el coste en USD. Nada del contenido. Suman para el tope del video; si no se puede leer, no se consulta.
 
 ## Órdenes
 
 ```bash
+uv run scripts/destilar.py --rescatar N -- <id>       # borrador con la idea N de la última lista de ese video; no gasta
 uv run scripts/cerebro.py validar <slug>              # revisa un borrador
 uv run scripts/cerebro.py validar                     # revisa todo lo publicado y el índice
 uv run scripts/cerebro.py mostrar <slug>              # enseña lo que se publicaría y su huella; no escribe nada
