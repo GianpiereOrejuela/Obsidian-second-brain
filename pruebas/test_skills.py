@@ -151,6 +151,13 @@ class Aprender(Skill):
         for texto in ("borradores/antes/", "sin pisar", "devuélvelos"):
             self.assertIn(texto, paso)
 
+    def test_con_el_tope_de_gasto_para_y_solo_sigue_con_un_si(self):
+        paso = self.paso(4)
+        for texto in ("salen con 4", "para", "cuánto se ha gastado", "qué queda por hacer", "solo con su sí", "`--tope N`"):
+            self.assertIn(texto, paso)
+        cierre = (SKILLS / self.nombre / "assets" / "cierre.md").read_text(encoding="utf-8")
+        self.assertIn("Gastado en este video", cierre)
+
     def test_coteja_los_temas_y_el_cuando_no(self):
         paso = self.paso(5)
         for texto in (

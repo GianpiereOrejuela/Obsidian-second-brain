@@ -5,6 +5,7 @@ import email.message
 import hashlib
 import io
 import json
+import math
 import shutil
 import sys
 import unittest
@@ -372,6 +373,55 @@ class Documentos(Verificar):
         self.sale(0)
         self.paginas({})
         self.falta("no se pudo bajar")
+
+
+class Gasto(Verificar):
+    def apuntes(self, video=VIDEO):
+        ruta = self.datos / "gastos" / f"{video}.jsonl"
+        return [json.loads(linea) for linea in ruta.read_text(encoding="utf-8").splitlines()] if ruta.exists() else []
+
+    def gastar(self, video, tokens=500_000):
+        previo = {"fecha": datetime.datetime.now().astimezone().isoformat(), "tokens": tokens}
+        (self.datos / "gastos").mkdir(exist_ok=True)
+        (self.datos / "gastos" / f"{video}.jsonl").write_text(json.dumps(previo) + "\n", encoding="utf-8")
+
+    def test_la_prevision_es_lo_que_se_le_envia(self):
+        self.sale(0)
+        esquema = json.loads((self.base / "llamada.json").read_text(encoding="utf-8"))["argv"][-1]
+        enviado = self.peticion() + verificar.REGLAS + esquema
+        (apunte,) = self.apuntes()
+        self.assertEqual((apunte["orden"], apunte["tokens"]), ("verificar", math.ceil(len(enviado) / 2.5) + 4_000))
+
+    def test_con_varios_videos_se_apunta_en_cada_uno_y_basta_que_uno_pase(self):
+        otro = "otroVideo_1"
+        self.transcripcion(otro, "## Transcript\n[00:10] una frase del segundo video inventado\n")
+        self.escribir(f"fuentes/{otro}.md", ficha("Segundo video"))
+        fuentes = [f"[[{VIDEO}|02:15]]", f"[[{otro}|00:10]]"]
+        self.borrador(texto=nota(CUERPO_LARGO, contrastado=DOC, fuentes=fuentes))
+        self.responde(BUENAS, usage={"input_tokens": 1, "cache_creation_input_tokens": 2, "output_tokens": 3})
+        self.sale(0)
+        self.assertEqual([[a["tokens"] for a in self.apuntes(video)] for video in (VIDEO, otro)], [[6], [6]])
+        self.gastar(otro)
+        self.assertIn(otro, self.sale(4).stderr)
+        self.assertEqual(len(self.apuntes(VIDEO)), 1)
+
+    def test_con_el_tope_pasado_no_queda_valiendo_la_comprobacion_anterior(self):
+        self.sale(0)
+        (self.base / "llamada.json").unlink()
+        borrador = (self.repo / "borradores" / "reintentos.md").read_bytes()
+        self.gastar(VIDEO)
+        self.assertIn("--tope", self.sale(4).stderr)
+        self.assertIsNone(self.registro())
+        self.assertFalse(self.llamo_al_modelo())
+        self.assertEqual((self.repo / "borradores" / "reintentos.md").read_bytes(), borrador)
+        self.sale(0, "reintentos", "--tope", "600000")
+        self.assertIsNotNone(self.registro())
+
+    def test_un_registro_de_gasto_ilegible_sale_con_dos(self):
+        self.gastar(VIDEO)
+        (self.datos / "gastos" / f"{VIDEO}.jsonl").write_text("nada que leer\n", encoding="utf-8")
+        self.falta(f"{VIDEO}.jsonl")
+        self.assertFalse(self.llamo_al_modelo())
 
 
 class Falta(Verificar):

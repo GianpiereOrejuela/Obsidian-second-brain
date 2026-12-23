@@ -5,7 +5,7 @@
 """Un segundo modelo, sin herramientas, comprueba cada línea de un borrador; este script comprueba sus citas.
 
 Recibe la documentación, la ficha, las otras notas del tema y los párrafos del video cercanos a los minutos citados.
-Sale con 0 sin avisos, 1 con avisos y 2 si falta algo.
+Sale con 0 sin avisos, 1 con avisos, 2 si falta algo y 4, sin consultar, si pasa del tope de gasto de un video.
 """
 
 import argparse
@@ -14,22 +14,19 @@ import hashlib
 import html.parser
 import http.client
 import json
-import os
 import re
-import shutil
 import sys
 import tempfile
 import time
 import urllib.request
 from collections import Counter
-from pathlib import Path
 
 import cerebro
 import extraer
+import modelo
 from destilar import TEXTO, TEXTOS, _objeto
 from extraer import Fallo
 
-TIEMPO_MAXIMO = 600  # segundos
 TIEMPO_DESCARGA = 60  # segundos
 TOPE_DESCARGA = 5_000_000  # bytes por documento
 TOPE_CONSULTA = 500_000  # caracteres de toda la petición
@@ -261,32 +258,6 @@ def peticion_de(lineas, documentos, fichas, otras, videos):
 # El modelo
 
 
-def preguntar(peticion):
-    """La respuesta estructurada de un modelo sin herramientas, ni ajustes, ni nada del repo a la vista."""
-    claude = shutil.which("claude")
-    if not claude:
-        raise extraer.falta("claude")
-    orden = [claude, "-p", "--model", "sonnet", "--system-prompt", REGLAS, "--tools", "", "--restricted"]
-    orden += ["--permission-mode", "dontAsk", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"]
-    orden += ["--no-session-persistence", "--max-budget-usd", "1", "--output-format", "json"]
-    orden += ["--json-schema", json.dumps(ESQUEMA)]
-    env = {clave: valor for clave, valor in os.environ.items() if clave not in ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION")}
-    with tempfile.TemporaryDirectory() as carpeta:
-        (Path(carpeta) / "peticion.txt").write_text(peticion, encoding="utf-8")
-        # `ejecutar` cierra la entrada estándar: la petición, que no cabe en un argumento, entra redirigida.
-        redirigida = ["bash", "-c", 'exec "$@" < peticion.txt', "bash", *orden]
-        codigo, salida, _ = extraer.ejecutar(redirigida, "claude", TIEMPO_MAXIMO, env=env, cwd=carpeta)
-    if codigo:
-        raise Fallo(f"claude terminó con error (código {codigo})")
-    try:
-        respuesta = json.loads(salida)
-    except ValueError as error:
-        raise Fallo("claude no devolvió una respuesta que se pueda leer") from error
-    if not isinstance(respuesta, dict) or respuesta.get("is_error"):
-        raise Fallo("claude avisó de un error (¿sesión sin iniciar o presupuesto agotado?)")
-    return revisar_forma(respuesta.get("structured_output"))
-
-
 def es_entrada(entrada):
     return (
         isinstance(entrada, dict)
@@ -350,7 +321,7 @@ def juzgar_todas(lineas, entradas, documentos, videos, fichas):
 # La orden
 
 
-def verificar(slug, docs):
+def verificar(slug, docs, tope):
     """Comprueba el borrador, lo cuenta y deja el resultado en la carpeta de datos. Devuelve el código de salida."""
     if not re.fullmatch(cerebro.SLUG, slug):
         raise Fallo("slug mal formado")
@@ -382,7 +353,10 @@ def verificar(slug, docs):
     if len(peticion) > TOPE_CONSULTA:
         raise Fallo(f"hay demasiado para una consulta ({len(peticion)} caracteres): usa documentación más corta")
 
-    respuesta = preguntar(peticion)
+    # Sin herramientas y en una carpeta vacía que se borra: no tiene nada que leer fuera de la petición.
+    with tempfile.TemporaryDirectory() as vacia:
+        respuesta = modelo.consultar("verificar", peticion, REGLAS, ESQUEMA, "", vacia, list(videos), tope)
+    respuesta = revisar_forma(respuesta)
     juicios = juzgar_todas(lineas, respuesta["lineas"], documentos, videos, fichas)
     recuento = Counter(veredicto for _, _, veredicto, _ in juicios)
     recuento = {tipo: recuento[tipo] for tipo in TIPOS if recuento[tipo]}
@@ -416,14 +390,17 @@ def main():
     analizador = argparse.ArgumentParser(description=__doc__)
     analizador.add_argument("slug", help="el borrador de borradores/<slug>.md")
     analizador.add_argument("--doc", action="append", default=[], metavar="URL", help="documentación oficial, además")
+    analizador.add_argument(
+        "--tope", type=modelo.entero_positivo, default=modelo.TOPE, metavar="N", help="tokens por video en 24 horas"
+    )
     args = analizador.parse_args()
     extraer.parar_en_orden()
-    # Aquí el 1 significa «hay avisos»: cualquier otra cosa que impida comprobar sale con 2.
+    # Aquí el 1 significa «hay avisos»: cualquier otra cosa que impida comprobar sale con 2, salvo el tope de gasto.
     try:
-        sys.exit(verificar(args.slug, args.doc))
+        sys.exit(verificar(args.slug, args.doc, args.tope))
     except (Fallo, cerebro.Rechazo) as fallo:
         print(fallo, file=sys.stderr)
-        sys.exit(2)
+        sys.exit(modelo.SALIDA_TOPE if getattr(fallo, "codigo", None) == modelo.SALIDA_TOPE else 2)
     except (OSError, ValueError, LookupError, http.client.HTTPException) as error:
         print(f"no se pudo completar ({type(error).__name__})", file=sys.stderr)
         sys.exit(2)

@@ -5,23 +5,22 @@
 """Un modelo aislado lee un video ya extraído y propone borradores de notas.
 
 Lo que responde no es de fiar: se vuelve a comprobar aquí y es este script el que escribe los borradores.
+Sale con 4, sin consultar, si la consulta pasa del tope de gasto del video.
 """
 
 import argparse
 import datetime
-import json
 import re
 import shlex
-import shutil
 import sys
 
 import yaml
 
 import cerebro
 import extraer
+import modelo
 from extraer import Fallo
 
-TIEMPO_MAXIMO = 600  # segundos
 TOPE_LINEA = 300
 TOPE_SLUG = 80
 MAX_BORRADORES = 5
@@ -74,27 +73,6 @@ def esquema_de(areas):
     nota = _objeto({**CAMPOS_PROPUESTA, "area": {"type": "string", "enum": areas}})
     lista = {**ESQUEMA["properties"]["borradores"], "items": nota}
     return _objeto({**ESQUEMA["properties"], "borradores": lista})
-
-
-def preguntar(carpeta, peticion, areas):
-    """La respuesta estructurada del modelo, encerrado en la carpeta del video y con solo la herramienta de leer."""
-    claude = shutil.which("claude")
-    if not claude:
-        raise extraer.falta("claude")
-    orden = [claude, "-p", peticion, "--model", "sonnet", "--system-prompt", REGLAS, "--tools", "Read", "--restricted"]
-    orden += ["--permission-mode", "dontAsk", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"]
-    orden += ["--no-session-persistence", "--max-budget-usd", "1", "--output-format", "json"]
-    orden += ["--json-schema", json.dumps(esquema_de(areas))]
-    codigo, salida, _ = extraer.ejecutar(orden, "claude", TIEMPO_MAXIMO, cwd=carpeta)
-    if codigo:
-        raise Fallo(f"claude terminó con error (código {codigo})")
-    try:
-        respuesta = json.loads(salida)
-    except ValueError as error:
-        raise Fallo("claude no devolvió una respuesta que se pueda leer") from error
-    if not isinstance(respuesta, dict) or respuesta.get("is_error"):
-        raise Fallo("claude avisó de un error (¿sesión sin iniciar o presupuesto agotado?)")
-    return revisar_forma(respuesta.get("structured_output"))
 
 
 def revisar_forma(respuesta):
@@ -236,7 +214,7 @@ def informar(respuesta, escritos, rechazos, video, duracion):
             print(f"  (y {len(ordenes) - 5} más)")
 
 
-def destilar(video, para):
+def destilar(video, para, tope):
     if not re.fullmatch(cerebro.ID_VIDEO, video):
         raise Fallo("eso no es el id de un video")
     if not (objetivo := extraer.limpiar(para, 500)):
@@ -258,7 +236,21 @@ def destilar(video, para):
     peticion += f"El video dura {extraer.marca(duracion)}. Lee entero transcript.md, en esta carpeta"
     peticion += f", y estos fotogramas: {', '.join(fotogramas)}" if fotogramas else ""
     peticion += ". Propón los borradores."
-    respuesta = preguntar(carpeta, peticion, areas)
+    transcripcion = (carpeta / "transcript.md").read_text(encoding="utf-8")
+    # Encerrado en la carpeta del video y con solo la herramienta de leer.
+    respuesta = modelo.consultar(
+        "destilar",
+        peticion,
+        REGLAS,
+        esquema_de(areas),
+        "Read",
+        carpeta,
+        [video],
+        tope,
+        leidos=len(transcripcion),
+        fotogramas=len(fotogramas),
+    )
+    respuesta = revisar_forma(respuesta)
     escritos, rechazos = escribir_borradores(respuesta["borradores"], video, ficha, duracion)
     informar(respuesta, escritos, rechazos, video, duracion)
     # Si propuso notas y no se pudo escribir ninguna, es un fallo.
@@ -269,10 +261,13 @@ def main():
     analizador = argparse.ArgumentParser(description=__doc__)
     analizador.add_argument("id", help="id del video (con «--» delante si empieza por «-»)")
     analizador.add_argument("--para", required=True, help="para qué quieres aprenderlo")
+    analizador.add_argument(
+        "--tope", type=modelo.entero_positivo, default=modelo.TOPE, metavar="N", help="tokens del video en 24 horas"
+    )
     args = analizador.parse_args()
     extraer.parar_en_orden()
     try:
-        sys.exit(destilar(args.id, args.para))
+        sys.exit(destilar(args.id, args.para, args.tope))
     except Fallo as fallo:
         print(fallo, file=sys.stderr)
         sys.exit(fallo.codigo)
