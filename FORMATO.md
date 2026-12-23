@@ -14,8 +14,9 @@ Los campos van en este orden. Los enlaces `[[…]]` van siempre entre comillas.
 | Campo | Valor |
 |---|---|
 | `title` | texto en una línea |
-| `tipo` | `tecnica`, `concepto`, `herramienta` o `advertencia` |
-| `tags` | lista con uno o más temas: minúsculas, sin espacios y con alguna letra; el primero agrupa la nota en el índice |
+| `area` | una sola de las de [CATALOGO.md](CATALOGO.md) |
+| `tipo` | `herramienta`, `tecnica`, `practica`, `concepto` o `advertencia`; qué es cada uno, en [CATALOGO.md](CATALOGO.md) |
+| `tags` | lista con uno o más temas: minúsculas, sin espacios y con alguna letra; primero el asunto concreto (`google-flow`), luego la marca (`google`) |
 | `para_que` | una frase |
 | `cuando_usar` | una frase |
 | `cuando_no` | una frase |
@@ -23,11 +24,39 @@ Los campos van en este orden. Los enlaces `[[…]]` van siempre entre comillas.
 | `complementa` | lista de `"[[slug]]"`; puede ir vacía |
 | `alternativa_a` | lista de `"[[slug]]"`; puede ir vacía |
 | `fuentes` | lista de `"[[<id-video>\|MM:SS]]"` o `"[[<id-video>\|H:MM:SS]]"`: enlaza la ficha y muestra el minuto |
-| `contrastado` | una URL `https://` o `solo-video` |
+| `respaldo` | `oficial`, `corroborado` o `solo-fuente` |
+| `contrastado` | una URL `https://` o `solo-fuente` |
 | `aprobado` | fecha; la pone `cerebro.py` |
 | `revisar` | fecha; la pone `cerebro.py` (seis meses después, salvo que el borrador ya traiga una) |
 
 No hay más campos. El id de un video son 11 caracteres (`[A-Za-z0-9_-]`) y puede empezar por `-`.
+
+## Qué respalda una nota
+
+`respaldo` dice cuánto fiarse y `contrastado`, con qué se comparó:
+
+| `respaldo` | Cuándo | `contrastado` |
+|---|---|---|
+| `oficial` | la confirma una página oficial del producto | su URL |
+| `corroborado` | la confirma otra fuente, independiente de la original | su URL |
+| `solo-fuente` | nadie la comparó: solo lo dice la fuente | `solo-fuente` |
+
+Van juntos: `respaldo: solo-fuente` si y solo si `contrastado: solo-fuente`. Subir la confianza de una nota publicada pide volver a
+pasarla por borrador, comprobación y `aprobar`; `clasificar` no toca ninguno de los dos.
+
+## Índice y temas
+
+`INDICE.md` agrupa las notas por área y cada línea lleva el tipo y los temas:
+`- [[slug]] (tecnica · reintentos, webs): para qué · Cuándo usar: …`.
+
+Reutiliza los temas que ya hay. `validar <slug>` avisa, sin fallar, de un tema que ninguna nota publicada usa y nombra los
+parecidos: así no conviven dos formas de decir lo mismo.
+
+## Reclasificar
+
+`clasificar <archivo.tsv>` cambia `area`, `tipo` y `tags` de notas ya publicadas. Cada línea del archivo es
+`slug`, tabulador, área, tabulador, tipo, tabulador, temas separados por comas. Rehace el índice, en un commit; el resto de cada
+nota queda byte a byte, fechas incluidas. O cambian todas o ninguna: una sola línea mala lo detiene.
 
 ## Cuerpo
 
@@ -43,9 +72,10 @@ El borrador va en `borradores/reintentar-con-espera.md`:
 ```markdown
 ---
 title: Reintentar con espera creciente
+area: automatizacion
 tipo: tecnica
 tags:
-  - automatizacion
+  - reintentos
 para_que: Evitar que un fallo pasajero detenga un flujo.
 cuando_usar: Cuando un servicio externo falla de vez en cuando.
 cuando_no: Cuando el error es de los datos y repetir no lo arregla.
@@ -54,7 +84,8 @@ complementa: []
 alternativa_a: []
 fuentes:
   - "[[vid-Ejemplo|02:15]]"
-contrastado: solo-video
+respaldo: solo-fuente
+contrastado: solo-fuente
 ---
 
 Espera cada vez más entre un intento y el siguiente, y ríndete a tiempo.
@@ -96,7 +127,7 @@ Hay dos formas, y se pide exactamente una:
 - **Comprobada** (`--verificada`), sin preguntar. `verificar.py` pasa el borrador a un segundo modelo, sin herramientas, que
   juzga cada línea; el script busca sus citas en la documentación, la ficha y el video. `aprobar` exige que esa comprobación sea
   de los mismos bytes del borrador, de hoy, sin avisos, sin órdenes para una IA y con la URL de `contrastado` entre sus
-  documentos. Una nota `solo-video` no puede publicarse así. No es infalible: que una cita exista no prueba que diga lo mismo.
+  documentos. Una nota `solo-fuente` no puede publicarse así. No es infalible: que una cita exista no prueba que diga lo mismo.
 - **Leída** (`--huella`), tras ver lo que enseña `mostrar`. Es la que toca si no hay documentación, la nota contradice otra,
   quedan avisos tras tres vueltas de corregirla, el video trae órdenes para una IA o la persona pidió leerlas antes.
 
@@ -108,6 +139,7 @@ otra nota enlaza la nota o una ficha que se iría con ella, se niega y dice cuá
 `cerebro.py` rechaza una nota o una ficha si:
 
 - falta un campo, está vacío (salvo los tres de relación) o su valor no es el permitido, o el YAML no es válido;
+- `respaldo` y `contrastado` no concuerdan, o `CATALOGO.md` falta o no trae áreas;
 - el slug, un tema o un id de video están mal formados;
 - un `[[…]]`, en la cabecera o en el cuerpo, no lleva a una nota aprobada o a una ficha (tampoco vale un borrador). Dentro de un
   bloque de código (entre ```` ``` ```` o `~~~`) o de código en línea no es un enlace, como en Obsidian. El código por sangría no se
@@ -144,6 +176,7 @@ uv run scripts/verificar.py <slug> [--doc URL]        # comprueba cada línea; s
 uv run scripts/cerebro.py aprobar <slug> --huella H   # publica en un commit lo que leíste; nunca hace push
 uv run scripts/cerebro.py aprobar <slug> --verificada # publica en un commit lo comprobado; nunca hace push
 uv run scripts/cerebro.py quitar <slug>               # retira una nota en un commit
+uv run scripts/cerebro.py clasificar <archivo.tsv>    # cambia área, tipo y temas de notas publicadas en un commit
 uv run scripts/cerebro.py indice                      # genera INDICE.md
 ```
 
