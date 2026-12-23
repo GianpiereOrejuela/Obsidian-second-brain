@@ -19,3 +19,7 @@
 - [[crear-y-corregir-imagenes-en-flow]]: Sacar una buena imagen, como una miniatura, y corregirla sin empezar de cero. · Cuándo usar: Cuando quieres comparar varias opciones y retocar la mejor, o preparar las imágenes de un video.
 - [[misma-persona-y-voz-en-flow]]: Que la cara, los objetos y la voz sean los mismos en todas tus imágenes y videos. · Cuándo usar: Cuando haces varios clips con el mismo personaje, o quieres salir tú sin subir fotos cada vez.
 - [[video-con-inicio-y-final-en-flow]]: Controlar el principio y el final de una escena, y encadenar clips para hacer un video más largo. · Cuándo usar: Cuando ya tienes la imagen de inicio, o la de inicio y la de cierre, y quieres que el video parta de ahí.
+
+## patrones-de-diseno
+
+- [[patron-strategy]]: Que una misma acción tenga varias formas de hacerse y puedas cambiar de una a otra sin tocar el resto. · Cuándo usar: Cuando un condicional enorme elige entre variantes del mismo algoritmo, o hay que cambiarlas mientras el programa corre.

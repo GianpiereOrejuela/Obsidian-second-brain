@@ -1,0 +1,10 @@
+---
+title: 7 Patrones de Diseño que todo Programador Debería Conocer
+canal: BettaTech
+fecha: 2025-09-07
+url: https://www.youtube.com/watch?v=rqOaZf4xMlI
+---
+
+## Notas
+
+- [[patron-strategy]]
