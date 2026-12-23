@@ -9,8 +9,8 @@ import shutil
 import sys
 import unittest
 
-from base import CUERPO, VIDEO, Cerebro, ficha, hoy, nota, nota_privada
-from test_pre_push import ConRemoto
+from base import CUERPO, PRIVADA, VIDEO, Cerebro, ficha, hoy, nota, nota_privada
+from test_pre_push import CLAVE, ConRemoto
 
 NOMBRE = "tarifa-del-proveedor"
 TITULO = "La tarifa del proveedor de gas se duplica en cada feriado"
@@ -152,6 +152,32 @@ class Nombres(ConSecretos):
 
     def test_pegado_a_letras_cifras_o_guiones_es_otra_palabra(self):
         self.con_archivo("apuntes.md", f"mi-{NOMBRE}\n{NOMBRE}-2\n{NOMBRE}_v2\n{ID_PRIVADO}9\n")
+        self.pasa()
+
+    def test_un_escape_de_yaml_no_esconde_nada(self):
+        casos = {
+            "apuntes.md": ('---\ntitle: "\\x74arifa-del-proveedor"\n---\n', "nombra una nota o una fuente privada"),
+            "conocimientos/.nota.md": ('---\ntags:\n  - "\\x74arifa-del-proveedor"\n---\n', "nombra una nota o una fuente privada"),
+            "windows.md": ('\ufeff---\r\ntitle: "\\x74arifa-del-proveedor"\r\n---\r\n', "nombra una nota o una fuente privada"),
+            "clave.md": (f'---\ndice: "\\x41{CLAVE[1:]}"\n---\n', "contiene una clave"),
+            "lista.md": (f'---\ndice: "\\x5a{PRIVADA[1:]}"\n---\n', "contiene una palabra de la lista privada"),
+            "fuentes/.ficha.md": ('---\ncanal: "persona\\x40example.org"\n---\n', "contiene un correo"),
+        }
+        for ruta, (texto, _) in casos.items():
+            self.escribir(ruta, texto)
+        self.confirmar("escapes")
+        salida = self.bloquea("push detenido")
+        self.callado(salida)
+        for ruta, (_, motivo) in casos.items():
+            with self.subTest(ruta):
+                self.assertIn(f" {ruta}: {motivo}", salida)
+        for hallado in (CLAVE, PRIVADA, "persona@"):
+            self.assertNotIn(hallado, salida)
+
+    def test_unos_acentos_escapados_o_una_cabecera_rota_pasan(self):
+        self.con_archivo("apuntes.md", '---\ntitle: "Reuni\\u00f3n de ma\\xf1ana"\n---\n')
+        self.con_archivo("fuera.md", '---\ndice: "persona\\x40example.org"\n---\n')
+        self.con_archivo("rota.md", '---\ntitle: "sin cerrar\n---\n')
         self.pasa()
 
     def test_en_el_autor_y_en_una_etiqueta(self):

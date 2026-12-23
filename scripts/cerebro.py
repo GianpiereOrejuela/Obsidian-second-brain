@@ -372,14 +372,17 @@ def revisar_ocultos(texto):
     return [f"línea {n}: carácter oculto U+{ord(letra):04X}" for n, letra in dict.fromkeys(hallados)]
 
 
-def revisar_contenido(ruta, texto, campos, terminos, original=None):
-    """`original` es el archivo tal como está escrito, si `texto` ya no tiene sus mismas líneas."""
-    textos = [ruta, texto, *valores(campos)]
-    motivos = revisar_ocultos(original or texto)
-    motivos += [motivo for parte in textos for motivo in privado(parte, terminos)]
-    if terminos.personales and any(CORREO.search(parte) for parte in textos):
+def revisar_textos(textos, terminos, sin_correos):
+    """Lo que no puede estar en ninguno de esos textos: el archivo en bruto y los valores ya interpretados de su cabecera."""
+    motivos = [motivo for parte in textos for motivo in privado(parte, terminos)]
+    if sin_correos and any(CORREO.search(parte) for parte in textos):
         motivos.append("contiene un correo")
     return list(dict.fromkeys(motivos))
+
+
+def revisar_contenido(ruta, texto, campos, terminos, original=None):
+    """`original` es el archivo tal como está escrito, si `texto` ya no tiene sus mismas líneas."""
+    return revisar_ocultos(original or texto) + revisar_textos([ruta, texto, *valores(campos)], terminos, terminos.personales)
 
 
 def sin_codigo(texto):
@@ -1117,12 +1120,14 @@ def revisar_cambios(publica, commit, terminos):
         else:
             contenido = git(publica, "cat-file", "blob", sha)
             try:
-                texto = contenido.decode()
+                texto = decodificar(contenido)
             except UnicodeDecodeError:
                 texto = "\0"
-            motivos += ["no es texto: no se puede comprobar"] if "\0" in texto else privado(texto, terminos)
-            if ruta.split("/")[0] in PUBLICADO and CORREO.search(texto):
-                motivos.append("contiene un correo")
+            if "\0" in texto:
+                motivos.append("no es texto: no se puede comprobar")
+            else:
+                textos = [texto, *valores(leer_cabecera(texto)[0])]
+                motivos += revisar_textos(textos, terminos, sin_correos=ruta.split("/")[0] in PUBLICADO)
         if modo == "120000":  # hacia dónde apunta puede ser privado, y en otro equipo llevaría a otro sitio
             motivos.append("es un enlace simbólico")
         fallos += [f"{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
