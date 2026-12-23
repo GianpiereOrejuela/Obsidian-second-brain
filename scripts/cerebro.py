@@ -327,9 +327,19 @@ def alias_de(enlace):
     return " " + " ".join(re.split(r"\\?\|", enlace[1], maxsplit=1)[1:]) + " "
 
 
-def sin_destinos(texto):
-    """Fuera URL y destinos de enlaces: citar la misma página o la misma nota no es copiar."""
-    return ENLACE.sub(alias_de, URL.sub(" ", texto))
+def escrito_en(enlace):
+    """Todo lo de un [[…]], sin el destino si es una nota o una fuente: enlazar lo mismo no es copiar."""
+    destino = re.split(r"\\?[|#]", enlace[1], maxsplit=1)[0]
+    es_nombre = re.fullmatch(rf"{SLUG}|{ID_VIDEO}", destino.strip())
+    return f" {enlace[1].removeprefix(destino) if es_nombre else enlace[1]} "
+
+
+def lecturas(texto):
+    """El texto sin URL, con lo que se lee de sus enlaces y con todo lo escrito en ellos.
+
+    Hacen falta las dos: lo que no se ve, metido en medio, partiría una frase que sí se lee.
+    """
+    return dict.fromkeys(URL.sub(" ", ENLACE.sub(texto_de, texto)) for texto_de in (alias_de, escrito_en))
 
 
 def partes_de(texto):
@@ -345,7 +355,7 @@ def partes_de(texto):
             # Los nombres de campo no son texto; una clave inventada, sí.
             inventadas = [clave for clave in campos if clave not in CAMPOS_NOTA and clave not in CAMPOS_FICHA]
             sueltas += valores([*inventadas, *campos.values()]) + re.findall(r"(?:^|\s)#(.*)", cabecera)
-    return [sin_destinos(parte) for parte in sueltas]
+    return [lectura for parte in sueltas for lectura in lecturas(parte)]
 
 
 def transcripcion(video):

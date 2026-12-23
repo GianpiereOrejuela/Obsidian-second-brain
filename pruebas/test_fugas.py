@@ -246,8 +246,33 @@ class Tramos(ConSecretos):
         self.pasa()
 
     def test_lo_que_se_lee_de_un_enlace_tambien_se_compara(self):
-        self.con_archivo("apuntes.md", f"Ver [[{VIDEO}|{FRASE}]].\n")
-        self.fuga("copia 8 o más palabras")
+        mitad, resto = FRASE.split(" siempre ")
+        casos = {
+            "alias.md": f"Ver [[{VIDEO}|{FRASE}]].\n",
+            "destino.md": f"Ver [[{FRASE}]].\n",
+            "seccion.md": f"Ver [[{VIDEO}#{FRASE}]].\n",
+            "seccion-con-alias.md": f"Ver [[reintentos#{FRASE}|esto]].\n",
+            "en-la-cabecera.md": f'---\ndice: "[[{FRASE}]]"\n---\n',
+            # Lo que no se ve, en medio, no parte la frase que sí se lee.
+            "partida.md": f"{mitad} [[reintentos#Otra sección|siempre {resto}]]\n",
+        }
+        for ruta, texto in casos.items():
+            self.escribir(ruta, texto)
+        self.confirmar("enlaces")
+        salida = self.bloquea("push detenido")
+        self.callado(salida)
+        for ruta in casos:
+            with self.subTest(ruta):
+                self.assertIn(f" {ruta}: copia 8 o más palabras", salida)
+
+    def test_enlazar_la_misma_nota_publica_no_es_copiar(self):
+        larga = "esperar-cada-vez-mas-antes-de-volver-a-llamar-al-servicio"
+        self.borrador(larga)
+        self.aprobar(larga)
+        enlaces = f"Ver [[{larga}]], [[{larga}#Pasos|los pasos]] y [[{VIDEO}|02:15]].\n"
+        self.borrador_privado("otra-nota-privada", privada(enlaces, title="Otra cosa"))
+        self.con_archivo("apuntes.md", enlaces)
+        self.pasa()
 
     def test_la_ficha_de_una_fuente_privada_cuenta_y_la_de_un_video_publico_no(self):
         reservado = "acta reservada del comité sobre la compra de los dos hornos nuevos"
