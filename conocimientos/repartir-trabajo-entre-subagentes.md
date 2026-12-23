@@ -17,12 +17,13 @@ alternativa_a: []
 fuentes:
 - '[[Bf7hfpItrDk|1:08:20]]'
 - '[[Bf7hfpItrDk|1:09:03]]'
+- '[[Bf7hfpItrDk|1:09:27]]'
 - '[[Bf7hfpItrDk|1:10:11]]'
 - '[[Bf7hfpItrDk|1:10:39]]'
 respaldo: oficial
 contrastado: https://code.claude.com/docs/en/sub-agents
-aprobado: 2026-12-22
-revisar: 2027-06-22
+aprobado: 2026-12-23
+revisar: 2027-06-23
 ---
 
 **Idea:** un subagente es un ayudante con su propia conversación. Hace su parte y te devuelve solo el resumen (1:08:20).
@@ -33,6 +34,13 @@ revisar: 2027-06-22
    `.claude/agents/<nombre>.md`, o en `~/.claude/agents/` para todos tus proyectos.
 3. Dale solo las herramientas que necesita (1:09:03). Con `tools: Read, Grep, Glob` puede revisar, pero no editar.
 4. En un mismo mensaje, di qué hace cada uno (1:10:11) y pide respuestas cortas.
+
+**Qué modelo darle a cada uno:** si no dices nada, usa el mismo que tu conversación. Cámbialo con `model` en su archivo:
+- `opus`: escribir código complejo o de varios pasos.
+- `sonnet`: tareas más ligeras y bien definidas. Cuesta menos que Opus. En el video lo usan para programar por tareas (1:09:03).
+- `haiku`: encargos pequeños y concretos (1:09:27).
+
+Para ver con qué modelo trabaja cada uno, `/tasks`.
 
 **Valores (documentación oficial, diciembre de 2026):**
 - Cada subagente gasta por su cuenta y del mismo límite que tú. En el video, 21.000 y 15.000 tokens (1:10:39).
