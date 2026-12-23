@@ -18,9 +18,10 @@ class Verificada(Cerebro):
 
     def comprobada(self, slug="reintentos", **cambios):
         """La verificación que habría dejado `verificar.py` para el borrador tal como está."""
-        datos = (self.repo / "borradores" / f"{slug}.md").read_bytes()
+        borrador = self.repo / "borradores" / f"{slug}.md"
         registro = {
-            "huella": hashlib.sha256(datos).hexdigest(),
+            "huella": hashlib.sha256(borrador.read_bytes()).hexdigest(),
+            "borrador": str(borrador.resolve()),
             "fecha": hoy().isoformat(),
             "documentos": [DOC],
             "recuento": {"documentacion": 3, "video": 1, "ficha": 1, "consejo": 4},

@@ -1252,10 +1252,13 @@ def leer_verificacion(slug):
     raise Rechazo("la verificación no se puede leer: repite verificar.py")
 
 
-def comprobada(slug, plan):
-    """El cuerpo del commit, si un segundo modelo dio hoy por buenos los mismos bytes del borrador."""
+def comprobada(raiz, slug, plan):
+    """El cuerpo del commit, si un segundo modelo dio hoy por buenos los mismos bytes de este borrador."""
     registro = leer_verificacion(slug)
     motivos = []
+    # La misma nota en la otra raíz se habría comprobado contra otras notas y otras fichas.
+    if registro.get("borrador") != str((raiz.carpeta / "borradores" / f"{slug}.md").resolve()):
+        motivos.append("la verificación es de otro borrador: repite verificar.py")
     if registro["huella"] != hashlib.sha256(plan["borrador"]).hexdigest():
         motivos.append("el borrador cambió desde la verificación: repite verificar.py")
     if registro["fecha"] != datetime.date.today().isoformat():
@@ -1299,7 +1302,7 @@ def aprobar(slug, huella_vista):
     plan = preparar(raiz, slug, terminos)
     mensaje = f"nota: {plan['titulo']}"
     if huella_vista is None:
-        mensaje += f"\n\n{comprobada(slug, plan)}"
+        mensaje += f"\n\n{comprobada(raiz, slug, plan)}"
     elif huella(raiz, plan["archivos"]) != huella_vista:
         raise Rechazo("la huella no coincide: algo cambió desde `mostrar`. Vuelve a mostrar y revisa")
     publicar(raiz, plan["archivos"], mensaje, plan["retirar"], terminos)

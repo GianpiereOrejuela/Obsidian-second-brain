@@ -17,7 +17,7 @@ import urllib.response
 from pathlib import Path
 from unittest import mock
 
-from base import CUERPO, VIDEO, Cerebro, ficha, hoy, nota
+from base import CUERPO, VIDEO, Cerebro, ficha, hoy, nota, nota_privada
 
 sys.path.insert(0, str(__import__("base").RAIZ / "scripts"))
 import extraer  # noqa: E402
@@ -157,6 +157,62 @@ class Verificar(Cerebro):
         return (self.base / "llamada.json").exists()
 
 
+class Raices(Verificar):
+    SLUG = "apunte-reservado"
+
+    def setUp(self):
+        super().setUp()
+        sellos = {"aprobado": hoy(), "revisar": hoy()}
+        self.escribir("conocimientos/nota-publica.md", nota("Apunte sobre el escaparate de la tienda.\n", **sellos))
+        self.escribir_privado("conocimientos/turno-de-noche.md", nota_privada(**sellos))
+        self.git_privado("add", "-A")
+        self.git_privado("commit", "-q", "-m", "apuntes")
+        self.escribir_privado("borradores/otro-apunte.md", nota_privada("Borrador sobre la caja fuerte.\n"))
+
+    def borrador_de_la_privada(self):
+        self.borrador_privado(self.SLUG, nota(CUERPO_LARGO, contrastado=DOC))
+
+    def apunta_a(self, raiz, slug):
+        self.assertEqual(self.registro(slug)["borrador"], str((raiz / "borradores" / f"{slug}.md").resolve()))
+
+    def test_un_borrador_publico_no_manda_nada_privado(self):
+        self.sale(0)
+        self.assertIn("escaparate", self.peticion())
+        for reservado in ("turno-de-noche", "libreta azul", "otro-apunte", "caja fuerte"):
+            self.assertNotIn(reservado, self.peticion())
+        self.apunta_a(self.repo, "reintentos")
+
+    def test_uno_privado_recibe_las_de_las_dos_y_se_publica_en_la_suya(self):
+        self.borrador_de_la_privada()
+        self.sale(0, self.SLUG)
+        for texto in ("escaparate", "libreta azul", "caja fuerte"):
+            self.assertIn(texto, self.peticion())
+        self.apunta_a(self.privada, self.SLUG)
+        aprobacion = self.cerebro("aprobar", self.SLUG, "--verificada")
+        self.assertEqual(aprobacion.returncode, 0, aprobacion.stderr)
+        self.assertIn(f"Publicada: privado/conocimientos/{self.SLUG}.md", aprobacion.stdout)
+        self.assertIn("Comprobada por un segundo modelo", self.git_privado("log", "-1", "--format=%B"))
+
+    def test_la_verificacion_de_un_borrador_no_vale_para_el_mismo_en_la_otra_raiz(self):
+        self.borrador(self.SLUG, nota(CUERPO_LARGO, contrastado=DOC))
+        self.sale(0, self.SLUG)
+        (self.repo / "borradores" / f"{self.SLUG}.md").unlink()
+        self.borrador_de_la_privada()
+        aprobacion = self.cerebro("aprobar", self.SLUG, "--verificada")
+        self.assertEqual(aprobacion.returncode, 1, aprobacion.stdout)
+        self.assertIn("la verificación es de otro borrador", aprobacion.stderr)
+
+    def test_un_borrador_publico_que_cita_una_fuente_privada_no_se_manda(self):
+        (self.datos / "trabajo" / VIDEO / "destino").write_text("privado\n", encoding="utf-8")
+        self.falta("cita una fuente privada")
+        self.assertFalse(self.llamo_al_modelo())
+
+    def test_un_nombre_en_las_dos_raices_no_se_comprueba(self):
+        self.escribir_privado("conocimientos/reintentos.md", nota_privada())
+        self.falta("está en las dos raíces")
+        self.assertFalse(self.llamo_al_modelo())
+
+
 class Consulta(Verificar):
     def test_el_modelo_no_tiene_herramientas_y_la_peticion_entra_por_la_entrada(self):
         self.sale(0)
@@ -231,6 +287,7 @@ class Juicio(Verificar):
             self.registro(),
             {
                 "huella": hashlib.sha256(datos).hexdigest(),
+                "borrador": str((self.repo / "borradores" / "reintentos.md").resolve()),
                 "fecha": datetime.date.today().isoformat(),
                 "documentos": [DOC],
                 "recuento": {"documentacion": 3, "video": 1, "ficha": 1, "consejo": 4},

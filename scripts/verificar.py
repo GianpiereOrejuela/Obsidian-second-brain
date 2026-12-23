@@ -592,17 +592,20 @@ def verificar(slug, docs, tope, entera=False):
     registro = cerebro.carpeta_de_datos() / "verificaciones" / f"{slug}.json"
     # Una comprobación que se queda a medias no puede dejar valiendo la anterior.
     registro.unlink(missing_ok=True)
-    publica, _ = cerebro.las_raices()
-    if fallos := cerebro.atajos(publica, cerebro.Terminos()):
+    publica, privada = cerebro.las_raices()
+    raiz = cerebro.raiz_de(publica, privada, "borradores", slug)
+    # Lo que se manda al modelo: a un borrador público no lo acompaña nada privado.
+    visibles = [publica, privada] if raiz.privada else [publica]
+    if fallos := [fallo for visible in visibles for fallo in cerebro.atajos(visible, cerebro.Terminos())]:
         raise Fallo("\n".join(fallos))
-    ruta = publica.carpeta / "borradores" / f"{slug}.md"
-    if not ruta.is_file():
-        raise Fallo(f"borradores/{slug}.md: no existe el borrador")
+    ruta = raiz.carpeta / "borradores" / f"{slug}.md"
     datos = ruta.read_bytes()
     texto = cerebro.decodificar(datos)
     campos = cerebro.leer_cabecera(texto)[0]
     if campos is None or cerebro.revisar_nota(campos, cerebro.Terminos(), borrador=True):
         raise Fallo(f"el borrador no cumple el formato: ejecuta antes cerebro.py validar {slug}")
+    if motivos := cerebro.revisar_fuentes(raiz, cerebro.videos_citados(campos)):
+        raise Fallo(f"{raiz.prefijo}borradores/{slug}.md: {motivos[0]}")
 
     contrastado = [] if campos["contrastado"] == cerebro.SOLO_FUENTE else [campos["contrastado"]]
     # Sin ninguna (una nota `solo-fuente` sin `--doc`) se comprueba solo contra el video y la ficha.
@@ -611,10 +614,10 @@ def verificar(slug, docs, tope, entera=False):
         raise Fallo("la documentación solo se baja por https://")
 
     videos = videos_de(texto, campos)
-    fichas = {video: ficha_de(publica, video) for video in videos}
+    fichas = {video: ficha_de(raiz, video) for video in videos}
     paginas = {url: documento(url) for url in urls}
     lineas = lineas_de(texto, campos)
-    otras = otras_notas([publica], slug, campos["tags"][0])
+    otras = otras_notas(visibles, slug, campos["tags"][0])
 
     def peticion_con(documentos):
         return peticion_de(lineas, documentos, fichas, otras, videos)
@@ -629,6 +632,7 @@ def verificar(slug, docs, tope, entera=False):
     ordenes = bool(respuesta["instrucciones_a_ia"])
     resultado = {
         "huella": hashlib.sha256(datos).hexdigest(),
+        "borrador": str(ruta.resolve()),
         "fecha": datetime.date.today().isoformat(),
         "documentos": urls,
         "recuento": recuento,
@@ -656,7 +660,7 @@ def informar(slug, juicios, recuento, avisos, ordenes, apartados):
 
 def main():
     analizador = argparse.ArgumentParser(description=__doc__)
-    analizador.add_argument("slug", help="el borrador de borradores/<slug>.md")
+    analizador.add_argument("slug", help="el borrador de borradores/<slug>.md, público o privado")
     analizador.add_argument("--doc", action="append", default=[], metavar="URL", help="documentación oficial, además")
     analizador.add_argument(
         "--entera", action="store_true", help="las páginas largas, enteras: sin elegir antes sus apartados"
