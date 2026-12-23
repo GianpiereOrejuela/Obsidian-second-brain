@@ -495,6 +495,80 @@ class Encargo(unittest.TestCase):
         self.assertEqual(obtenida, esperada)
 
 
+class Titulos(unittest.TestCase):
+    PAGINA = "<h1>Uno</h1><p>texto</p><h2><a href='#d'>Dos</a>\n <code>tres</code></h2><h6><div>Seis</div></h6><p># nada</p>"
+
+    def test_los_titulos_de_una_pagina_html_quedan_como_los_de_markdown(self):
+        self.assertEqual(verificar.a_texto(self.PAGINA), "# Uno\ntexto\n## Dos tres\n###### Seis\n# nada")
+
+    def test_sin_titulos_el_texto_es_el_de_siempre(self):
+        self.assertEqual(verificar.a_texto(self.PAGINA, titulos=False), "Uno\ntexto\nDos\ntres\nSeis\n# nada")
+
+    def test_un_titulo_sin_cerrar_no_junta_el_resto_de_la_pagina(self):
+        self.assertEqual(verificar.a_texto("<h2>Uno<p>dos</p><p>tres\ncuatro</p>"), "## Uno\ndos\ntres\ncuatro")
+
+    def test_lo_que_va_en_pre_es_un_bloque_de_codigo(self):
+        texto = verificar.a_texto("<h1>Uno</h1><pre># un comentario\nimport algo</pre><h2>Dos</h2>")
+        self.assertEqual(texto, "# Uno\n~~~~~\n# un comentario\nimport algo\n~~~~~\n## Dos")
+        self.assertEqual([trozo.titulos for trozo in verificar.trozos_de(texto)], [("Uno",), ("Uno", "Dos")])
+
+
+class Partir(unittest.TestCase):
+    def partir(self, texto):
+        trozos = verificar.trozos_de(texto)
+        self.assertEqual("".join(trozo.texto for trozo in trozos), texto, "se perdió o cambió texto")
+        return trozos
+
+    def test_los_numeros_son_los_medidos(self):
+        nombres = ("PAGINA_LARGA", "TROZO_MAXIMO", "APARTADOS_POR_LINEA", "NOMBRES_POR_APARTADO", "INICIO_APARTADO")
+        self.assertEqual([getattr(verificar, nombre) for nombre in nombres], [15_000, 3_000, 3, 6, 70])
+
+    def test_cada_trozo_sabe_sus_titulos_del_mas_general_al_suyo(self):
+        texto = "antes del primero\n\n# A\nuno\n## B\ndos\n### C ###\ntres\n## D\ncuatro\n#no es título\n###### E\n# F\n"
+        titulos = [trozo.titulos for trozo in self.partir(texto)]
+        self.assertEqual(titulos, [(), ("A",), ("A", "B"), ("A", "B", "C"), ("A", "D"), ("A", "D", "E"), ("F",)])
+
+    def test_una_almohadilla_dentro_de_un_bloque_de_codigo_no_es_un_titulo(self):
+        bloques = {
+            "con lenguaje": "```bash\n# comentario\n```",
+            "con virgulillas": "~~~\n# comentario\n~~~~",
+            "sangrado": "    ````\n# comentario\n    ````",
+            "no cierra una valla más corta": "````\n```\n# comentario\n````",
+            "no cierra la otra marca": "```\n~~~\n# comentario\n```",
+            "no cierra si lleva texto": "```\n``` así no\n# comentario\n```  ",
+        }
+        for nombre, bloque in bloques.items():
+            with self.subTest(nombre):
+                trozos = self.partir(f"# A\n{bloque}\n## B\nfin\n")
+                self.assertEqual([trozo.titulos for trozo in trozos], [("A",), ("A", "B")])
+
+    def test_tres_comillas_en_mitad_de_una_frase_no_abren_un_bloque(self):
+        trozos = self.partir("# A\n```corto``` es código en línea.\n## B\nfin\n")
+        self.assertEqual([trozo.titulos for trozo in trozos], [("A",), ("A", "B")])
+
+    def test_un_apartado_largo_se_parte_por_lineas_enteras(self):
+        fila = "| celda " + "x" * 90 + " |\n"
+        trozos = self.partir("# Tabla\n" + fila * 100)
+        self.assertGreater(len(trozos), 1)
+        for trozo in trozos:
+            self.assertEqual(trozo.titulos, ("Tabla",))
+            self.assertLessEqual(len(trozo.texto), verificar.TROZO_MAXIMO)
+            self.assertTrue(trozo.texto.endswith("\n"), "cortó una línea")
+
+    def test_tres_mil_justos_no_se_parten_y_uno_mas_si(self):
+        justo = "# A\n" + "b" * 1_000 + "\n" + "c" * (verificar.TROZO_MAXIMO - 1_005)
+        self.assertEqual(len(self.partir(justo)), 1)
+        self.assertEqual(len(self.partir(justo + "d")), 2)
+
+    def test_una_linea_sola_mas_larga_no_se_corta(self):
+        larga = "palabra " * 1_000 + "\n"
+        trozos = self.partir("# A\n" + larga + "corta\n")
+        self.assertEqual([trozo.texto for trozo in trozos], ["# A\n", larga, "corta\n"])
+
+    def test_no_pierde_lineas_en_blanco_ni_finales_de_windows(self):
+        self.assertEqual([t.titulos for t in self.partir("\n\n# A\r\nuno\r\n\r\n## B\r\ndos")], [("A",), ("A", "B")])
+
+
 class Peticion(unittest.TestCase):
     def test_pide_texto_antes_que_html_tambien_tras_una_redireccion(self):
         pedidas = []
