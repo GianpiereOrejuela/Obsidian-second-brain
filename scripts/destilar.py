@@ -186,9 +186,10 @@ def por_que_no_llega(puntos):
 
 
 def leer_intereses():
-    """Lo que la persona puso en intereses.md, o vacío si no lo tiene."""
+    """Lo que la persona puso en intereses.md, tal cual: los avisos dicen la línea. Vacío si no lo tiene o no dice nada."""
     try:
-        return cerebro.leer(cerebro.carpeta_de_datos() / "intereses.md").strip()
+        texto = cerebro.leer(cerebro.carpeta_de_datos() / "intereses.md")
+        return texto if texto.strip() else ""
     except FileNotFoundError:
         return ""
     except (OSError, UnicodeDecodeError) as error:

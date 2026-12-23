@@ -952,6 +952,7 @@ class Intereses(ConNotas):
         casos = {
             "en una línea": ("Cultivo.\n\nTrabajo para Zorro Violeta.\n", 3),
             "partida en dos": ("Cultivo.\nTrabajo para Zorro\nVioleta y más.\n", 3),
+            "tras líneas vacías": ("\n\nZorro Violeta", 3),
         }
         for nombre, (texto, linea) in casos.items():
             with self.subTest(nombre):
