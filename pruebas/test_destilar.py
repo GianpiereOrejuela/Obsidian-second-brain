@@ -3,6 +3,7 @@
 import datetime
 import json
 import math
+import re
 import shlex
 import subprocess
 import sys
@@ -1209,6 +1210,39 @@ class Gasto(Destilar):
         enviado = self.peticion_de_puntuar() + destilar.REGLAS_DE_PUNTUAR + self.llamadas("claude")[1]["argv"][-1]
         self.assertEqual(apunte["tokens"], math.ceil(len(enviado) / 2.5) + 4_000 + 2 * 200)
         self.assertEqual((apunte["orden"], apunte["medido"]), ("puntuar", False))
+
+    def test_la_primera_no_empieza_si_despues_no_cabe_puntuar(self):
+        largo = "Según Canal Inventado, espera cada vez más entre intentos. " * 15
+        self.guionizar(respuesta=respuesta(*[borrador(slug=f"nota-{n}", cuerpo=largo) for n in range(15)]))
+        anuncio = self.destilar().stderr
+        previsto = int(re.search(r"previstos ([\d.]+) tokens", anuncio).group(1).replace(".", ""))
+        propone, puntua = (apunte["tokens"] for apunte in self.apuntes())
+        # Lo medido puntuando 15 ideas fueron 10.900 tokens: se reserva algo más, y basta para lo que prevé la segunda.
+        self.assertGreater(previsto - propone, 10_900)
+        self.assertGreaterEqual(previsto - propone, puntua)
+
+        def con_tope(tope):
+            self.setUp()
+            self.guionizar(respuesta=respuesta(*[borrador(slug=f"nota-{n}", cuerpo=largo) for n in range(15)]))
+            return self.destilar(VIDEO, "--para", OBJETIVO, "--tope", str(tope))
+
+        justo = con_tope(previsto)
+        self.assertEqual(justo.returncode, 0, justo.stderr)
+        self.assertNotIn("no se pudieron puntuar", justo.stdout)
+        self.assertEqual(len(self.llamadas()), 2)
+        corto = con_tope(previsto - 1)
+        self.assertEqual(corto.returncode, 4, corto.stdout + corto.stderr)
+        self.assertIn(f"--tope {previsto} o más", corto.stderr)
+        self.assertEqual(self.llamadas(), [])
+
+    def test_unos_intereses_largos_cuentan_en_lo_que_se_reserva(self):
+        def previsto():
+            return int(re.search(r"previstos ([\d.]+) tokens", self.destilar().stderr).group(1).replace(".", ""))
+
+        cortos = previsto()
+        self.setUp()
+        (self.datos / "intereses.md").write_text("Cultivo tomates. " * 500, encoding="utf-8")
+        self.assertGreater(previsto() - cortos, 3_000)
 
     def test_con_el_tope_pasado_sale_con_cuatro_sin_consultar_y_tope_lo_sube(self):
         (self.datos / "gastos").mkdir()

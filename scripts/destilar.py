@@ -33,9 +33,10 @@ TOPE_LINEA = 300
 TOPE_SLUG = 80
 SIN_TILDES = str.maketrans("áéíóúäëïöüñ", "aeiouaeioun")  # lo único que se corrige solo en un slug
 MAX_BORRADORES = 15
-# Lo que ocupa cada idea en la respuesta: cuenta en la previsión del gasto.
-TOKENS_POR_IDEA = 1_200  # al proponerla
-TOKENS_POR_PUNTOS = 200  # al puntuarla
+# Lo que ocupa cada idea, para la previsión del gasto. Puntuar 15 costó, medido, hasta 10.900 tokens en total.
+TOKENS_POR_IDEA = 1_200  # al escribirla quien propone
+TOKENS_POR_RELEERLA = 600  # en la petición de quien puntúa
+TOKENS_POR_PUNTOS = 200  # al escribir sus puntos
 MAX_FOTOGRAMAS = 6
 RELACIONES_DE_IDEA = ("nueva", "amplia", "repetida")
 # Qué se guarda (FORMATO.md). La nota de corte y los criterios que vetan están para ajustarlos.
@@ -420,6 +421,13 @@ def peticion_de_puntos(pedidas, objetivo, intereses):
     )
 
 
+def prever_puntuar(objetivo, intereses):
+    """Los tokens de puntuar el tope de ideas. Se reservan antes de proponerlas, para no quedarse a medias."""
+    esquema = json.dumps(esquema_de_puntos(list(range(1, MAX_BORRADORES + 1))))
+    fijo = len(peticion_de_puntos([], objetivo, intereses)) + len(REGLAS_DE_PUNTUAR) + len(esquema)
+    return modelo.prever(fijo, 0) + MAX_BORRADORES * (TOKENS_POR_RELEERLA + TOKENS_POR_PUNTOS)
+
+
 def puntuar(pendientes, video, objetivo, intereses, tope):
     """{número: sus puntos}, según un modelo que no propuso las ideas."""
     pedidas = [
@@ -701,6 +709,7 @@ def destilar(video, para, tope):
         leidos=len(transcripcion),
         fotogramas=len(fotogramas),
         escritos=MAX_BORRADORES * TOKENS_POR_IDEA,
+        despues=prever_puntuar(objetivo, intereses),
     )
     if respuesta is None:
         raise Fallo(f"{OTRA_FORMA}: no se escribe nada")
