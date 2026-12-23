@@ -224,7 +224,8 @@ puede ocupar; la segunda vuelve a mirar el tope con su petición real. Ninguna p
 recortada.
 
 **Qué notas recibe.** De un borrador público, solo notas y borradores públicos; de uno [privado](#notas-privadas), los de las dos
-raíces. El registro dice en `borrador` la ruta real del que miró, y `aprobar --verificada` exige que sea ese.
+raíces. Un borrador público que cita una fuente privada no se comprueba: no se manda nada. El registro dice en `borrador` la ruta
+real del que miró, y `aprobar --verificada` exige que sea ese.
 
 ## Cómo se aprueba
 
@@ -247,9 +248,12 @@ otra nota enlaza la nota o una ficha que se iría con ella, se niega y dice cuá
 
 ## Notas privadas
 
-Para lo que nunca debe salir de tu equipo hay una segunda raíz, `privado/`, dentro de tu [carpeta de datos](#datos-locales). Tiene
-la misma forma que el repo (`conocimientos/`, `fuentes/`, `borradores/`, que su git ignora, e `INDICE.md`), su propio git sin
+Para lo que nunca debe llegar al repo público hay una segunda raíz, `privado/`, dentro de tu [carpeta de datos](#datos-locales).
+Tiene la misma forma que el repo (`conocimientos/`, `fuentes/`, `borradores/`, que su git ignora, e `INDICE.md`), su propio git sin
 remoto y las mismas órdenes. La crea `bash scripts/preparar.sh`, que además enlaza `privado` en el repo para verla desde Obsidian.
+
+**Privada no quiere decir que no salga del equipo:** `verificar.py` manda al modelo el borrador privado, sus fichas y las notas
+privadas de su mismo tema, igual que manda las públicas.
 
 La raíz vale solo si es la raíz de su propio git, no tiene remotos, y su ruta real no está dentro del repo público ni lo contiene.
 Si falta o no vale, **toda** orden sobre notas se niega, también las que no tocan nada privado: que falte no significa que no haya
