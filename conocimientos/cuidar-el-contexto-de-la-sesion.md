@@ -16,13 +16,14 @@ complementa:
 alternativa_a: []
 fuentes:
 - '[[Bf7hfpItrDk|08:11]]'
+- '[[Bf7hfpItrDk|22:00]]'
 - '[[Bf7hfpItrDk|24:45]]'
 - '[[Bf7hfpItrDk|25:06]]'
 - '[[Bf7hfpItrDk|26:15]]'
 respaldo: oficial
 contrastado: https://code.claude.com/docs/en/best-practices
-aprobado: 2026-12-22
-revisar: 2027-06-22
+aprobado: 2026-12-23
+revisar: 2027-06-23
 ---
 
 **Idea:** cada mensaje vuelve a enviar toda la conversación. Una sesión con tareas mezcladas cuesta más y distrae al agente.
@@ -37,8 +38,11 @@ revisar: 2027-06-22
 - La mayoría de los modelos actuales admite 1 millón de tokens. El video, de febrero, muestra 200 mil.
 - Claude Code resume solo antes de llenarse: quedarse sin espacio es raro. Lo que se nota es el gasto.
 - `/compact` en una sesión larga también gasta, porque lee la conversación entera.
+- En los planes de pago, `/usage` también reparte el gasto reciente entre skills, subagentes y cada servidor MCP.
 
 **Errores comunes:**
+- Buscar qué herramienta gasta de más en el contador que sale mientras trabaja (22:00). Solo cuenta lo que Claude escribe en ese turno,
+  no lo que lee. Para eso está `/usage`.
 - Corregir una tercera vez lo mismo. Tras dos intentos fallidos, `/clear` y un encargo mejor escrito.
 - Creer que `/clear` borra la conversación para siempre: se recupera con `/resume`.
 - Tener conectados servidores MCP que no usas: cada uno ocupa contexto.
