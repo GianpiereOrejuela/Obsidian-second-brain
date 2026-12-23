@@ -62,6 +62,8 @@ Trucos» vale «según Ana Inventada» y no «según Ana»; un guion sin espacio
 2. La que **puntúa**, sin herramientas, recibe esas ideas, menos las repetidas y las rechazadas por su formato, y las compara
    entre sí. No ve el video ni escribe notas. Si no queda ninguna idea, no se hace.
 
+La primera no empieza si en el tope de gasto del video no caben las dos.
+
 El código suma y decide.
 
 | Criterio | 0 | 1 | 2 |
