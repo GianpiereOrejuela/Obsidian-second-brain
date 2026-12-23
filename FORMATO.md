@@ -293,11 +293,18 @@ Mira cada commit que sube, aunque uno posterior lo borre, y sus avisos no repite
   pegados no cuenta), en contenido, rutas, mensajes, autores, ramas o etiquetas. Cuentan los de hoy y los de todo el historial del
   git privado, aunque la nota ya se haya retirado;
 - un tramo de 8 palabras seguidas de una nota o un borrador privado, de su historial, o del texto de una fuente privada
-  (`trabajo/<id>/transcript.md`, `texto.md` y su ficha). Se compara el cuerpo y cada texto de la cabecera por separado, sin URL,
-  destinos de enlaces `[[…]]` (lo que se lee tras `|`, sí) ni nombres de campo: dos notas que citan la misma página no son una
-  copia. Un tramo que ya está en una rama remota conocida no cuenta: ya era público;
+  (`trabajo/<id>/transcript.md`, `texto.md`, su ficha y cada texto de sus listas `ideas/<id>/*.json`, aunque de ella ya solo quede
+  esa carpeta). Se compara el cuerpo y cada texto de la cabecera por separado, sin URL ni nombres de campo: dos notas que citan la
+  misma página no son una copia. Un tramo que ya está en una rama remota conocida no cuenta: ya era público;
 - un correo en `conocimientos/`, `fuentes/` o `INDICE.md`;
-- una raíz privada que falte o no valga.
+- una raíz privada que falte o no valga, o algo privado que no se pueda leer o no tenga la forma esperada.
+
+De un enlace `[[…]]` solo se ignora el destino, y solo si es el nombre de una nota o el id de una fuente: enlazar la misma nota o
+citar el mismo video no es copiar. Lo que va tras `#` o tras `|`, y cualquier otro destino, es texto y se compara.
+
+Nombres, claves, correos y tu lista privada se buscan en el archivo tal como está escrito y, además, en los valores ya interpretados
+de su cabecera YAML: ahí un escape (`"\x74arifa"`) se lee como la letra que esconde. Una cabecera que no se puede interpretar se mira
+solo tal como está escrita.
 
 Los controles de nombres y de tramos se pasan también al `validar`, `mostrar` y `aprobar` una nota pública, con su título y su
 mensaje de commit: así se ve antes de tener un commit que rehacer.
