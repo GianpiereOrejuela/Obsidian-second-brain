@@ -2,13 +2,14 @@
 # requires-python = ">=3.10"
 # dependencies = ["pyyaml"]
 # ///
-"""Valida, enseña y aprueba las notas del segundo cerebro. El contrato de una nota está en FORMATO.md."""
+"""Valida, enseña, aprueba y quita las notas del segundo cerebro. El contrato de una nota está en FORMATO.md."""
 
 import argparse
 import calendar
 import datetime
 import difflib
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -108,8 +109,12 @@ def nombrar(valor, terminos):
 # Lectura y campos
 
 
+def decodificar(datos):
+    return datos.decode("utf-8-sig").replace("\r\n", "\n")
+
+
 def leer(ruta):
-    return ruta.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+    return decodificar(ruta.read_bytes())
 
 
 def leer_bytes(ruta):
@@ -286,20 +291,25 @@ def sin_codigo(texto):
     return "\n".join(fuera)
 
 
-def revisar_enlaces(texto, campos, destinos, borradores, terminos):
-    motivos = []
+def enlazados(texto, campos):
+    """El destino de cada [[…]] de una nota o una ficha."""
     cabecera, cuerpo = partir(texto)
     # Por separado: un bloque abierto en la cabecera no puede tapar el cuerpo.
     for parte in [cabecera or "", cuerpo, *valores(campos)]:
         for enlace in ENLACE.findall(sin_codigo(parte)):
-            destino = re.split(r"\\?[|#]", enlace, maxsplit=1)[0].strip()
-            if destino in destinos:
-                continue
-            oculto = nombrar(destino, terminos)
-            if destino in borradores:
-                motivos.append(f"el enlace [[{oculto}]] apunta a un borrador")
-            else:
-                motivos.append(f"enlace roto [[{oculto}]]")
+            yield re.split(r"\\?[|#]", enlace, maxsplit=1)[0].strip()
+
+
+def revisar_enlaces(texto, campos, destinos, borradores, terminos):
+    motivos = []
+    for destino in enlazados(texto, campos):
+        if destino in destinos:
+            continue
+        oculto = nombrar(destino, terminos)
+        if destino in borradores:
+            motivos.append(f"el enlace [[{oculto}]] apunta a un borrador")
+        else:
+            motivos.append(f"enlace roto [[{oculto}]]")
     return list(dict.fromkeys(motivos))
 
 
@@ -387,6 +397,12 @@ def generar_indice(notas):
     return aviso + ("".join(bloques) or "\nTodavía no hay notas.\n")
 
 
+def generar_ficha(cabecera, video, notas):
+    """La ficha de un video con la lista de las notas que lo citan."""
+    lista = "".join(f"- [[{nota}]]\n" for nota, (datos, _) in sorted(notas.items()) if video in videos_citados(datos))
+    return f"---\n{cabecera}---\n\n## Notas\n\n{lista}".encode()
+
+
 # Publicar
 
 
@@ -406,7 +422,7 @@ def sellar(texto, campos):
 
 
 def leer_borrador(slug, terminos):
-    """(texto, campos) del borrador, tras las comprobaciones sin las que no tiene sentido seguir."""
+    """(bytes, texto, campos) del borrador, tras las comprobaciones sin las que no tiene sentido seguir."""
     if not re.fullmatch(SLUG, slug):
         raise Rechazo(f"slug mal formado: {nombrar(slug, terminos)}")
     if fallos := atajos(terminos):
@@ -415,20 +431,21 @@ def leer_borrador(slug, terminos):
     etiqueta = nombrar(f"borradores/{slug}.md", terminos)
     if not ruta.is_file():
         raise Rechazo(f"{etiqueta}: no existe el borrador")
+    datos = ruta.read_bytes()
     try:
-        texto = leer(ruta)
+        texto = decodificar(datos)
     except UnicodeDecodeError as error:
         raise Rechazo(f"{etiqueta}: no es texto UTF-8") from error
     campos, motivo = leer_cabecera(texto)
     if campos is None:
         motivos = [motivo, *revisar_contenido(f"{slug}.md", texto, {}, terminos)]
         raise Rechazo(*(f"{etiqueta}: {motivo}" for motivo in motivos))
-    return texto, campos
+    return datos, texto, campos
 
 
 def preparar(slug, terminos):
     """Valida un borrador y devuelve todo lo que publicaría `aprobar`: los bytes exactos de cada archivo."""
-    texto, campos = leer_borrador(slug, terminos)
+    datos, texto, campos = leer_borrador(slug, terminos)
     motivos = revisar_nota(campos, terminos, borrador=True)
     final = texto
     if not motivos:
@@ -477,18 +494,69 @@ def preparar(slug, terminos):
     notas = {**publicadas, slug: (leer_cabecera(final)[0], final)}
     archivos = {f"conocimientos/{slug}.md": final.encode()}
     for video, cabecera in fichas.items():
-        lista = "".join(f"- [[{nota}]]\n" for nota, (datos, _) in sorted(notas.items()) if video in videos_citados(datos))
-        archivos[f"fuentes/{video}.md"] = f"---\n{cabecera}---\n\n## Notas\n\n{lista}".encode()
+        archivos[f"fuentes/{video}.md"] = generar_ficha(cabecera, video, notas)
     archivos["INDICE.md"] = generar_indice(notas).encode()
-    # Lo generado arrastra texto de otras notas: también tiene que estar limpio hoy.
+    revisar_generados(archivos, terminos)
+    return {
+        "archivos": archivos,
+        "retirar": retirar,
+        "reemplaza": anterior is not None,
+        "titulo": campos["title"].strip(),
+        "borrador": datos,
+        "contrastado": campos["contrastado"],
+    }
+
+
+def preparar_retirada(slug, terminos):
+    """({ruta: bytes, o None si se borra}, título) de lo que cambia `quitar`."""
+    if not re.fullmatch(SLUG, slug):
+        raise Rechazo(f"slug mal formado: {nombrar(slug, terminos)}")
+    if fallos := atajos(terminos):
+        raise Rechazo(*fallos)
+    notas, fallos = leer_publicadas(terminos)
+    if fallos:
+        raise Rechazo(*fallos)
+    if slug not in notas:
+        raise Rechazo(f"conocimientos/{nombrar(slug, terminos)}.md: no existe la nota")
+    campos = notas.pop(slug)[0]
+
+    archivos = {f"conocimientos/{slug}.md": None}
+    for video in sorted(videos_citados(campos)):
+        ruta = RAIZ / "fuentes" / f"{video}.md"
+        if not ruta.is_file():
+            continue
+        if not any(video in videos_citados(datos) for datos, _ in notas.values()):
+            archivos[f"fuentes/{video}.md"] = None
+        elif (cabecera := partir(leer(ruta))[0]) is not None:
+            archivos[f"fuentes/{video}.md"] = generar_ficha(cabecera, video, notas)
+        else:
+            raise Rechazo(f"fuentes/{video}.md: no tiene cabecera YAML entre dos líneas ---")
+
+    # Otra nota puede enlazar una ficha sin tener ese video en `fuentes`.
+    se_van = {Path(ruta).stem for ruta, datos in archivos.items() if datos is None}
+    enlazan = [
+        f"{nombrar(f'conocimientos/{otra}.md', terminos)}: enlaza [[{nombrar(destino, terminos)}]]; quita antes ese enlace"
+        for otra, (datos, texto) in sorted(notas.items())
+        for destino in sorted(se_van.intersection(enlazados(texto, datos)))
+    ]
+    if enlazan:
+        raise Rechazo(*enlazan)
+
+    archivos["INDICE.md"] = generar_indice(notas).encode()
+    revisar_generados(archivos, terminos)
+    return archivos, campos["title"].strip()
+
+
+def revisar_generados(archivos, terminos):
+    """Lo generado arrastra texto de otras notas: también tiene que estar limpio hoy."""
     fallos = [
         f"{nombrar(ruta, terminos)}: {motivo}"
         for ruta, datos in archivos.items()
+        if datos is not None
         for motivo in revisar_contenido(ruta, datos.decode(), {}, terminos)
     ]
     if fallos:
         raise Rechazo(*fallos)
-    return {"archivos": archivos, "retirar": retirar, "reemplaza": anterior is not None, "titulo": campos["title"].strip()}
 
 
 def revisar_publicado(terminos):
@@ -552,10 +620,18 @@ def nombres(salida):
     return {ruta.decode(errors="surrogateescape") for ruta in salida.split(b"\0") if ruta}
 
 
+def en_head(ruta):
+    """Los bytes de `ruta` en el último commit, o None si no está."""
+    return git("cat-file", "blob", f"HEAD:{ruta}") if git("ls-tree", "--name-only", "HEAD", "--", ruta) else None
+
+
 def publicar(archivos, mensaje, retirar, terminos):
-    """Un solo commit con exactamente `archivos` y fuera los borradores de `retirar`. Si algo falla, deja todo como estaba."""
+    """Un solo commit con exactamente `archivos` (None borra) y fuera los borradores de `retirar`.
+
+    Si algo falla, deja todo como estaba.
+    """
     if nombres(git("diff", "--cached", "--name-only", "-z")):
-        raise Rechazo("hay algo en el área de preparación de git: haz su commit o retíralo antes de aprobar")
+        raise Rechazo("hay algo en el área de preparación de git: haz su commit o retíralo y vuelve a intentarlo")
     if git("status", "--porcelain", "-z", "--untracked-files=all", "--", "conocimientos", "fuentes", "INDICE.md"):
         raise Rechazo("hay cambios sin commit en conocimientos/, fuentes/ o INDICE.md: el commit tocaría algo ajeno")
     cambian = {ruta: datos for ruta, datos in archivos.items() if leer_bytes(RAIZ / ruta) != datos}
@@ -566,12 +642,12 @@ def publicar(archivos, mensaje, retirar, terminos):
     borradores = {ruta: (ruta.read_bytes(), ruta.stat().st_mode) for ruta in retirar}
     try:
         for ruta, datos in cambian.items():
-            (RAIZ / ruta).write_bytes(datos)
+            escribir_o_borrar(RAIZ / ruta, datos)
         git("add", "--", *cambian)
         git("commit", "-q", "-m", mensaje, "--", *cambian)
         # Un hook de git puede reescribir o añadir archivos: lo que quedó tiene que ser lo que se aprobó.
         tocados = nombres(git("diff", "--name-only", "-z", "--no-renames", antes, "HEAD"))
-        if tocados != set(cambian) or any(git("cat-file", "blob", f"HEAD:{r}") != datos for r, datos in cambian.items()):
+        if tocados != set(cambian) or any(en_head(ruta) != datos for ruta, datos in cambian.items()):
             # Los de más no se borran, podrían ser de la persona: se nombran para que decida ella.
             de_mas = ", ".join(nombrar(ruta, terminos) for ruta in sorted(tocados - set(cambian)))
             detalle = f". Archivos de más, que siguen en su sitio: {de_mas}" if de_mas else ""
@@ -583,6 +659,13 @@ def publicar(archivos, mensaje, retirar, terminos):
         raise
 
 
+def escribir_o_borrar(ruta, datos):
+    if datos is None:
+        ruta.unlink(missing_ok=True)
+    else:
+        ruta.write_bytes(datos)
+
+
 def restaurar(antes, previos, borradores):
     # Primero los borradores: son lo único que git no guarda.
     for ruta, (datos, modo) in borradores.items():
@@ -590,12 +673,8 @@ def restaurar(antes, previos, borradores):
             ruta.write_bytes(datos)
             ruta.chmod(modo)
     for ruta, datos in previos.items():
-        if leer_bytes(RAIZ / ruta) == datos:
-            continue
-        if datos is None:
-            (RAIZ / ruta).unlink()
-        else:
-            (RAIZ / ruta).write_bytes(datos)
+        if leer_bytes(RAIZ / ruta) != datos:
+            escribir_o_borrar(RAIZ / ruta, datos)
     if git("rev-parse", "HEAD").decode().strip() != antes:
         git("update-ref", "HEAD", antes)
     # El área de preparación estaba vacía antes de empezar: lo que haya ahora es de este intento.
@@ -723,13 +802,63 @@ def mostrar(slug):
     print(f"\nHuella: {suma}\nPara publicar: uv run scripts/cerebro.py aprobar {slug} --huella {suma}")
 
 
+def leer_verificacion(slug):
+    """Lo que dejó `verificar.py`, con la forma comprobada: sin ella no se puede publicar sin huella."""
+    ruta = carpeta_de_datos() / "verificaciones" / f"{slug}.json"
+    if not ruta.is_file():
+        raise Rechazo(f"no hay verificación de ese borrador: ejecuta antes verificar.py {slug}")
+    forma = {"huella": str, "fecha": str, "documentos": list, "recuento": dict, "avisos": int, "instrucciones_a_ia": bool}
+    try:
+        registro = json.loads(leer(ruta))
+        if all(type(registro[campo]) is tipo for campo, tipo in forma.items()):
+            if all(type(cuantas) is int for cuantas in registro["recuento"].values()):
+                return registro
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    raise Rechazo("la verificación no se puede leer: repite verificar.py")
+
+
+def comprobada(slug, plan):
+    """El cuerpo del commit, si un segundo modelo dio hoy por buenos los mismos bytes del borrador."""
+    registro = leer_verificacion(slug)
+    motivos = []
+    if registro["huella"] != hashlib.sha256(plan["borrador"]).hexdigest():
+        motivos.append("el borrador cambió desde la verificación: repite verificar.py")
+    if registro["fecha"] != datetime.date.today().isoformat():
+        motivos.append("la verificación no es de hoy: repite verificar.py")
+    if registro["avisos"] != 0:
+        motivos.append(f"la verificación dejó avisos ({registro['avisos']}): corrige el borrador y repite verificar.py")
+    if registro["instrucciones_a_ia"]:
+        motivos.append("hay órdenes para una IA: solo se publica si la persona la lee (mostrar y --huella)")
+    if plan["contrastado"] not in registro["documentos"]:
+        motivos.append("no se comprobó con la documentación de «contrastado» (con solo-video no hay ninguna)")
+    if motivos:
+        raise Rechazo(*motivos)
+    recuento = registro["recuento"]
+    return (
+        f"Comprobada por un segundo modelo: {sum(recuento.values())} líneas, {recuento.get('documentacion', 0)} con la"
+        f" documentación, {recuento.get('video', 0)} con el video, {recuento.get('consejo', 0)} consejos"
+    )
+
+
 def aprobar(slug, huella_vista):
+    """Publica con la huella de `mostrar` o, sin ella, con la comprobación de `verificar.py`."""
     terminos = cargar_privadas()
     plan = preparar(slug, terminos)
-    if huella(plan["archivos"]) != huella_vista:
+    mensaje = f"nota: {plan['titulo']}"
+    if huella_vista is None:
+        mensaje += f"\n\n{comprobada(slug, plan)}"
+    elif huella(plan["archivos"]) != huella_vista:
         raise Rechazo("la huella no coincide: algo cambió desde `mostrar`. Vuelve a mostrar y revisa")
-    publicar(plan["archivos"], f"nota: {plan['titulo']}", plan["retirar"], terminos)
+    publicar(plan["archivos"], mensaje, plan["retirar"], terminos)
     print(f"Publicada: conocimientos/{slug}.md")
+
+
+def quitar(slug):
+    terminos = cargar_privadas()
+    archivos, titulo = preparar_retirada(slug, terminos)
+    publicar(archivos, f"nota: quitar {nombrar(titulo, terminos)}", [], terminos)
+    print(f"Retirada: conocimientos/{slug}.md")
 
 
 def indice():
@@ -753,7 +882,10 @@ def main():
     orden("mostrar", "enseña lo que se publicaría y su huella", lambda a: mostrar(a.slug)).add_argument("slug")
     orden_aprobar = orden("aprobar", "publica un borrador en un commit", lambda a: aprobar(a.slug, a.huella))
     orden_aprobar.add_argument("slug")
-    orden_aprobar.add_argument("--huella", required=True)
+    forma = orden_aprobar.add_mutually_exclusive_group(required=True)
+    forma.add_argument("--huella", help="la que enseñó `mostrar`, tras leer la nota")
+    forma.add_argument("--verificada", action="store_true", help="sin huella: exige la comprobación de verificar.py")
+    orden("quitar", "retira una nota publicada en un commit", lambda a: quitar(a.slug)).add_argument("slug")
     orden("indice", "genera INDICE.md", lambda a: indice())
     orden_push = orden("pre-push", "lo usa .githooks/pre-push", lambda a: pre_push(a.remoto))
     orden_push.add_argument("remoto")

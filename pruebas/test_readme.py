@@ -57,13 +57,27 @@ class Ordenes(unittest.TestCase):
         for destino in re.findall(r"\]\((?!https?://)([^)#]+)", TEXTO):
             self.assertTrue((RAIZ / destino).exists(), destino)
 
+    def test_explica_el_riesgo_de_publicar_sin_preguntar(self):
+        seccion = " ".join(TEXTO.split("## Cómo se comprueba una nota")[1].split("\n## ")[0].split())
+        for texto in (
+            "segundo modelo",
+            "cada cita",
+            "No es infalible",
+            "leerlas antes",
+            "uv run scripts/cerebro.py quitar <slug>",
+            "historial de git",
+            "push",
+        ):
+            self.assertIn(texto, seccion)
+
     def test_cuenta_como_usarlo_y_lo_que_no_esta_probado(self):
         for texto in ("/aprender", "privadas.txt", "--global", "conocimientos.base", "YT_DLP", "Desinstalar", "MIT", "CC BY 4.0"):
             self.assertIn(texto, TEXTO)
         self.assertNotIn("En construcción", TEXTO)
         sin_probar = TEXTO.split("## Lo que no está probado")[1].split("\n## ")[0]
-        for texto in ("macOS", "sin subtítulos", "Obsidian"):
-            self.assertIn(texto, sin_probar)
+        self.assertIn("macOS", sin_probar)
+        for probado in ("sin subtítulos", "Obsidian"):
+            self.assertNotIn(probado, sin_probar)
 
 
 class EmpezarDeCero(Cerebro):
