@@ -31,6 +31,7 @@ class Ampliar(Cerebro):
         documentos = [DOC] if f"contrastado: {DOC}" in texto else []
         registro = {
             "huella": hashlib.sha256(texto.encode()).hexdigest(),
+            "borrador": str((self.repo / "borradores" / "reintentos.md").resolve()),
             "fecha": hoy().isoformat(),
             "documentos": documentos,
             "recuento": {"video": 1},

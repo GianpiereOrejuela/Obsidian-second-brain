@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Prepara esta máquina para aprender de videos. Se puede repetir: solo hace lo que falte.
+# También crea la raíz de las notas privadas y su enlace `privado` en el repo (FORMATO.md).
 # Uso: bash scripts/preparar.sh [--si] [--audio] [--global]
 # Con --global, además enlaza las skills del repo para usarlas desde cualquier proyecto.
 # Sale con 0 si queda listo, 1 si no se hizo algo y 2 si falta un programa.
@@ -45,23 +46,69 @@ if [ "$faltan" = si ]; then
     exit 2
 fi
 
+# Desde un hook de git, o con GIT_DIR puesto, `git -C` iría a ese otro repositorio.
+for variable in $(git rev-parse --local-env-vars); do
+    unset "$variable"
+done
+
 raiz=$(cd "$(dirname "$0")/.." && pwd -P)
 datos=${APRENDER_DIR:-$HOME/.local/share/aprender}
 datos=${datos/#\~/$HOME}
 config=$datos/config/yt-dlp/config
 claudetube=$datos/claudetube
 privadas=$datos/privadas.txt
+privada=$datos/privado
+atajo=$raiz/privado
 
 # Un enlace a un worktree secundario se queda roto al borrarlo: solo se enlaza desde la copia principal.
-if [ "$global" = si ] && git -C "$raiz" rev-parse --git-dir >/dev/null 2>&1; then
+es_worktree() {
+    git -C "$raiz" rev-parse --git-dir >/dev/null 2>&1 || return 1
+    local propio comun
     propio=$(git -C "$raiz" rev-parse --absolute-git-dir)
     comun=$(cd "$raiz" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
-    [ "$propio" = "$comun" ] ||
-        morir "$raiz es un worktree de git: usa --global desde la copia principal del repo. No se cambió nada."
+    [ "$propio" != "$comun" ]
+}
+if [ "$global" = si ] && es_worktree; then
+    morir "$raiz es un worktree de git: usa --global desde la copia principal del repo. No se cambió nada."
 fi
+
+# La ruta real de algo que quizá aún no existe: la de la carpeta más cercana que sí, más el resto.
+fisica() {
+    local ruta=$1 resto=
+    while [ ! -d "$ruta" ]; do
+        resto=/${ruta##*/}$resto
+        ruta=$(dirname "$ruta")
+    done
+    echo "$(cd "$ruta" && pwd -P)$resto"
+}
+
+# El control de las notas privadas: no hay ningún sitio al que se puedan subir.
+gancho_privado() {
+    cat <<'FIN'
+#!/usr/bin/env bash
+echo "Estas notas son privadas y no se suben a ningún sitio. Este control, de scripts/preparar.sh, se niega siempre." >&2
+exit 1
+FIN
+}
+
+# poner_control <raíz>
+poner_control() {
+    mkdir -p "$1/.git/hooks"
+    gancho_privado >"$1/.git/hooks/pre-push"
+    chmod 700 "$1/.git/hooks/pre-push"
+    # Que un core.hooksPath global no lo deje sin efecto.
+    git -C "$1" config core.hooksPath .git/hooks
+}
 
 # Primero se mira todo y no se toca nada: así se puede decir qué se va a hacer.
 plan=()
+pendiente=no
+
+# avisar <mensaje>: algo que no se va a hacer; al final no se da por listo.
+avisar() {
+    echo "Aviso: $1" >&2
+    pendiente=si
+}
 
 carpeta=no
 if [ ! -d "$datos" ] || [ -z "$(find "$datos/." -prune -perm 700)" ]; then
@@ -124,8 +171,48 @@ else
     fi
 fi
 
+# La raíz privada vale si es lo que exige `raices.py`: su propio git, sin remotos y fuera del repo.
+estado=vale
+control=no
+real=$(fisica "$privada")
+if [[ "$real/" == "$raiz"/* || "$raiz/" == "$real"/* ]]; then
+    estado=mal
+    avisar "$privada queda dentro del repo (o el repo dentro de ella) y ahí no puede haber notas privadas. Cambia APRENDER_DIR."
+elif [ ! -e "$privada" ] && [ ! -L "$privada" ]; then
+    estado=nueva
+    plan+=("crear privado/, para las notas privadas, con su propio git sin remoto y sin subirlas a ningún sitio")
+elif [ ! -d "$privada/.git" ] || [ -L "$privada/.git" ] ||
+    [ ! "$(git -C "$privada" rev-parse --show-toplevel 2>/dev/null)" -ef "$privada" ] ||
+    [ -n "$(git -C "$privada" remote)" ]; then
+    estado=mal
+    avisar "ya hay algo en $privada que no es la raíz de las notas privadas (su propio git, sin remotos): no lo toco."
+else
+    gancho=$privada/.git/hooks/pre-push
+    actual=$(git -C "$privada" config --get core.hooksPath || true)
+    if { [ -n "$actual" ] && [ "$actual" != .git/hooks ]; } ||
+        { [ -e "$gancho" ] && { [ ! -x "$gancho" ] || [ "$(cat "$gancho")" != "$(gancho_privado)" ]; }; }; then
+        avisar "$privada tiene otro control antes del push y no lo cambio: comprueba que de ahí no se pueda subir nada."
+    elif [ -z "$actual" ] || [ ! -e "$gancho" ]; then
+        control=si
+        plan+=("poner en privado/ el control que se niega a subirlas")
+    fi
+fi
+
+unir=no
+if [ "$estado" != mal ]; then
+    if es_worktree; then
+        echo "Aviso: $raiz es un worktree de git: el enlace «privado» se crea desde la copia principal." >&2
+    elif [ -L "$atajo" ] && [ "$atajo" -ef "$privada" ]; then
+        :
+    elif [ -e "$atajo" ] || [ -L "$atajo" ]; then
+        avisar "ya hay algo en $atajo que no es el enlace a las notas privadas y no lo piso: muévelo y repite."
+    else
+        unir=si
+        plan+=("enlazar $atajo a privado/, para verlas desde Obsidian")
+    fi
+fi
+
 enlazar=()
-ocupadas=no
 if [ "$global" = si ]; then
     destino_skills=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills
     for skill in "$raiz"/.claude/skills/*/; do
@@ -135,8 +222,7 @@ if [ "$global" = si ]; then
         if [ -L "$enlace" ] && [ "$enlace" -ef "$skill" ]; then
             continue
         elif [ -e "$enlace" ] || [ -L "$enlace" ]; then
-            ocupadas=si
-            echo "Aviso: ya hay algo en $enlace y no lo piso. Esa skill queda sin enlazar: muévelo y repite." >&2
+            avisar "ya hay algo en $enlace y no lo piso. Esa skill queda sin enlazar: muévelo y repite."
         else
             enlazar+=("$skill")
             plan+=("enlazar $enlace a la skill de este repo, para usarla desde cualquier proyecto")
@@ -150,13 +236,13 @@ avisar_lista() {
     fi
 }
 
-# acabar <mensaje>: con alguna skill sin enlazar no se da por listo.
+# acabar <mensaje>: con algo sin hacer no se da por listo.
 acabar() {
-    if [ "$ocupadas" = no ]; then
+    if [ "$pendiente" = no ]; then
         echo "$1"
     fi
     avisar_lista
-    if [ "$ocupadas" = si ]; then
+    if [ "$pendiente" = si ]; then
         exit 1
     fi
     exit 0
@@ -213,9 +299,12 @@ if [ "$ajuste" = si ]; then
     echo '--js-runtimes node' >>"$config"
 fi
 
+# Lo que se monta aparte y solo se pone en su sitio si sale entero.
+temporal=
+trap '[ -z "$temporal" ] || rm -rf "$temporal"' EXIT
+
 if [ "$clon" = nuevo ]; then
     temporal=$datos/.claudetube.nuevo.$$
-    trap 'rm -rf "$temporal"' EXIT
     git clone -q "$CLAUDETUBE_URL" "$temporal" && git -C "$temporal" checkout -q --detach "$CLAUDETUBE_COMMIT" ||
         morir "no se pudo clonar claudetube en su commit: revisa la red y repite."
     mv "$temporal" "$claudetube"
@@ -231,6 +320,30 @@ if [ "$lista" = si ]; then
 # Se buscan tal cual: «Cliente Ficticio» y «cliente-ficticio» van en dos líneas.
 # Mientras no haya ninguna palabra, no se puede publicar ninguna nota.
 FIN
+fi
+
+if [ "$estado" = nueva ]; then
+    temporal=$datos/.privado.nuevo.$$
+    mkdir "$temporal"
+    git init -q "$temporal"
+    mkdir "$temporal/conocimientos" "$temporal/fuentes" "$temporal/borradores"
+    echo 'borradores/' >"$temporal/.gitignore"
+    # Tal como lo escribe `cerebro.py` cuando no hay notas.
+    printf '# Índice\n\n<!-- Lo genera scripts/cerebro.py. No se edita a mano. -->\n\nTodavía no hay notas.\n' >"$temporal/INDICE.md"
+    # Sin identidad configurada no habría commits: sirve cualquiera, porque no salen de aquí.
+    git -C "$temporal" config --get user.name >/dev/null || git -C "$temporal" config user.name "Notas privadas"
+    git -C "$temporal" config --get user.email >/dev/null || git -C "$temporal" config user.email privado@localhost
+    poner_control "$temporal"
+    git -C "$temporal" add -A && git -C "$temporal" commit -q -m inicio ||
+        morir "no se pudo hacer el primer commit de las notas privadas (el motivo está arriba)."
+    chmod 700 "$temporal"
+    mv "$temporal" "$privada"
+elif [ "$control" = si ]; then
+    poner_control "$privada"
+fi
+
+if [ "$unir" = si ]; then
+    ln -s "$real" "$atajo"
 fi
 
 if [ "$whisper" = si ]; then

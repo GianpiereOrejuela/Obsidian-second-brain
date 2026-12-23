@@ -13,7 +13,7 @@ import unittest
 import yaml
 
 from base import nota
-from falsos import RAIZ, Maquina
+from falsos import RAIZ, Maquina, raiz_privada
 
 sys.path.insert(0, str(RAIZ / "scripts"))
 import cerebro  # noqa: E402
@@ -89,6 +89,7 @@ class Destilar(Maquina):
         (self.trabajo / "ficha.json").write_text(json.dumps(ficha), encoding="utf-8")
         (self.trabajo / "video.json").write_text(json.dumps({"duracion": 4000, "origen": "audio"}), encoding="utf-8")
         (self.datos / "privadas.txt").write_text("zorro violeta\n", encoding="utf-8")
+        raiz_privada(self.datos / "privado")
         self.borradores = self.repo / "borradores"
 
     def destilar(self, *args):
@@ -1332,10 +1333,45 @@ class Fallos(Destilar):
         self.falla(1, "extraer.py")
 
     def test_un_id_o_un_objetivo_que_no_valen(self):
-        for args in (["../x", "--para", "algo"], [VIDEO, "--para", "  "]):
+        for args in (["../x", "--para", "algo"], ["..", "--para", "algo"], ["", "--para", "algo"], [VIDEO, "--para", "  "]):
             with self.subTest(args=args):
                 self.assertEqual(self.destilar(*args).returncode, 1)
         self.assertEqual(self.llamadas(), [])
+
+
+class FuentePrivada(Destilar):
+    """Todavía no se estudian: se niega antes de leerla, consultar o escribir, también al rescatar."""
+
+    def cerrar(self):
+        for ruta in self.trabajo.glob("*.*"):
+            ruta.chmod(0)
+            self.addCleanup(ruta.chmod, 0o600)
+
+    def se_niega(self, *args):
+        antes = self.llamadas(), self.escritos(), self.listas()
+        resultado = self.destilar(*args)
+        self.assertEqual(resultado.returncode, 2, resultado.stdout + resultado.stderr)
+        self.assertIn("privada", resultado.stderr)
+        self.assertNotIn("Traceback", resultado.stderr)
+        self.assertEqual((self.llamadas(), self.escritos(), self.listas()), antes)
+
+    def test_destilar_una_fuente_privada(self):
+        (self.trabajo / "destino").write_text("privado\n", encoding="utf-8")
+        self.cerrar()
+        self.se_niega()
+        self.assertEqual(self.llamadas(), [])
+
+    def test_rescatar_una_idea_de_una_fuente_que_ahora_es_privada(self):
+        self.guionizar(respuesta=respuesta(borrador()), puntos={"1": puntos(util=0)})
+        self.bien()
+        self.assertEqual(self.escritos(), [])
+        (self.trabajo / "destino").write_text("privado\n", encoding="utf-8")
+        self.se_niega("--rescatar", "1", "--", VIDEO)
+
+    def test_una_fuente_que_no_es_un_video_es_privada(self):
+        carpeta = self.datos / "trabajo" / "manual-interno-2026"
+        carpeta.mkdir()
+        self.se_niega("manual-interno-2026", "--para", OBJETIVO)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ import os
 import shutil
 import unittest
 
-from falsos import RAIZ, Maquina
+from falsos import INDICE_VACIO, RAIZ, Maquina
 
 COMMIT = "1c4c890b337b22e1133f7219d280e9fdd4a3f6f8"
 SKILLS = ("aprender", "conocimientos")
@@ -80,6 +80,14 @@ class Preparar(Maquina):
 
     def descargas(self):
         return [ll for ll in self.llamadas() if ll["programa"] == "uv" or "clone" in ll["argv"] or "checkout" in ll["argv"]]
+
+    def worktree(self):
+        quien = ["-c", "user.name=Persona de Prueba", "-c", "user.email=persona@example.com"]
+        otro = self.base / "otro"
+        for orden in (["add", "-A"], [*quien, "commit", "-qm", "inicio"], ["worktree", "add", "-q", str(otro)]):
+            resultado = self.correr([self.real, *orden])
+            self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        return otro
 
 
 class Requisitos(Preparar):
@@ -201,6 +209,159 @@ class YaHabiaAlgo(Preparar):
         self.assertIn("mis-hooks", resultado.stderr)
 
 
+class NotasPrivadas(Preparar):
+    """La raíz privada y su enlace en el repo."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copy(RAIZ / ".gitignore", self.repo)
+        self.privada = self.datos / "privado"
+        self.enlace = self.repo / "privado"
+
+    def en_privada(self, *args):
+        resultado = self.correr([self.real, "-C", str(self.privada), *args])
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        return resultado.stdout
+
+    def deja_como_estaba(self, ruta, motivo):
+        """Sale con 1, lo dice, no lo da por listo y lo que había en `ruta` sigue igual, también en la segunda vuelta."""
+        antes = os.readlink(ruta) if ruta.is_symlink() else self.foto(ruta) if ruta.is_dir() else ruta.read_bytes()
+        for vuelta in (1, 2):
+            resultado = self.preparar("--si")
+            self.assertEqual(resultado.returncode, 1, f"vuelta {vuelta}: {resultado.stdout}{resultado.stderr}")
+            self.assertIn(motivo, resultado.stderr)
+            self.assertNotIn("Listo", resultado.stdout)
+            self.assertNotIn("Todo listo", resultado.stdout)
+        despues = os.readlink(ruta) if ruta.is_symlink() else self.foto(ruta) if ruta.is_dir() else ruta.read_bytes()
+        self.assertEqual(despues, antes)
+
+    def test_lo_anuncia_y_sin_un_si_no_la_crea(self):
+        resultado = self.preparar(entrada="n\n")
+        for texto in ("notas privadas", str(self.enlace)):
+            self.assertIn(texto, resultado.stdout)
+        self.assertFalse(self.datos.exists())
+        self.assertFalse(self.enlace.is_symlink())
+
+    def test_la_crea_con_su_git_sin_remoto_y_un_primer_commit(self):
+        self.listo()
+        self.assertEqual(self.privada.stat().st_mode & 0o777, 0o700)
+        for carpeta in ("conocimientos", "fuentes", "borradores"):
+            self.assertTrue((self.privada / carpeta).is_dir(), carpeta)
+        self.assertEqual(self.en_privada("remote"), "")
+        self.assertEqual(len(self.en_privada("log", "--format=%H").split()), 1)
+        self.assertEqual((self.privada / ".gitignore").read_text(encoding="utf-8"), "borradores/\n")
+        self.assertEqual((self.privada / "INDICE.md").read_text(encoding="utf-8"), INDICE_VACIO)
+        self.assertEqual([r.name for r in self.datos.glob(".privado*")], [])
+        # `cerebro.py` la da por buena y no cambiaría nada de ella.
+        (self.datos / "privadas.txt").write_text("zorro violeta\n", encoding="utf-8")
+        resultado = self.script("cerebro.py", "indice")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertEqual(self.en_privada("status", "--porcelain"), "")
+
+    def test_el_enlace_apunta_a_ella_y_git_lo_ignora(self):
+        self.listo()
+        self.assertTrue(self.enlace.is_symlink())
+        self.assertEqual(self.enlace.resolve(), self.privada.resolve())
+        estado = self.correr([self.real, "status", "--porcelain", "--untracked-files=all"]).stdout.splitlines()
+        self.assertEqual([linea for linea in estado if linea.endswith("privado")], [])
+        self.assertIn("/privado", (RAIZ / ".gitignore").read_text(encoding="utf-8").splitlines())
+
+    def test_no_deja_subir_nada_ni_con_hooks_globales(self):
+        general = self.base / "gitconfig"
+        general.write_text(f"[core]\n\thooksPath = {self.base / 'sin-hooks'}\n", encoding="utf-8")
+        self.entorno["GIT_CONFIG_GLOBAL"] = str(general)
+        self.listo()
+        destino = self.base / "destino.git"
+        self.correr([self.real, "init", "-q", "--bare", str(destino)])
+        resultado = self.correr([self.real, "-C", str(self.privada), "push", str(destino), "HEAD:main"])
+        self.assertNotEqual(resultado.returncode, 0, resultado.stdout)
+        self.assertIn("son privadas", resultado.stderr)
+        self.assertEqual(self.correr([self.real, "-C", str(destino), "for-each-ref"]).stdout, "")
+
+    def test_repetirlo_no_cambia_nada(self):
+        self.listo()
+        antes, destino = self.foto(self.privada), os.readlink(self.enlace)
+        resultado = self.preparar()
+        self.assertEqual(resultado.returncode, 0, resultado.stdout + resultado.stderr)
+        self.assertIn("Todo listo", resultado.stdout)
+        self.assertEqual(self.foto(self.privada), antes)
+        self.assertEqual(os.readlink(self.enlace), destino)
+
+    def test_no_toca_lo_que_no_es_una_raiz_privada(self):
+        ajeno = self.base / "ajeno"
+        ajeno.mkdir()
+
+        def con_remoto():
+            self.correr([self.real, "init", "-q", str(self.privada)])
+            self.correr([self.real, "-C", str(self.privada), "remote", "add", "origin", str(ajeno)])
+
+        casos = {
+            "carpeta sin git": lambda: (self.privada.mkdir(), (self.privada / "nota.md").write_text("mía", encoding="utf-8")),
+            "archivo": lambda: self.privada.write_text("mío", encoding="utf-8"),
+            "con remoto": con_remoto,
+            "enlace a otra carpeta": lambda: self.privada.symlink_to(ajeno),
+            "enlace roto": lambda: self.privada.symlink_to(self.base / "no existe"),
+        }
+        for caso, ocupar in casos.items():
+            with self.subTest(caso):
+                shutil.rmtree(self.datos, ignore_errors=True)
+                self.datos.mkdir(mode=0o700)
+                ocupar()
+                self.deja_como_estaba(self.privada, str(self.privada))
+                self.assertFalse(self.enlace.is_symlink())
+
+    def test_no_pisa_lo_que_ya_se_llama_privado_en_el_repo(self):
+        casos = {
+            "carpeta": lambda: self.enlace.mkdir(),
+            "archivo": lambda: self.enlace.write_text("mío", encoding="utf-8"),
+            "enlace a otro sitio": lambda: self.enlace.symlink_to(self.base),
+        }
+        for caso, ocupar in casos.items():
+            with self.subTest(caso):
+                ocupar()
+                self.deja_como_estaba(self.enlace, str(self.enlace))
+                self.assertTrue((self.privada / ".git").is_dir())
+                if self.enlace.is_dir() and not self.enlace.is_symlink():
+                    self.enlace.rmdir()
+                else:
+                    self.enlace.unlink()
+
+    def test_pone_el_control_si_falta_y_no_cambia_uno_ajeno(self):
+        self.listo()
+        control = self.privada / ".git" / "hooks" / "pre-push"
+        nuestro = control.read_text(encoding="utf-8")
+        control.unlink()
+        self.assertIn("se niega a subirlas", self.listo().stdout)
+        self.assertEqual(control.read_text(encoding="utf-8"), nuestro)
+        control.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        self.deja_como_estaba(control, "otro control")
+
+    def test_desde_un_worktree_no_crea_el_enlace(self):
+        otro = self.worktree()
+        resultado = self.correr(["bash", str(otro / "scripts" / "preparar.sh"), "--si"], cwd=otro)
+        self.assertEqual(resultado.returncode, 0, resultado.stdout + resultado.stderr)
+        self.assertIn("worktree", resultado.stderr)
+        self.assertTrue((self.privada / ".git").is_dir())
+        for copia in (otro, self.repo):
+            self.assertFalse((copia / "privado").is_symlink(), copia)
+
+    def test_no_la_crea_dentro_del_repo(self):
+        for datos in (self.repo / "datos", self.repo):
+            with self.subTest(datos=datos.name):
+                self.entorno["APRENDER_DIR"] = str(datos)
+                resultado = self.preparar("--si")
+                self.assertEqual(resultado.returncode, 1, resultado.stdout + resultado.stderr)
+                self.assertIn("dentro del repo", resultado.stderr)
+                self.assertFalse((datos / "privado").exists())
+
+    def test_un_git_dir_heredado_no_lo_lleva_al_repo_publico(self):
+        self.entorno["GIT_DIR"] = str(self.repo / ".git")
+        self.listo()
+        del self.entorno["GIT_DIR"]
+        self.assertEqual(len(self.en_privada("log", "--format=%H").split()), 1)
+        self.assertNotEqual(self.correr([self.real, "rev-parse", "--verify", "HEAD"]).returncode, 0)
+
+
 class ExtraDeYtDlp(Preparar):
     """La versión fijada puede estar instalada sin el componente que usa node."""
 
@@ -311,14 +472,6 @@ class Global(Preparar):
         shutil.rmtree(self.repo / ".git")
         self.listo("--global")
         self.assertEnlazada("conocimientos")
-
-    def worktree(self):
-        quien = ["-c", "user.name=Persona de Prueba", "-c", "user.email=persona@example.com"]
-        otro = self.base / "otro"
-        for orden in (["add", "-A"], [*quien, "commit", "-qm", "inicio"], ["worktree", "add", "-q", str(otro)]):
-            resultado = self.correr([self.real, *orden])
-            self.assertEqual(resultado.returncode, 0, resultado.stderr)
-        return otro
 
     def test_desde_un_worktree_secundario_se_niega_sin_tocar_nada(self):
         otro = self.worktree()

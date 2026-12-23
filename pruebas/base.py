@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 import yaml
+from falsos import raiz_privada
 
 RAIZ = Path(__file__).resolve().parent.parent
 CACHE_UV = subprocess.run(["uv", "cache", "dir"], capture_output=True, text=True, check=True).stdout.strip()
@@ -66,6 +67,16 @@ def nota(cuerpo=CUERPO, atribuir=True, **cambios):
     return f"---\n{cabecera}---\n\n{cuerpo}"
 
 
+def nota_privada(cuerpo="El turno de noche apunta cada corte en la libreta azul del mostrador.\n", **cambios):
+    """Sin los textos de las notas públicas de prueba: si no, cada pública sería una copia de esta."""
+    propios = {
+        "para_que": "Saber cuánto cuesta de verdad cada entrega de gas.",
+        "cuando_usar": "Antes de pedir otro depósito para el almacén del norte.",
+        "cuando_no": "Si la compra ya está cerrada por contrato hasta junio.",
+    }
+    return nota(cuerpo, **{**propios, **cambios})
+
+
 def ficha(titulo="Cómo reintentar sin molestar", canal=CANAL):
     return (
         f"---\ntitle: {titulo}\ncanal: {canal}\nfecha: 2026-01-02\n"
@@ -105,8 +116,39 @@ class Cerebro(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Persona de Prueba")
         self.git("config", "user.email", "persona@example.com")
+        self.privada = self.datos / "privado"
+        raiz_privada(self.privada)
         self.cerebro("indice")
         self.confirmar("inicio")
+
+    # La raíz privada
+
+    def escribir_privado(self, ruta, texto):
+        destino = self.privada / ruta
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(texto, encoding="utf-8")
+        return destino
+
+    def git_privado(self, *args):
+        return self.git("-C", str(self.privada), *args)
+
+    def borrador_privado(self, slug="plan-secreto", texto=None, con_ficha=True):
+        self.escribir_privado(f"borradores/{slug}.md", nota_privada() if texto is None else texto)
+        if con_ficha and not (self.privada / "fuentes" / f"{VIDEO}.md").exists():
+            self.escribir_privado(f"borradores/fuentes/{VIDEO}.md", ficha())
+
+    def aprobar_privado(self, slug="plan-secreto"):
+        self.borrador_privado(slug)
+        return self.aprobar(slug)
+
+    def estado_privado(self):
+        """Lo mismo que `estado`, de la raíz privada."""
+        archivos = {
+            str(ruta.relative_to(self.privada)): ruta.read_bytes()
+            for ruta in self.privada.rglob("*")
+            if ruta.is_file() and ".git" not in ruta.relative_to(self.privada).parts
+        }
+        return self.git_privado("rev-parse", "HEAD"), self.git_privado("ls-files", "--stage"), archivos
 
     # Archivos y datos locales
 

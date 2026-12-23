@@ -12,6 +12,7 @@ sys.path.insert(0, str(RAIZ / "scripts"))
 import cerebro  # noqa: E402
 
 CARPETAS = {"Notas": "conocimientos", "Por tipo": "conocimientos", "Por revisar": "conocimientos", "Borradores": "borradores"}
+CARPETAS["Privadas"] = "privado/conocimientos"  # el enlace a la raíz privada
 
 
 def condiciones(filtro):

@@ -1,5 +1,6 @@
 """Una máquina de mentira: HOME y datos temporales, y programas falsos que apuntan cómo los llamaron."""
 
+import functools
 import json
 import os
 import shutil
@@ -10,8 +11,39 @@ import unittest
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-# Lo único real que ven las pruebas además de git: las utilidades que usa un script de consola.
-BASICOS = ("bash", "cat", "chmod", "dirname", "find", "grep", "ln", "mkdir", "mv", "rm", "tail")
+GIT = shutil.which("git")
+# Lo único real que ven las pruebas: git y las utilidades que usa un script de consola.
+BASICOS = ("bash", "cat", "chmod", "dirname", "find", "git", "grep", "ln", "mkdir", "mv", "rm", "tail")
+# Como lo escribe `cerebro.py` cuando no hay notas.
+INDICE_VACIO = "# Índice\n\n<!-- Lo genera scripts/cerebro.py. No se edita a mano. -->\n\nTodavía no hay notas.\n"
+
+
+@functools.cache
+def _plantilla_privada():
+    """Se monta una vez por proceso: cada prueba la copia, sin volver a llamar a git."""
+    temporal = tempfile.TemporaryDirectory()
+    carpeta = Path(temporal.name)
+    entorno = {"PATH": os.environ["PATH"], "HOME": temporal.name, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    for nombre in ("conocimientos", "fuentes", "borradores"):
+        (carpeta / nombre).mkdir()
+    (carpeta / ".gitignore").write_text("borradores/\n", encoding="utf-8")
+    (carpeta / "INDICE.md").write_text(INDICE_VACIO, encoding="utf-8")
+    ordenes = (
+        ["init", "-q", "-b", "main"],
+        ["config", "user.name", "Persona de Prueba"],
+        ["config", "user.email", "persona@example.com"],
+        ["add", "-A"],
+        ["commit", "-q", "-m", "inicio"],
+    )
+    for orden in ordenes:
+        subprocess.run([GIT, "-C", temporal.name, *orden], env=entorno, check=True, capture_output=True)
+    return temporal
+
+
+def raiz_privada(carpeta):
+    """La raíz privada tal como la deja `preparar.sh`: su propio git, sin remotos y con un primer commit."""
+    shutil.copytree(_plantilla_privada().name, carpeta)
+
 
 # Cabecera común de los programas falsos: apuntan la llamada y leen de `guion.json` qué deben hacer.
 COMUN = """#!{python}

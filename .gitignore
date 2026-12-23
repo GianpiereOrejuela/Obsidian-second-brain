@@ -1,5 +1,7 @@
 # Lo que sale de un video y aún no está aprobado
 borradores/
+# El enlace a las notas privadas. Sin barra final: con ella git no ignora un enlace.
+/privado
 
 # Ajustes personales de Obsidian y de Claude Code
 .obsidian/

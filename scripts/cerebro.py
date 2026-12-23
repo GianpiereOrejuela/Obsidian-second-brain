@@ -10,19 +10,25 @@ import datetime
 import difflib
 import hashlib
 import json
-import os
 import re
-import subprocess
 import sys
 import unicodedata
 from pathlib import Path
+from typing import NamedTuple
 
 import yaml
 
+from raices import ID_VIDEO, PRIVADO, Rechazo, cambios, carpeta_de_datos, destino_de, git, material_privado, objetos
+from raices import raiz_privada, raiz_publica, valores
+
+# El código y CATALOGO.md, comunes a las dos raíces. Las notas están donde diga la raíz que se pase.
 RAIZ = Path(__file__).resolve().parent.parent
 CARPETAS = ("borradores", "conocimientos", "fuentes")
 MAX_LINEAS = 80
 TRAMO_COPIADO = 12
+TRAMO_PRIVADO = 8  # de lo privado se repite menos: una fuga no tiene arreglo
+PUBLICADO = ("conocimientos", "fuentes", "INDICE.md")  # lo que en una raíz lleva notas publicadas
+URL = re.compile(r"(?:\b[a-z][a-z0-9+.-]*://|\bwww\.)[^\s<>\"'\])]+", re.I)
 PALABRAS_ENTRE = 4  # las que caben entre «según» y el canal en una atribución
 # Lo que puede separar dos palabras de una atribución: un signo que corta la frase, no. El guion bajo es cursiva en Markdown.
 SIN_CORTE = r"(?:[^\w.,;:!?]|_)"
@@ -37,7 +43,6 @@ POR_UNIR = re.compile(rf"^ {{0,3}}#{{1,6}}[ \t]+{TITULO_POR_UNIR}[ \t]*#*[ \t]*$
 
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 ENTRADA_DE_CATALOGO = re.compile(rf"^- `({SLUG})`:", re.M)
-ID_VIDEO = r"[A-Za-z0-9_-]{11}"
 FUENTE = re.compile(rf"\[\[({ID_VIDEO})\|(?:\d{{2}}|\d{{1,2}}:[0-5]\d):[0-5]\d\]\]")
 ENLACE = re.compile(r"\[\[(.*?)\]\]")
 # Un bloque de código puede ir en una cita o en una lista. El código en línea se mira línea a línea: ante la duda, es un enlace.
@@ -63,11 +68,19 @@ CLAVES = {
 }
 
 
-class Rechazo(Exception):
-    """Lo que impide seguir: una línea por fallo."""
-
-
 # Qué es privado
+
+
+class Terminos(NamedTuple):
+    """Lo que no puede aparecer en las notas de una raíz."""
+
+    lista: tuple = ()  # (línea, texto aplanado) de privadas.txt
+    personales: bool = True  # correos y rutas de /home: en la raíz privada pueden estar
+    nombres: re.Pattern | None = None  # los de la raíz privada, como palabra entera
+    tramos: frozenset = frozenset()  # palabras seguidas de lo privado que aún no son públicas
+
+
+EN_PRIVADA = Terminos(personales=False)
 
 
 def sin_acentos(texto):
@@ -78,10 +91,6 @@ def sin_acentos(texto):
 
 def aplanar(texto):
     return " ".join(sin_acentos(texto).split())
-
-
-def carpeta_de_datos():
-    return Path(os.environ.get("APRENDER_DIR") or "~/.local/share/aprender").expanduser()
 
 
 def cargar_privadas():
@@ -98,14 +107,23 @@ def cargar_privadas():
 
 
 def privado(texto, terminos):
-    """Por qué `texto` no puede salir de este equipo. Los motivos nunca incluyen el valor hallado."""
+    """Por qué `texto` no puede estar en una nota de esa raíz. Los motivos nunca incluyen el valor hallado."""
     motivos = [f"contiene una clave ({nombre})" for nombre, patron in CLAVES.items() if patron.search(texto)]
-    if any(nombre.rstrip(".-") not in HOME_GENERICOS for nombre in RUTA_HOME.findall(texto)):
+    if terminos.personales and any(nombre.rstrip(".-") not in HOME_GENERICOS for nombre in RUTA_HOME.findall(texto)):
         motivos.append("contiene una ruta de /home con un nombre real")
     plano = aplanar(texto)
     motivos += [
-        f"contiene una palabra de la lista privada (línea {n} de privadas.txt)" for n, termino in terminos if termino in plano
+        f"contiene una palabra de la lista privada (línea {n} de privadas.txt)"
+        for n, termino in terminos.lista
+        if termino in plano
     ]
+    if terminos.nombres:
+        lineas = sin_acentos(texto).split("\n")
+        if donde := next((n for n, linea in enumerate(lineas, 1) if terminos.nombres.search(linea)), None):
+            sufijo = f" (línea {donde})" if len(lineas) > 1 else ""
+            motivos.append(f"nombra una nota o una fuente privada{sufijo}")
+    if terminos.tramos and any(tramos(parte, TRAMO_PRIVADO) & terminos.tramos for parte in partes_de(texto)):
+        motivos.append(f"copia {TRAMO_PRIVADO} o más palabras seguidas de algo privado")
     return motivos
 
 
@@ -116,7 +134,8 @@ def es_oculto(letra):
 
 def nombrar(valor, terminos):
     """Para los mensajes: un nombre o destino privado, o con caracteres ocultos, no se repite."""
-    callar = privado(valor, terminos) or CORREO.search(valor) or any(map(es_oculto, valor))
+    correo = terminos.personales and CORREO.search(valor)
+    callar = privado(valor, terminos) or correo or any(map(es_oculto, valor))
     return "«oculto»" if callar else valor
 
 
@@ -158,6 +177,18 @@ def leer_cabecera(texto):
     if len(claves) != len(set(claves)):
         return None, "campo repetido en la cabecera"
     return campos, None
+
+
+def textos_de_cabecera(texto):
+    """Cada texto de la cabecera ya interpretado, o None si no se puede interpretar. Sin cabecera, ninguno.
+
+    Salen de los sucesos de YAML y no de los campos montados: así no se escapa ningún tipo, etiqueta ni campo repetido.
+    """
+    try:
+        sucesos = list(yaml.parse(partir(texto)[0] or "", Loader=yaml.SafeLoader))
+    except (yaml.YAMLError, ValueError, OverflowError):  # los dos últimos, por un escape fuera de Unicode
+        return None
+    return [suceso.value for suceso in sucesos if isinstance(suceso, yaml.ScalarEvent)]
 
 
 def es_linea(valor):
@@ -284,23 +315,50 @@ def videos_citados(campos):
 # Contenido: privacidad, enlaces y copia
 
 
-def valores(dato):
-    """Los textos ya interpretados de una cabecera: un escape de YAML no debe esconder nada."""
-    if isinstance(dato, dict):
-        dato = [*dato.keys(), *dato.values()]
-    if isinstance(dato, list):
-        return [texto for elemento in dato for texto in valores(elemento)]
-    return [dato] if isinstance(dato, str) else []
-
-
 def palabras(texto):
     limpio = MARCA_DE_TIEMPO.sub(" ", sin_acentos(texto)).replace("'", "").replace("’", "")
     return re.findall(r"[^\W_]+", limpio)
 
 
-def tramos(texto):
+def tramos(texto, largo):
     lista = palabras(texto)
-    return {tuple(lista[i : i + TRAMO_COPIADO]) for i in range(len(lista) - TRAMO_COPIADO + 1)}
+    return {tuple(lista[i : i + largo]) for i in range(len(lista) - largo + 1)}
+
+
+def alias_de(enlace):
+    """Lo que se lee de un [[…]]: lo que va tras `|`, o nada."""
+    return " " + " ".join(re.split(r"\\?\|", enlace[1], maxsplit=1)[1:]) + " "
+
+
+def escrito_en(enlace):
+    """Todo lo de un [[…]], sin el destino si es una nota o una fuente: enlazar lo mismo no es copiar."""
+    destino = re.split(r"\\?[|#]", enlace[1], maxsplit=1)[0]
+    es_nombre = re.fullmatch(rf"{SLUG}|{ID_VIDEO}", destino.strip())
+    return f" {enlace[1].removeprefix(destino) if es_nombre else enlace[1]} "
+
+
+def lecturas(texto):
+    """El texto sin URL, con lo que se lee de sus enlaces y con todo lo escrito en ellos.
+
+    Hacen falta las dos: lo que no se ve, metido en medio, partiría una frase que sí se lee.
+    """
+    return dict.fromkeys(URL.sub(" ", ENLACE.sub(texto_de, texto)) for texto_de in (alias_de, escrito_en))
+
+
+def partes_de(texto):
+    """Lo que se compara por separado con lo privado: el cuerpo, cada texto de la cabecera y sus comentarios."""
+    texto = texto.removeprefix("\ufeff").replace("\r\n", "\n")
+    cabecera, cuerpo = partir(texto)
+    sueltas = [cuerpo]
+    if cabecera is not None:
+        textos = textos_de_cabecera(texto)
+        if textos is None:
+            sueltas.append(cabecera)
+        else:
+            # Los nombres de campo no son texto; una clave inventada, sí.
+            sueltas += [parte for parte in textos if parte not in CAMPOS_NOTA and parte not in CAMPOS_FICHA]
+            sueltas += re.findall(r"(?:^|\s)#(.*)", cabecera)
+    return [lectura for parte in sueltas for lectura in lecturas(parte)]
 
 
 def transcripcion(video):
@@ -327,14 +385,18 @@ def revisar_ocultos(texto):
     return [f"línea {n}: carácter oculto U+{ord(letra):04X}" for n, letra in dict.fromkeys(hallados)]
 
 
-def revisar_contenido(ruta, texto, campos, terminos, original=None):
-    """`original` es el archivo tal como está escrito, si `texto` ya no tiene sus mismas líneas."""
-    textos = [ruta, texto, *valores(campos)]
-    motivos = revisar_ocultos(original or texto)
-    motivos += [motivo for parte in textos for motivo in privado(parte, terminos)]
-    if any(CORREO.search(parte) for parte in textos):
+def revisar_textos(texto, terminos, sin_correos, ruta=""):
+    """Lo que no puede estar en un archivo: ni en su nombre, ni tal como está escrito, ni en su cabecera ya interpretada."""
+    textos = [ruta, texto, *(textos_de_cabecera(texto) or [])]
+    motivos = [motivo for parte in textos for motivo in privado(parte, terminos)]
+    if sin_correos and any(CORREO.search(parte) for parte in textos):
         motivos.append("contiene un correo")
     return list(dict.fromkeys(motivos))
+
+
+def revisar_contenido(ruta, texto, terminos, original=None):
+    """`original` es el archivo tal como está escrito, si `texto` ya no tiene sus mismas líneas."""
+    return revisar_ocultos(original or texto) + revisar_textos(texto, terminos, terminos.personales, ruta)
 
 
 def sin_codigo(texto):
@@ -381,14 +443,14 @@ def revisar_enlaces(texto, campos, destinos, borradores, terminos):
 
 def revisar_copia(texto, campos, videos):
     """(videos copiados, videos sin transcripción con la que comparar)."""
-    propios = [tramos(parte) for parte in [texto, *valores(campos)]]
+    propios = [tramos(parte, TRAMO_COPIADO) for parte in [texto, *valores(campos)]]
     copiados, sin_transcripcion = [], []
     for video in sorted(videos):
         hablado = transcripcion(video)
         if hablado is None:
             sin_transcripcion.append(video)
         else:
-            del_video = tramos(hablado)
+            del_video = tramos(hablado, TRAMO_COPIADO)
             if any(propio & del_video for propio in propios):
                 copiados.append(video)
     motivos = [f"copia {TRAMO_COPIADO} o más palabras seguidas de la transcripción del video {video}" for video in copiados]
@@ -402,44 +464,168 @@ def revisar_largo(texto):
 
 def revisar_ficha(texto, campos, motivo, terminos):
     if campos is None:
-        return [motivo, *revisar_contenido("", texto, {}, terminos)]
+        return [motivo, *revisar_contenido("", texto, terminos)]
     motivos = revisar_campos(campos, CAMPOS_FICHA, terminos)
     if not LISTA_DE_FICHA.fullmatch(partir(texto)[1]):
         motivos.append("la ficha solo lleva cabecera: la lista de notas la escribe cerebro.py")
-    return motivos + revisar_contenido("", texto, campos, terminos)
+    return motivos + revisar_contenido("", texto, terminos)
 
 
-# El repositorio
+# Las dos raíces
 
 
-def atajos(terminos):
-    rutas = [RAIZ / "INDICE.md", *(RAIZ / carpeta for carpeta in CARPETAS)]
-    rutas += [ruta for carpeta in CARPETAS for ruta in (RAIZ / carpeta).rglob("*")]
+def las_raices():
+    """La pública y la privada. Cada orden las resuelve una vez y pasa la suya como argumento."""
+    return raiz_publica(RAIZ), raiz_privada(RAIZ)
+
+
+def terminos_de(raiz, privada):
+    """Lo que no puede aparecer en las notas de `raiz`. En la privada no se mira `privadas.txt` ni ella misma."""
+    if raiz.privada:
+        return EN_PRIVADA
+    lista = tuple(cargar_privadas())
+    material = material_privado(privada)
+    privados = {
+        tramo for texto in material.textos for parte in partes_de(texto) for tramo in tramos(parte, TRAMO_PRIVADO)
+    }
+    return Terminos(
+        lista,
+        nombres=como_palabra(material.nombres) if material.nombres else None,
+        tramos=sin_lo_publicado(raiz, privados),
+    )
+
+
+def sin_lo_publicado(publica, privados):
+    """Quita los tramos que ya están en alguna rama remota conocida: eso ya era público."""
+    if not privados:
+        return frozenset()
+    conocidos = git(publica, "rev-list", "--objects", "--remotes").decode(errors="replace")
+    for tipo, datos in objetos(publica, [linea.split()[0] for linea in conocidos.splitlines()]):
+        if tipo == "tree":
+            continue
+        texto = datos.decode(errors="replace")
+        if tipo != "blob":  # de un commit o una etiqueta, el mensaje
+            texto = texto.partition("\n\n")[2]
+        for parte in partes_de(texto):
+            privados -= tramos(parte, TRAMO_PRIVADO)
+        if not privados:
+            break
+    return frozenset(privados)
+
+
+def nombres_en(raiz):
+    """Los nombres de sus notas y sus borradores."""
+    return {ruta.stem for carpeta in ("conocimientos", "borradores") for ruta in (raiz.carpeta / carpeta).glob("*.md")}
+
+
+def exigir_sin_repetir(publica, privada, slugs=None):
+    """Un nombre en las dos raíces es un fallo: no se sabría cuál es cuál. Con `slugs`, solo se miran esos."""
+    repetidos = nombres_en(publica) & nombres_en(privada)
+    if slugs is not None:
+        repetidos &= set(slugs)
+    if repetidos:
+        raise Rechazo(
+            *(
+                f"{nombrar(nombre, EN_PRIVADA)}: está en las dos raíces, la pública y la privada: cambia uno"
+                for nombre in sorted(repetidos)
+            )
+        )
+
+
+def raiz_de(publica, privada, carpeta, slug):
+    """La raíz donde está `carpeta/slug.md`. Si no está en ninguna, no se elige una por defecto."""
+    if not re.fullmatch(SLUG, slug):
+        raise Rechazo(f"slug mal formado: {nombrar(slug, Terminos())}")
+    exigir_sin_repetir(publica, privada, [slug])
+    for raiz in (publica, privada):
+        if (raiz.carpeta / carpeta / f"{slug}.md").is_file():
+            return raiz
+    que = "el borrador" if carpeta == "borradores" else "la nota"
+    raise Rechazo(f"{carpeta}/{nombrar(slug, Terminos())}.md: no existe {que}")
+
+
+def aparece_en_el_ultimo_commit(repo, nombre):
+    """Si `nombre` está ya, como palabra entera, en una ruta o un archivo del último commit público."""
+    publica = raiz_publica(repo)
+    entradas = [entrada for entrada in git(publica, "ls-tree", "-r", "-z", "HEAD").split(b"\0") if entrada]
+    rutas = [entrada.split(b"\t", 1)[1] for entrada in entradas]
+    blobs = [campos[2] for campos in (entrada.split(b"\t", 1)[0].decode().split() for entrada in entradas) if campos[1] == "blob"]
+    patron = como_palabra([nombre])
+    textos = [*rutas, *(datos for _, datos in objetos(publica, blobs))]
+    return any(patron.search(sin_acentos(texto.decode(errors="replace"))) for texto in textos)
+
+
+def como_palabra(nombres):
+    """El patrón que halla cualquiera de esos nombres como palabra entera: con `[\\w-]` pegado es otra palabra."""
+    alternativas = "|".join(sorted((re.escape(sin_acentos(nombre)) for nombre in nombres), key=len, reverse=True))
+    return re.compile(rf"(?<![\w-])(?:{alternativas})(?![\w-])")
+
+
+def enlazables_de_fuera(raiz):
+    """Las notas de la otra raíz a las que puede enlazar: una privada, a las públicas; una pública, a ninguna."""
+    return {ruta.stem for ruta in (raiz.repo / "conocimientos").glob("*.md")} if raiz.privada else set()
+
+
+def revisar_fuentes(raiz, videos):
+    """Lo que sale de una fuente privada no puede acabar en la raíz pública."""
+    if raiz.privada or all(destino_de(video) != PRIVADO for video in videos):
+        return []
+    return ["cita una fuente privada: una nota pública no puede"]
+
+
+def exigir_sin_enlaces_privados(privada, slug):
+    """Quitar una nota pública que una privada enlaza dejaría la privada con el enlace roto."""
+    for ruta in sorted((privada.carpeta / "conocimientos").glob("*.md")):
+        texto = leer(ruta)
+        if slug in enlazados(texto, leer_cabecera(texto)[0] or {}):
+            raise Rechazo(
+                f"conocimientos/{slug}.md: la enlaza una nota privada; quita antes ese enlace (busca [[{slug}]]"
+                " en privado/conocimientos/)"
+            )
+
+
+def revisar_nombre_privado(raiz, slug):
+    """Un nombre privado no puede ser una palabra corriente ni algo que ya se publicó: el push lo vigila."""
+    if "-" not in slug:
+        return ["el nombre de una nota privada tiene dos palabras o más"]
+    if aparece_en_el_ultimo_commit(raiz.repo, slug):
+        return ["el nombre de una nota privada ya aparece en el repo público"]
+    return []
+
+
+# Las notas de una raíz
+
+
+def atajos(raiz, terminos):
+    rutas = [raiz.carpeta / "INDICE.md", *(raiz.carpeta / carpeta for carpeta in CARPETAS)]
+    rutas += [ruta for carpeta in CARPETAS for ruta in (raiz.carpeta / carpeta).rglob("*")]
     return [
-        f"{nombrar(str(ruta.relative_to(RAIZ)), terminos)}: es un enlace simbólico" for ruta in rutas if ruta.is_symlink()
+        f"{raiz.prefijo}{nombrar(str(ruta.relative_to(raiz.carpeta)), terminos)}: es un enlace simbólico"
+        for ruta in rutas
+        if ruta.is_symlink()
     ]
 
 
-def archivos_de(carpeta, patron, terminos):
+def archivos_de(raiz, carpeta, patron, terminos):
     """([(nombre, ruta)], fallos) de los Markdown publicados en una carpeta."""
     validos, fallos = [], []
-    for ruta in sorted((RAIZ / carpeta).glob("*")):
+    for ruta in sorted((raiz.carpeta / carpeta).glob("*")):
         # Los ocultos (.gitkeep, ajustes de Obsidian) no son notas; si se suben, los revisa el control del push.
         if ruta.name.startswith("."):
             continue
         if ruta.is_file() and ruta.suffix == ".md" and re.fullmatch(patron, ruta.stem):
             validos.append((ruta.stem, ruta))
         else:
-            fallos.append(f"{carpeta}/{nombrar(ruta.name, terminos)}: nombre o tipo de archivo no permitido")
+            fallos.append(f"{raiz.prefijo}{carpeta}/{nombrar(ruta.name, terminos)}: nombre o tipo de archivo no permitido")
     return validos, fallos
 
 
-def leer_publicadas(terminos):
+def leer_publicadas(raiz, terminos):
     """({slug: (campos, texto)}, fallos de nombre o de cabecera)."""
-    archivos, fallos = archivos_de("conocimientos", SLUG, terminos)
+    archivos, fallos = archivos_de(raiz, "conocimientos", SLUG, terminos)
     notas = {}
     for slug, ruta in archivos:
-        etiqueta = nombrar(f"conocimientos/{slug}.md", terminos)
+        etiqueta = raiz.prefijo + nombrar(f"conocimientos/{slug}.md", terminos)
         try:
             texto = leer(ruta)
         except UnicodeDecodeError:
@@ -490,14 +676,14 @@ def sellar(texto, campos):
     return sellado if sellado.endswith("\n") else f"{sellado}\n"
 
 
-def leer_borrador(slug, terminos):
+def leer_borrador(raiz, slug, terminos):
     """(bytes, texto, campos) del borrador, tras las comprobaciones sin las que no tiene sentido seguir."""
     if not re.fullmatch(SLUG, slug):
         raise Rechazo(f"slug mal formado: {nombrar(slug, terminos)}")
-    if fallos := atajos(terminos):
+    if fallos := atajos(raiz, terminos):
         raise Rechazo(*fallos)
-    ruta = RAIZ / "borradores" / f"{slug}.md"
-    etiqueta = nombrar(f"borradores/{slug}.md", terminos)
+    ruta = raiz.carpeta / "borradores" / f"{slug}.md"
+    etiqueta = raiz.prefijo + nombrar(f"borradores/{slug}.md", terminos)
     if not ruta.is_file():
         raise Rechazo(f"{etiqueta}: no existe el borrador")
     datos = ruta.read_bytes()
@@ -507,7 +693,7 @@ def leer_borrador(slug, terminos):
         raise Rechazo(f"{etiqueta}: no es texto UTF-8") from error
     campos, motivo = leer_cabecera(texto)
     if campos is None:
-        motivos = [motivo, *revisar_contenido(f"{slug}.md", texto, {}, terminos)]
+        motivos = [motivo, *revisar_contenido(f"{slug}.md", texto, terminos)]
         raise Rechazo(*(f"{etiqueta}: {motivo}" for motivo in motivos))
     return datos, texto, campos
 
@@ -546,10 +732,12 @@ def avisos_de_reemplazo(perdidas, ausentes):
     return avisos
 
 
-def preparar(slug, terminos):
+def preparar(raiz, slug, terminos):
     """Valida un borrador y devuelve todo lo que publicaría `aprobar`: los bytes exactos de cada archivo."""
-    datos, texto, campos = leer_borrador(slug, terminos)
+    datos, texto, campos = leer_borrador(raiz, slug, terminos)
     motivos = revisar_nota(campos, terminos, borrador=True)
+    if raiz.privada:
+        motivos += revisar_nombre_privado(raiz, slug)
     if POR_UNIR.search(partir(texto)[1]):
         motivos.append(f"tiene la sección «## {TITULO_POR_UNIR}»: falta unirla con el resto de la nota")
     final = texto
@@ -559,17 +747,19 @@ def preparar(slug, terminos):
         if sellados is None or {**sellados, **dict.fromkeys(SELLADOS)} != {**campos, **dict.fromkeys(SELLADOS)}:
             motivos.append("no se pueden añadir las fechas a esta cabecera: escríbela como en FORMATO.md")
 
-    publicadas, fallos = leer_publicadas(terminos)
+    publicadas, fallos = leer_publicadas(raiz, terminos)
     anterior = publicadas.get(slug, (None, None))[0]
     citados = videos_citados(campos)
-    con_ficha_nueva = {video for video in citados if (RAIZ / "borradores" / "fuentes" / f"{video}.md").is_file()}
-    destinos = set(publicadas) | {slug} | con_ficha_nueva | {ruta.stem for ruta in (RAIZ / "fuentes").glob("*.md")}
-    borradores = {ruta.stem for ruta in (RAIZ / "borradores").glob("*.md")}
-    fichas, retirar, canales = {}, [RAIZ / "borradores" / f"{slug}.md"], []
+    nuevas, propias = raiz.carpeta / "borradores" / "fuentes", raiz.carpeta / "fuentes"
+    con_ficha_nueva = {video for video in citados if (nuevas / f"{video}.md").is_file()}
+    destinos = set(publicadas) | {slug} | con_ficha_nueva | {ruta.stem for ruta in propias.glob("*.md")}
+    destinos |= enlazables_de_fuera(raiz)
+    borradores = {ruta.stem for ruta in (raiz.carpeta / "borradores").glob("*.md")}
+    fichas, retirar, canales = {}, [raiz.carpeta / "borradores" / f"{slug}.md"], []
     for video in sorted(citados | videos_citados(anterior or {})):
-        nueva = RAIZ / "borradores" / "fuentes" / f"{video}.md"
-        ruta = nueva if video in con_ficha_nueva else RAIZ / "fuentes" / f"{video}.md"
-        etiqueta = nombrar(str(ruta.relative_to(RAIZ)), terminos)
+        nueva = nuevas / f"{video}.md"
+        ruta = nueva if video in con_ficha_nueva else propias / f"{video}.md"
+        etiqueta = raiz.prefijo + nombrar(str(ruta.relative_to(raiz.carpeta)), terminos)
         if not ruta.is_file():
             if video in citados:
                 fallos.append(f"{etiqueta}: falta la ficha del video (borradores/fuentes/)")
@@ -589,13 +779,15 @@ def preparar(slug, terminos):
             retirar.append(nueva)
 
     copiados, sin_transcripcion = revisar_copia(final, campos, citados)
+    motivos += revisar_fuentes(raiz, citados)
     motivos += revisar_largo(final)
     motivos += revisar_atribucion(final, campos, canales, terminos)
-    motivos += revisar_contenido(f"{slug}.md", final, campos, terminos, original=texto)
+    motivos += revisar_contenido(f"{slug}.md", final, terminos, original=texto)
     motivos += revisar_enlaces(final, campos, destinos, borradores, terminos)
     motivos += copiados + [f"falta la transcripción del video {video}: no se puede aprobar" for video in sin_transcripcion]
-    etiqueta = nombrar(f"borradores/{slug}.md", terminos)
-    fallos = [f"{etiqueta}: {motivo}" for motivo in motivos] + fallos
+    motivos += privado(f"nota: {campos.get('title')}", terminos)  # el mensaje de su commit, antes de que exista
+    etiqueta = raiz.prefijo + nombrar(f"borradores/{slug}.md", terminos)
+    fallos = [f"{etiqueta}: {motivo}" for motivo in dict.fromkeys(motivos)] + fallos
     if fallos:
         raise Rechazo(*fallos)
 
@@ -604,7 +796,7 @@ def preparar(slug, terminos):
     for video, cabecera in fichas.items():
         archivos[f"fuentes/{video}.md"] = generar_ficha(cabecera, video, notas)
     archivos["INDICE.md"] = generar_indice(notas).encode()
-    revisar_generados(archivos, terminos)
+    revisar_generados(raiz, archivos, terminos)
     perdidas, ausentes = [], []
     if anterior:
         perdidas = perdido(anterior, campos, terminos)
@@ -634,22 +826,22 @@ def temas_sin_usar(temas, publicadas, terminos):
     return avisos
 
 
-def preparar_retirada(slug, terminos):
+def preparar_retirada(raiz, slug, terminos):
     """({ruta: bytes, o None si se borra}, título) de lo que cambia `quitar`."""
     if not re.fullmatch(SLUG, slug):
         raise Rechazo(f"slug mal formado: {nombrar(slug, terminos)}")
-    if fallos := atajos(terminos):
+    if fallos := atajos(raiz, terminos):
         raise Rechazo(*fallos)
-    notas, fallos = leer_publicadas(terminos)
+    notas, fallos = leer_publicadas(raiz, terminos)
     if fallos:
         raise Rechazo(*fallos)
     if slug not in notas:
-        raise Rechazo(f"conocimientos/{nombrar(slug, terminos)}.md: no existe la nota")
+        raise Rechazo(f"{raiz.prefijo}conocimientos/{nombrar(slug, terminos)}.md: no existe la nota")
     campos = notas.pop(slug)[0]
 
     archivos = {f"conocimientos/{slug}.md": None}
     for video in sorted(videos_citados(campos)):
-        ruta = RAIZ / "fuentes" / f"{video}.md"
+        ruta = raiz.carpeta / "fuentes" / f"{video}.md"
         if not ruta.is_file():
             continue
         if not any(video in videos_citados(datos) for datos, _ in notas.values()):
@@ -657,12 +849,13 @@ def preparar_retirada(slug, terminos):
         elif (cabecera := partir(leer(ruta))[0]) is not None:
             archivos[f"fuentes/{video}.md"] = generar_ficha(cabecera, video, notas)
         else:
-            raise Rechazo(f"fuentes/{video}.md: no tiene cabecera YAML entre dos líneas ---")
+            raise Rechazo(f"{raiz.prefijo}fuentes/{video}.md: no tiene cabecera YAML entre dos líneas ---")
 
     # Otra nota puede enlazar una ficha sin tener ese video en `fuentes`.
     se_van = {Path(ruta).stem for ruta, datos in archivos.items() if datos is None}
     enlazan = [
-        f"{nombrar(f'conocimientos/{otra}.md', terminos)}: enlaza [[{nombrar(destino, terminos)}]]; quita antes ese enlace"
+        f"{raiz.prefijo}{nombrar(f'conocimientos/{otra}.md', terminos)}: enlaza [[{nombrar(destino, terminos)}]];"
+        " quita antes ese enlace"
         for otra, (datos, texto) in sorted(notas.items())
         for destino in sorted(se_van.intersection(enlazados(texto, datos)))
     ]
@@ -670,8 +863,24 @@ def preparar_retirada(slug, terminos):
         raise Rechazo(*enlazan)
 
     archivos["INDICE.md"] = generar_indice(notas).encode()
-    revisar_generados(archivos, terminos)
+    revisar_generados(raiz, archivos, terminos)
     return archivos, campos["title"].strip()
+
+
+def raiz_de_la_lista(publica, privada, archivo):
+    """La raíz de las notas que nombra la lista de `clasificar`. Con notas de las dos, no se toca ninguna."""
+    lineas = leer(Path(archivo)).split("\n")
+    slugs = [slug for slug in (linea.split("\t")[0].strip() for linea in lineas if linea.strip()) if re.fullmatch(SLUG, slug)]
+    exigir_sin_repetir(publica, privada, slugs)
+    donde = [
+        raiz for raiz in (publica, privada) if any((raiz.carpeta / "conocimientos" / f"{slug}.md").is_file() for slug in slugs)
+    ]
+    if len(donde) > 1:
+        raise Rechazo("la lista mezcla notas públicas y privadas: no se cambia ninguna")
+    if not donde:
+        # Sin ninguna nota que sirva no puede terminar bien: dice qué línea falla y no elige raíz.
+        leer_cambios(archivo, {}, terminos_de(publica, privada))
+    return donde[0]
 
 
 def leer_cambios(archivo, notas, terminos):
@@ -719,11 +928,11 @@ def reescribir_campos(datos, cambios):
     return (cabecera + resto).encode()
 
 
-def preparar_clasificacion(archivo, terminos):
+def preparar_clasificacion(raiz, archivo, terminos):
     """{ruta: bytes} de lo que cambia `clasificar`: cada nota distinta de como estaba y el índice."""
-    if fallos := atajos(terminos):
+    if fallos := atajos(raiz, terminos):
         raise Rechazo(*fallos)
-    notas, fallos = leer_publicadas(terminos)
+    notas, fallos = leer_publicadas(raiz, terminos)
     if fallos:
         raise Rechazo(*fallos)
 
@@ -734,15 +943,16 @@ def preparar_clasificacion(archivo, terminos):
         if not distintos:
             continue
         ruta = f"conocimientos/{slug}.md"
-        datos = reescribir_campos((RAIZ / ruta).read_bytes(), distintos)
+        datos = reescribir_campos((raiz.carpeta / ruta).read_bytes(), distintos)
         texto = decodificar(datos)
         nuevos = leer_cabecera(texto)[0]
         if nuevos != {**campos, **cambios}:
             motivos = ["no se puede cambiar esta cabecera sin tocar lo demás: escríbela como en FORMATO.md"]
         else:
-            motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, nuevos, terminos)
+            motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, terminos)
             motivos += revisar_copia(texto, nuevos, videos_citados(nuevos))[0]
-        fallos += [f"{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
+            motivos += revisar_fuentes(raiz, videos_citados(nuevos))
+        fallos += [f"{raiz.prefijo}{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
         archivos[ruta] = datos
         notas[slug] = (nuevos, texto)
     if fallos:
@@ -752,41 +962,43 @@ def preparar_clasificacion(archivo, terminos):
 
     indice = generar_indice(notas).encode()
     # Solo el índice es generado: las notas ya se han revisado arriba, con sus saltos de línea normalizados.
-    revisar_generados({"INDICE.md": indice}, terminos)
+    revisar_generados(raiz, {"INDICE.md": indice}, terminos)
     return {**archivos, "INDICE.md": indice}
 
 
-def revisar_generados(archivos, terminos):
+def revisar_generados(raiz, archivos, terminos):
     """Lo generado arrastra texto de otras notas: también tiene que estar limpio hoy."""
     fallos = [
-        f"{nombrar(ruta, terminos)}: {motivo}"
+        f"{raiz.prefijo}{nombrar(ruta, terminos)}: {motivo}"
         for ruta, datos in archivos.items()
         if datos is not None
-        for motivo in revisar_contenido(ruta, datos.decode(), {}, terminos)
+        for motivo in revisar_contenido(ruta, datos.decode(), terminos)
     ]
     if fallos:
         raise Rechazo(*fallos)
 
 
-def revisar_publicado(terminos):
+def revisar_publicado(raiz, terminos):
     """Todo `conocimientos/`, `fuentes/` e `INDICE.md`. Devuelve los avisos de lo que no se pudo comprobar."""
-    if fallos := atajos(terminos):
+    if fallos := atajos(raiz, terminos):
         raise Rechazo(*fallos)
-    notas, fallos = leer_publicadas(terminos)
+    notas, fallos = leer_publicadas(raiz, terminos)
     completas = all(campos is not None for campos, _ in notas.values())
-    fichas, mas_fallos = archivos_de("fuentes", ID_VIDEO, terminos)
+    fichas, mas_fallos = archivos_de(raiz, "fuentes", ID_VIDEO, terminos)
     fallos += mas_fallos
-    destinos = set(notas) | {video for video, _ in fichas}
-    borradores = {ruta.stem for ruta in (RAIZ / "borradores").glob("*.md")}
+    destinos = set(notas) | {video for video, _ in fichas} | enlazables_de_fuera(raiz)
+    borradores = {ruta.stem for ruta in (raiz.carpeta / "borradores").glob("*.md")}
     revisados, sin_transcripcion, canales = [], set(), {}
     for slug, (campos, texto) in notas.items():
-        motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, campos or {}, terminos)
+        motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, terminos)
+        if raiz.privada:
+            motivos += revisar_nombre_privado(raiz, slug)
         revisados.append((f"conocimientos/{slug}.md", texto, campos or {}, videos_citados(campos or {}), motivos))
     for video, ruta in fichas:
         try:
             texto = leer(ruta)
         except UnicodeDecodeError:
-            fallos.append(f"fuentes/{video}.md: no es texto UTF-8")
+            fallos.append(f"{raiz.prefijo}fuentes/{video}.md: no es texto UTF-8")
             continue
         campos, motivo = leer_cabecera(texto)
         motivos = revisar_ficha(texto, campos, motivo, terminos)
@@ -796,35 +1008,27 @@ def revisar_publicado(terminos):
     for ruta, texto, campos, videos, motivos in revisados:
         copiados, faltan = revisar_copia(texto, campos, videos)
         sin_transcripcion |= set(faltan)
+        motivos += revisar_fuentes(raiz, videos)
         motivos += revisar_atribucion(texto, campos, [canales[v] for v in sorted(videos) if v in canales], terminos)
         motivos += revisar_enlaces(texto, campos, destinos, borradores, terminos) + copiados
-        fallos += [f"{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
+        fallos += [f"{raiz.prefijo}{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
     if completas:
-        indice = leer_bytes(RAIZ / "INDICE.md")
+        indice = leer_bytes(raiz.carpeta / "INDICE.md")
+        etiqueta = f"{raiz.prefijo}INDICE.md"
         if indice != generar_indice(notas).encode():
-            fallos.append("INDICE.md: no está al día (uv run scripts/cerebro.py indice)")
-        fallos += [f"INDICE.md: {motivo}" for motivo in privado((indice or b"").decode(errors="replace"), terminos)]
+            fallos.append(f"{etiqueta}: no está al día (uv run scripts/cerebro.py indice)")
+        fallos += [f"{etiqueta}: {motivo}" for motivo in privado((indice or b"").decode(errors="replace"), terminos)]
     if fallos:
         raise Rechazo(*fallos)
     return [f"aviso: sin transcripción del video {video}, no se comprobó la copia" for video in sorted(sin_transcripcion)]
 
 
-def huella(archivos):
+def huella(raiz, archivos):
+    """Cubre los bytes y adónde van: la de una nota privada no sirve para publicar esos bytes en la pública."""
     suma = hashlib.sha256()
     for ruta, datos in sorted(archivos.items()):
-        suma.update(f"{ruta}\0{len(datos)}\0".encode() + datos)
+        suma.update(f"{raiz.prefijo}{ruta}\0{len(datos)}\0".encode() + datos)
     return suma.hexdigest()
-
-
-def git(*args):
-    """La salida de git. Las rutas se toman al pie de la letra y van siempre detrás de `--`."""
-    resultado = subprocess.run(
-        ["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(RAIZ), *args], capture_output=True
-    )
-    if resultado.returncode != 0:
-        detalle = (resultado.stderr or resultado.stdout).decode(errors="replace").strip()
-        raise Rechazo(f"git {args[0]} falló: {detalle}")
-    return resultado.stdout
 
 
 def nombres(salida):
@@ -832,34 +1036,43 @@ def nombres(salida):
     return {ruta.decode(errors="surrogateescape") for ruta in salida.split(b"\0") if ruta}
 
 
-def en_head(ruta):
+def en_head(raiz, ruta):
     """Los bytes de `ruta` en el último commit, o None si no está."""
-    return git("cat-file", "blob", f"HEAD:{ruta}") if git("ls-tree", "--name-only", "HEAD", "--", ruta) else None
+    if not git(raiz, "ls-tree", "--name-only", "HEAD", "--", ruta):
+        return None
+    return git(raiz, "cat-file", "blob", f"HEAD:{ruta}")
 
 
-def publicar(archivos, mensaje, retirar, terminos):
-    """Un solo commit con exactamente `archivos` (None borra) y fuera los borradores de `retirar`.
+def publicar(raiz, archivos, mensaje, retirar, terminos):
+    """Un solo commit en esa raíz con exactamente `archivos` (None borra) y fuera los borradores de `retirar`.
 
     Si algo falla, deja todo como estaba.
     """
-    if nombres(git("diff", "--cached", "--name-only", "-z")):
-        raise Rechazo("hay algo en el área de preparación de git: haz su commit o retíralo y vuelve a intentarlo")
-    if git("status", "--porcelain", "-z", "--untracked-files=all", "--", "conocimientos", "fuentes", "INDICE.md"):
-        raise Rechazo("hay cambios sin commit en conocimientos/, fuentes/ o INDICE.md: el commit tocaría algo ajeno")
-    cambian = {ruta: datos for ruta, datos in archivos.items() if leer_bytes(RAIZ / ruta) != datos}
+    carpeta, donde = raiz.carpeta, raiz.prefijo
+    if motivos := privado(mensaje, terminos):
+        raise Rechazo(*(f"mensaje del commit: {motivo}" for motivo in motivos))
+    if nombres(git(raiz, "diff", "--cached", "--name-only", "-z")):
+        preparado = f"git de {donde}" if donde else "git"
+        raise Rechazo(f"hay algo en el área de preparación de {preparado}: haz su commit o retíralo y vuelve a intentarlo")
+    if git(raiz, "status", "--porcelain", "-z", "--untracked-files=all", "--", *PUBLICADO):
+        raise Rechazo(
+            f"hay cambios sin commit en {donde}conocimientos/, {donde}fuentes/ o {donde}INDICE.md:"
+            " el commit tocaría algo ajeno"
+        )
+    cambian = {ruta: datos for ruta, datos in archivos.items() if leer_bytes(carpeta / ruta) != datos}
     if not cambian:
         raise Rechazo("no hay nada que publicar: ya está así")
-    antes = git("rev-parse", "HEAD").decode().strip()
-    previos = {ruta: leer_bytes(RAIZ / ruta) for ruta in cambian}
+    antes = git(raiz, "rev-parse", "HEAD").decode().strip()
+    previos = {ruta: leer_bytes(carpeta / ruta) for ruta in cambian}
     borradores = {ruta: (ruta.read_bytes(), ruta.stat().st_mode) for ruta in retirar}
     try:
         for ruta, datos in cambian.items():
-            escribir_o_borrar(RAIZ / ruta, datos)
-        git("add", "--", *cambian)
-        git("commit", "-q", "-m", mensaje, "--", *cambian)
+            escribir_o_borrar(carpeta / ruta, datos)
+        git(raiz, "add", "--", *cambian)
+        git(raiz, "commit", "-q", "-m", mensaje, "--", *cambian)
         # Un hook de git puede reescribir o añadir archivos: lo que quedó tiene que ser lo que se aprobó.
-        tocados = nombres(git("diff", "--name-only", "-z", "--no-renames", antes, "HEAD"))
-        if tocados != set(cambian) or any(en_head(ruta) != datos for ruta, datos in cambian.items()):
+        tocados = nombres(git(raiz, "diff", "--name-only", "-z", "--no-renames", antes, "HEAD"))
+        if tocados != set(cambian) or any(en_head(raiz, ruta) != datos for ruta, datos in cambian.items()):
             # Los de más no se borran, podrían ser de la persona: se nombran para que decida ella.
             de_mas = ", ".join(nombrar(ruta, terminos) for ruta in sorted(tocados - set(cambian)))
             detalle = f". Archivos de más, que siguen en su sitio: {de_mas}" if de_mas else ""
@@ -867,7 +1080,7 @@ def publicar(archivos, mensaje, retirar, terminos):
         for ruta in retirar:
             ruta.unlink()
     except BaseException:
-        restaurar(antes, previos, borradores)
+        restaurar(raiz, antes, previos, borradores)
         raise
 
 
@@ -875,74 +1088,78 @@ def escribir_o_borrar(ruta, datos):
     if datos is None:
         ruta.unlink(missing_ok=True)
     else:
+        # git no guarda las carpetas vacías: en una raíz sin notas pueden no estar.
+        ruta.parent.mkdir(exist_ok=True)
         ruta.write_bytes(datos)
 
 
-def restaurar(antes, previos, borradores):
+def restaurar(raiz, antes, previos, borradores):
     # Primero los borradores: son lo único que git no guarda.
     for ruta, (datos, modo) in borradores.items():
         if not ruta.exists():
             ruta.write_bytes(datos)
             ruta.chmod(modo)
     for ruta, datos in previos.items():
-        if leer_bytes(RAIZ / ruta) != datos:
-            escribir_o_borrar(RAIZ / ruta, datos)
-    if git("rev-parse", "HEAD").decode().strip() != antes:
-        git("update-ref", "HEAD", antes)
+        if leer_bytes(raiz.carpeta / ruta) != datos:
+            escribir_o_borrar(raiz.carpeta / ruta, datos)
+    if git(raiz, "rev-parse", "HEAD").decode().strip() != antes:
+        git(raiz, "update-ref", "HEAD", antes)
     # El área de preparación estaba vacía antes de empezar: lo que haya ahora es de este intento.
-    if preparados := nombres(git("diff", "--cached", "--name-only", "-z", "--no-renames")):
-        git("reset", "-q", antes, "--", *preparados)
+    if preparados := nombres(git(raiz, "diff", "--cached", "--name-only", "-z", "--no-renames")):
+        git(raiz, "reset", "-q", antes, "--", *preparados)
 
 
 # Antes de cada push
 
 
-def texto_de_objeto(tipo, sha, terminos):
+def texto_de_objeto(publica, tipo, sha, terminos):
     """Fallos en autor, committer y mensaje de un commit o etiqueta. Sin los identificadores, que son hexadecimales."""
-    lineas = git("cat-file", tipo, sha).decode().split("\n")
+    lineas = git(publica, "cat-file", tipo, sha).decode().split("\n")
     corte = lineas.index("") if "" in lineas else len(lineas)
     cabecera = [linea for linea in lineas[:corte] if not linea.startswith(("tree ", "parent ", "object "))]
     return privado("\n".join(cabecera + lineas[corte:]), terminos)
 
 
-def revisar_cambios(commit, terminos):
+def revisar_cambios(publica, commit, terminos):
     """Fallos en cada archivo que el commit añade o cambia: su nombre y su contenido."""
-    salida = git("diff-tree", "-r", "-m", "-z", "--root", "--no-commit-id", "--no-renames", commit).split(b"\0")
     fallos = []
-    for datos, ruta_cruda in zip(salida[::2], salida[1::2]):
-        _, modo, _, sha, accion = datos.decode().split()
+    for modo, sha, accion, ruta in cambios(publica, [commit]):
         if accion == "D":
             continue
-        ruta = ruta_cruda.decode()
         motivos = privado(ruta, terminos)
         if ruta.startswith("borradores/"):
             motivos.append("es un borrador: no se sube")
         if modo == "160000":
             motivos.append("es un submódulo: no se puede comprobar")
         else:
-            contenido = git("cat-file", "blob", sha)
+            contenido = git(publica, "cat-file", "blob", sha)
             try:
-                texto = contenido.decode()
+                texto = decodificar(contenido)
             except UnicodeDecodeError:
                 texto = "\0"
-            motivos += ["no es texto: no se puede comprobar"] if "\0" in texto else privado(texto, terminos)
-        if modo == "120000" and ruta.split("/")[0] in (*CARPETAS, "INDICE.md"):
+            if "\0" in texto:
+                motivos.append("no es texto: no se puede comprobar")
+            else:
+                motivos += revisar_textos(texto, terminos, sin_correos=ruta.split("/")[0] in PUBLICADO)
+                if textos_de_cabecera(texto) is None and "\\" in partir(texto)[0]:  # podría esconder un escape
+                    motivos.append("la cabecera no se puede interpretar: no se puede comprobar")
+        if modo == "120000":  # hacia dónde apunta puede ser privado, y en otro equipo llevaría a otro sitio
             motivos.append("es un enlace simbólico")
         fallos += [f"{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
     return fallos
 
 
-def revisar_arbol(commit, terminos):
+def revisar_arbol(publica, commit, terminos):
     """Fallos de cabecera en las notas tal como quedarían en el remoto."""
     fallos = []
-    for entrada in git("ls-tree", "-r", "-z", commit, "--", "conocimientos").split(b"\0"):
+    for entrada in git(publica, "ls-tree", "-r", "-z", commit, "--", "conocimientos").split(b"\0"):
         if not entrada:
             continue
         datos, ruta_cruda = entrada.split(b"\t", 1)
         ruta = Path(ruta_cruda.decode())
         if ruta.suffix != ".md" or any(parte.startswith(".") for parte in ruta.parts):
             continue
-        texto = git("cat-file", "blob", datos.split()[2].decode()).decode().replace("\r\n", "\n")
+        texto = git(publica, "cat-file", "blob", datos.split()[2].decode()).decode().replace("\r\n", "\n")
         campos, motivo = leer_cabecera(texto.removeprefix("\ufeff"))
         motivos = [motivo] if campos is None else revisar_nota(campos, terminos)
         if str(ruta.parent) != "conocimientos" or not re.fullmatch(SLUG, ruta.stem):
@@ -953,7 +1170,8 @@ def revisar_arbol(commit, terminos):
 
 def pre_push(remoto):
     """Revisa todo lo que git va a subir. Recibe por la entrada las líneas que git da a su hook `pre-push`."""
-    terminos = cargar_privadas()
+    publica, privada = las_raices()
+    terminos = terminos_de(publica, privada)
     fallos, revisados = [], set()
     for linea in sys.stdin.read().splitlines():
         partes = linea.rsplit(" ", 3)
@@ -963,19 +1181,20 @@ def pre_push(remoto):
         if set(sha) == {"0"}:  # borrar una rama no sube nada
             continue
         fallos += [f"nombre de la rama: {motivo}" for ref in (ref_local, ref_remota) for motivo in privado(ref, terminos)]
-        while (tipo := git("cat-file", "-t", sha).decode().strip()) == "tag":
-            fallos += [f"etiqueta {sha[:8]}: {motivo}" for motivo in texto_de_objeto("tag", sha, terminos)]
-            sha = git("cat-file", "tag", sha).split(maxsplit=2)[1].decode()
+        while (tipo := git(publica, "cat-file", "-t", sha).decode().strip()) == "tag":
+            fallos += [f"etiqueta {sha[:8]}: {motivo}" for motivo in texto_de_objeto(publica, "tag", sha, terminos)]
+            sha = git(publica, "cat-file", "tag", sha).split(maxsplit=2)[1].decode()
         if tipo != "commit":
             raise Rechazo("se intenta subir algo que no es un commit: no se puede comprobar")
         # Lo que ya está en el remoto no vuelve a subir. Si no se conoce aquí su punta, rev-list falla y se bloquea.
         conocidos = [f"--remotes={remoto}"] + ([] if set(sha_remoto) == {"0"} else [sha_remoto])
-        for commit in git("rev-list", sha, "--not", *conocidos).decode().split():
+        for commit in git(publica, "rev-list", sha, "--not", *conocidos).decode().split():
             if commit not in revisados:
                 revisados.add(commit)
-                problemas = texto_de_objeto("commit", commit, terminos) + revisar_cambios(commit, terminos)
+                problemas = texto_de_objeto(publica, "commit", commit, terminos)
+                problemas += revisar_cambios(publica, commit, terminos)
                 fallos += [f"commit {commit[:8]}: {problema}" for problema in problemas]
-        fallos += revisar_arbol(sha, terminos)
+        fallos += revisar_arbol(publica, sha, terminos)
     if fallos:
         raise Rechazo(*dict.fromkeys(fallos), "push detenido")
 
@@ -983,38 +1202,57 @@ def pre_push(remoto):
 # Órdenes
 
 
+def validar_todo():
+    """Lo publicado en las dos raíces, con los fallos de las dos juntos."""
+    publica, privada = las_raices()
+    exigir_sin_repetir(publica, privada)
+    avisos, fallos = [], []
+    for raiz in (publica, privada):
+        try:
+            avisos += revisar_publicado(raiz, terminos_de(raiz, privada))
+        except Rechazo as rechazo:
+            fallos += rechazo.args
+    if fallos:
+        raise Rechazo(*fallos)
+    return list(dict.fromkeys(avisos))
+
+
 def validar(slug):
-    terminos = cargar_privadas()
     if slug:
-        plan = preparar(slug, terminos)
+        publica, privada = las_raices()
+        raiz = raiz_de(publica, privada, "borradores", slug)
+        plan = preparar(raiz, slug, terminos_de(raiz, privada))
         avisos = plan["avisos_de_reemplazo"] + plan["avisos"]
     else:
-        avisos = revisar_publicado(terminos)
+        avisos = validar_todo()
     for aviso in avisos:
         print(aviso, file=sys.stderr)
     print("Sin fallos.")
 
 
 def mostrar(slug):
-    plan = preparar(slug, cargar_privadas())
-    nota = f"conocimientos/{slug}.md"
+    publica, privada = las_raices()
+    raiz = raiz_de(publica, privada, "borradores", slug)
+    plan = preparar(raiz, slug, terminos_de(raiz, privada))
+    donde = raiz.prefijo
+    nota = f"{donde}conocimientos/{slug}.md"
     print(f"Reemplaza la nota existente {nota}" if plan["reemplaza"] else f"Crea la nota nueva {nota}")
     for aviso in plan["avisos_de_reemplazo"]:  # arriba: es lo que la persona tiene que mirar antes de dar su sí
         print(aviso)
     for ruta, datos in plan["archivos"].items():
         if ruta != "INDICE.md":
-            print(f"\n=== {ruta} ===\n{datos.decode()}", end="")
-    previo = leer_bytes(RAIZ / "INDICE.md") or b""
-    print("\n=== INDICE.md (cambios) ===")
+            print(f"\n=== {donde}{ruta} ===\n{datos.decode()}", end="")
+    previo = leer_bytes(raiz.carpeta / "INDICE.md") or b""
+    print(f"\n=== {donde}INDICE.md (cambios) ===")
     sys.stdout.writelines(
         difflib.unified_diff(
             previo.decode().splitlines(keepends=True),
             plan["archivos"]["INDICE.md"].decode().splitlines(keepends=True),
-            "INDICE.md actual",
-            "INDICE.md nuevo",
+            f"{donde}INDICE.md actual",
+            f"{donde}INDICE.md nuevo",
         )
     )
-    suma = huella(plan["archivos"])
+    suma = huella(raiz, plan["archivos"])
     print(f"\nHuella: {suma}\nPara publicar: uv run scripts/cerebro.py aprobar {slug} --huella {suma}")
 
 
@@ -1034,10 +1272,13 @@ def leer_verificacion(slug):
     raise Rechazo("la verificación no se puede leer: repite verificar.py")
 
 
-def comprobada(slug, plan):
-    """El cuerpo del commit, si un segundo modelo dio hoy por buenos los mismos bytes del borrador."""
+def comprobada(raiz, slug, plan):
+    """El cuerpo del commit, si un segundo modelo dio hoy por buenos los mismos bytes de este borrador."""
     registro = leer_verificacion(slug)
     motivos = []
+    # La misma nota en la otra raíz se habría comprobado contra otras notas y otras fichas.
+    if registro.get("borrador") != str((raiz.carpeta / "borradores" / f"{slug}.md").resolve()):
+        motivos.append("la verificación es de otro borrador: repite verificar.py")
     if registro["huella"] != hashlib.sha256(plan["borrador"]).hexdigest():
         motivos.append("el borrador cambió desde la verificación: repite verificar.py")
     if registro["fecha"] != datetime.date.today().isoformat():
@@ -1075,39 +1316,56 @@ def comprobada(slug, plan):
 
 def aprobar(slug, huella_vista):
     """Publica con la huella de `mostrar` o, sin ella, con la comprobación de `verificar.py`."""
-    terminos = cargar_privadas()
-    plan = preparar(slug, terminos)
+    publica, privada = las_raices()
+    raiz = raiz_de(publica, privada, "borradores", slug)
+    terminos = terminos_de(raiz, privada)
+    plan = preparar(raiz, slug, terminos)
     mensaje = f"nota: {plan['titulo']}"
     if huella_vista is None:
-        mensaje += f"\n\n{comprobada(slug, plan)}"
-    elif huella(plan["archivos"]) != huella_vista:
+        mensaje += f"\n\n{comprobada(raiz, slug, plan)}"
+    elif huella(raiz, plan["archivos"]) != huella_vista:
         raise Rechazo("la huella no coincide: algo cambió desde `mostrar`. Vuelve a mostrar y revisa")
-    publicar(plan["archivos"], mensaje, plan["retirar"], terminos)
-    print(f"Publicada: conocimientos/{slug}.md")
+    publicar(raiz, plan["archivos"], mensaje, plan["retirar"], terminos)
+    print(f"Publicada: {raiz.prefijo}conocimientos/{slug}.md")
 
 
 def quitar(slug):
-    terminos = cargar_privadas()
-    archivos, titulo = preparar_retirada(slug, terminos)
-    publicar(archivos, f"nota: quitar {nombrar(titulo, terminos)}", [], terminos)
-    print(f"Retirada: conocimientos/{slug}.md")
+    publica, privada = las_raices()
+    raiz = raiz_de(publica, privada, "conocimientos", slug)
+    terminos = terminos_de(raiz, privada)
+    if not raiz.privada:
+        exigir_sin_enlaces_privados(privada, slug)
+    archivos, titulo = preparar_retirada(raiz, slug, terminos)
+    publicar(raiz, archivos, f"nota: quitar {nombrar(titulo, terminos)}", [], terminos)
+    print(f"Retirada: {raiz.prefijo}conocimientos/{slug}.md")
 
 
 def clasificar(archivo):
-    terminos = cargar_privadas()
-    archivos = preparar_clasificacion(archivo, terminos)
+    publica, privada = las_raices()
+    raiz = raiz_de_la_lista(publica, privada, archivo)
+    terminos = terminos_de(raiz, privada)
+    archivos = preparar_clasificacion(raiz, archivo, terminos)
     notas = [ruta for ruta in archivos if ruta != "INDICE.md"]
-    publicar(archivos, f"nota: clasificar {len(notas)} {'nota' if len(notas) == 1 else 'notas'}", [], terminos)
+    publicar(raiz, archivos, f"nota: clasificar {len(notas)} {'nota' if len(notas) == 1 else 'notas'}", [], terminos)
     for ruta in notas:
-        print(f"Clasificada: {ruta}")
+        print(f"Clasificada: {raiz.prefijo}{ruta}")
 
 
 def indice():
-    terminos = cargar_privadas()
-    notas, fallos = leer_publicadas(terminos)
-    if fallos := atajos(terminos) + fallos:
+    publica, privada = las_raices()
+    exigir_sin_repetir(publica, privada)
+    indices, fallos = {}, []
+    for raiz in (publica, privada):
+        terminos = terminos_de(raiz, privada)
+        notas, malas = leer_publicadas(raiz, terminos)
+        if malas := atajos(raiz, terminos) + malas:
+            fallos += malas
+        else:
+            indices[raiz.carpeta / "INDICE.md"] = generar_indice(notas).encode()
+    if fallos:
         raise Rechazo(*fallos)
-    (RAIZ / "INDICE.md").write_bytes(generar_indice(notas).encode())
+    for ruta, datos in indices.items():
+        ruta.write_bytes(datos)
 
 
 def main():

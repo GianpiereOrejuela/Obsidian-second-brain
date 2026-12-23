@@ -125,6 +125,15 @@ uv run scripts/cerebro.py clasificar <archivo.tsv>
 
 Es un solo commit y cambia únicamente esos tres campos. Con una línea mala no cambia ninguna nota.
 
+## Notas privadas
+
+Para lo que nunca debe llegar al repo público, `preparar.sh` crea `privado/` dentro de tu carpeta de datos, con su propio git sin
+remoto, y la enlaza en el repo como `privado` (en Obsidian, vista «Privadas»). Si ya usabas el repo, ejecútalo una vez: sin esa
+carpeta ninguna orden sobre notas funciona. Escribe el borrador en `privado/borradores/<slug>.md`, con un nombre de dos palabras o
+más, y usa las mismas órdenes. El control antes del push detiene los nombres y las frases de esas notas, pero no lo que cuentes
+con otras palabras, ni menos de 8 palabras seguidas, ni el texto de un PR; y `verificar.py` manda al modelo el borrador privado.
+El detalle está en [FORMATO.md](FORMATO.md#notas-privadas).
+
 ## Usarlo desde otros proyectos
 
 ```bash
@@ -213,8 +222,8 @@ rm ~/.claude/skills/aprender ~/.claude/skills/conocimientos
 ```
 
 La carpeta de datos se borra con `rm -rf ~/.local/share/aprender` (o la que indique `APRENDER_DIR`). **Se pierden tu
-`privadas.txt` y las transcripciones.** Por último, borra la carpeta del repo. Con ella se van tus borradores y los commits que no
-hayas subido. `uv`, `ffmpeg` y los demás programas se quedan.
+`privadas.txt`, las transcripciones y tus notas privadas, que no tienen copia en ningún otro sitio.** Por último, borra la carpeta
+del repo. Con ella se van tus borradores y los commits que no hayas subido. `uv`, `ffmpeg` y los demás programas se quedan.
 
 ## Lo que no está probado
 

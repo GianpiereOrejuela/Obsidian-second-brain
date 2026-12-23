@@ -24,6 +24,11 @@ Un segundo cerebro en Markdown, y el método para crear el tuyo. El contrato de 
 - `conocimientos`: busca en `INDICE.md` las notas que aplican a una tarea y las cita. Solo lee.
 - El plugin `obsidian` ayuda a escribir Markdown y bases de Obsidian. Es opcional: todo funciona sin él.
 
+## Notas privadas
+- Viven en otra raíz, `privado/` dentro de la carpeta de datos, con su propio git sin remoto. Aquí solo se ven por el enlace `privado`,
+  que git ignora. La raíz la decide dónde está el borrador; nunca se mueve una nota a mano de una a otra.
+- Nada de una nota o una fuente privada se copia, se resume ni se nombra en este repo, en un commit, en un PR ni en otro proyecto.
+
 ## Lo que no se publica
 - Transcripciones, fotogramas, borradores, claves, correos, rutas personales ni nombres de clientes o proyectos privados.
 - Si `validar` o el control previo al push rechazan algo, se corrige el contenido; no se salta el control (`--no-verify`).

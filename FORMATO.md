@@ -223,6 +223,10 @@ si salta un `[…]`.
 puede ocupar; la segunda vuelve a mirar el tope con su petición real. Ninguna petición pasa de 500.000 caracteres, medida ya
 recortada.
 
+**Qué notas recibe.** De un borrador público, solo notas y borradores públicos; de uno [privado](#notas-privadas), los de las dos
+raíces. Un borrador público que cita una fuente privada no se comprueba: no se manda nada. El registro dice en `borrador` la ruta
+real del que miró, y `aprobar --verificada` exige que sea ese.
+
 ## Cómo se aprueba
 
 Hay dos formas, y se pide exactamente una:
@@ -242,9 +246,80 @@ Hay dos formas, y se pide exactamente una:
 `quitar <slug>` retira una nota publicada en un commit, con el índice y las fichas al día; una ficha sin notas también se va. Si
 otra nota enlaza la nota o una ficha que se iría con ella, se niega y dice cuál.
 
+## Notas privadas
+
+Para lo que nunca debe llegar al repo público hay una segunda raíz, `privado/`, dentro de tu [carpeta de datos](#datos-locales).
+Tiene la misma forma que el repo (`conocimientos/`, `fuentes/`, `borradores/`, que su git ignora, e `INDICE.md`), su propio git sin
+remoto y las mismas órdenes. La crea `bash scripts/preparar.sh`, que además enlaza `privado` en el repo para verla desde Obsidian.
+
+**Privada no quiere decir que no salga del equipo:** `verificar.py` manda al modelo el borrador privado, sus fichas y las notas
+privadas de su mismo tema, igual que manda las públicas.
+
+La raíz vale solo si es la raíz de su propio git, no tiene remotos, y su ruta real no está dentro del repo público ni lo contiene.
+Si falta o no vale, **toda** orden sobre notas se niega, también las que no tocan nada privado: que falte no significa que no haya
+nada privado.
+
+### Dónde actúa cada orden
+
+| Orden | Raíz |
+|---|---|
+| `validar <slug>`, `mostrar`, `aprobar` y `verificar.py` | donde está el borrador |
+| `quitar` y `clasificar` | donde está la nota publicada; una lista con notas de las dos se rechaza entera |
+| `indice` y `validar` sin nombre | las dos |
+
+El commit de una nota privada va al git privado, con las mismas garantías: o queda entero o no queda nada. Un nombre de nota o
+borrador no puede estar en las dos raíces. Las fichas sí se repiten: cada raíz tiene la de toda fuente que citan sus notas.
+
+### Qué es privado y qué no se mezcla
+
+`trabajo/<id>/destino` dice `publico` o `privado`. Sin ese archivo, un id de video es público y cualquier otro, privado; con otro
+contenido, privado. Una nota pública no puede citar una fuente privada, enlazar una nota privada ni usar una ficha que solo está en
+la raíz privada. Una privada sí puede enlazar notas públicas, y `quitar` una pública que una privada enlaza se niega.
+`destilar.py` todavía no estudia fuentes privadas: sale con 2 antes de leerlas.
+
+### Reglas dentro de la raíz privada
+
+Las de formato de este documento y las de [lo que no se publica](#lo-que-no-se-publica) sobre claves, caracteres ocultos y copia de
+la transcripción. **No** se miran tu lista privada, los correos ni las rutas de `/home/`: ahí pueden estar, y no hace falta
+`privadas.txt`. El nombre de una nota privada tiene dos palabras o más y no aparece ya, como palabra entera, en los archivos del
+último commit del repo público.
+
+### El control del push
+
+Mira cada commit que sube, aunque uno posterior lo borre, y sus avisos no repiten el nombre ni el texto hallado. Detiene el push:
+
+- un enlace simbólico, en cualquier ruta;
+- el nombre de una nota o un borrador privado, o el id de una fuente privada, como palabra entera (con letras, cifras, `_` o `-`
+  pegados no cuenta), en contenido, rutas, mensajes, autores, ramas o etiquetas. Cuentan los de hoy y los de todo el historial del
+  git privado, aunque la nota ya se haya retirado;
+- un tramo de 8 palabras seguidas de una nota o un borrador privado, de su historial, o del texto de una fuente privada
+  (`trabajo/<id>/transcript.md`, `texto.md`, su ficha y cada texto de sus listas `ideas/<id>/*.json`, aunque de ella ya solo quede
+  esa carpeta). Se compara el cuerpo y cada texto de la cabecera por separado, sin URL ni nombres de campo: dos notas que citan la
+  misma página no son una copia. Un tramo que ya está en una rama remota conocida no cuenta: ya era público;
+- un correo en `conocimientos/`, `fuentes/` o `INDICE.md`;
+- una raíz privada que falte o no valga, o algo privado que no se pueda leer o no tenga la forma esperada.
+
+De un enlace `[[…]]` solo se ignora el destino, y solo si es el nombre de una nota o el id de una fuente: enlazar la misma nota o
+citar el mismo video no es copiar. Lo que va tras `#` o tras `|`, y cualquier otro destino, es texto y se compara.
+
+Nombres, claves, correos y tu lista privada se buscan en el archivo tal como está escrito y, además, en cada texto ya interpretado
+de su cabecera YAML, sea nombre de campo o valor, de cualquier tipo y aunque el campo se repita: ahí un escape (`"\x74arifa"`) se lee
+como la letra que esconde. Una cabecera que no se puede interpretar se mira solo tal como está escrita; si además lleva una barra
+invertida (`\`), podría esconder un escape y el push se detiene.
+
+Los controles de nombres y de tramos se pasan también al `validar`, `mostrar` y `aprobar` una nota pública, con su título y su
+mensaje de commit: así se ve antes de tener un commit que rehacer.
+
+**Lo que no cubre:** el control es contra descuidos, no contra quien quiera esconder algo. Esto lo revisas tú:
+
+- menos de 8 palabras seguidas y lo privado contado con otras palabras;
+- el texto de un PR (título y descripción);
+- texto escapado fuera de la cabecera: `\uXXXX` en un JSON o en código, `&#…;` de HTML o `%XX` en una URL;
+- los archivos de `privado/` que no sean `.md` de `conocimientos/`, `fuentes/` o `borradores/`: lo que digan no se compara.
+
 ## Lo que no se publica
 
-`cerebro.py` rechaza una nota o una ficha si:
+`cerebro.py` rechaza una nota o una ficha pública si:
 
 - falta un campo, está vacío (salvo los tres de relación) o su valor no es el permitido, o el YAML no es válido;
 - `respaldo` y `contrastado` no concuerdan, o `CATALOGO.md` falta o no trae áreas;
@@ -261,9 +336,11 @@ otra nota enlaza la nota o una ficha que se iría con ella, se niega y dice cuá
   real (`usuario`, `user`, `username` y `node` sí valen);
 - contiene una palabra de tu lista privada (no importan mayúsculas, acentos ni saltos de línea, tampoco dentro del código);
 - copia 12 o más palabras seguidas de la transcripción de uno de sus videos;
-- hay un enlace simbólico en `borradores/`, `conocimientos/` o `fuentes/`.
+- hay un enlace simbólico en `borradores/`, `conocimientos/` o `fuentes/`;
+- nombra algo privado o copia 8 palabras seguidas de algo privado, o cita una fuente privada ([notas privadas](#notas-privadas)).
 
-El control antes del push detiene además cualquier commit que añada o cambie algo en `borradores/`, aunque otro posterior lo borre.
+El control antes del push detiene además cualquier commit que añada o cambie algo en `borradores/`, aunque otro posterior lo borre,
+y lo que dice [El control del push](#el-control-del-push).
 
 ## Datos locales
 
@@ -271,11 +348,13 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
 
 - `privadas.txt`: una palabra o frase por línea; `#` empieza un comentario. **Sin esta lista, o si está vacía, no se publica nada.**
   Se busca tal cual: «Cliente Ficticio» y `cliente-ficticio` van en dos líneas.
+- `privado/`: la raíz de las [notas privadas](#notas-privadas), con su propio git sin remoto.
 - `trabajo/<id>/transcript.md`: la transcripción del video. Después de la línea `## Transcript` van párrafos `[MM:SS] texto` o
   `[H:MM:SS] texto`, con títulos de capítulo `### …` entre medias. **Sin la transcripción de un video citado, la nota no se aprueba.**
-- `verificaciones/<slug>.json`: lo que dejó `verificar.py`: huella SHA-256 del borrador, fecha, URL de los documentos, recuento,
-  número de avisos, si había órdenes para una IA y `apartados`: `{URL: [leídos, total]}`, solo de las páginas recortadas; sin
-  ninguna, `{}`.
+- `trabajo/<id>/destino`: opcional, `publico` o `privado` ([qué es privado](#qué-es-privado-y-qué-no-se-mezcla)).
+- `verificaciones/<slug>.json`: lo que dejó `verificar.py`: huella SHA-256 del borrador, `borrador` (su ruta real), fecha, URL de
+  los documentos, recuento, número de avisos, si había órdenes para una IA y `apartados`: `{URL: [leídos, total]}`, solo de las
+  páginas recortadas; sin ninguna, `{}`.
 - `intereses.md`: opcional, en qué trabajas y qué te interesa. Sin nombres de clientes ni datos de una empresa.
 - `ideas/<id>/<fecha y hora>.json`: **todas** las ideas de un video, cada una con su número, estado (`nueva`, `amplia`,
   `no-llega`, `repetida` o `rechazada`), motivo, puntos con sus motivos y total sobre 8 (vacíos si no se puntuó) y la idea tal
@@ -286,6 +365,8 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
   viene, el coste en USD. Nada del contenido. Suman para el tope del video; si no se puede leer, no se consulta.
 
 ## Órdenes
+
+Las órdenes sobre notas son las mismas para las [privadas](#notas-privadas), y todas necesitan la raíz privada.
 
 ```bash
 uv run scripts/destilar.py --rescatar N -- <id>       # borrador con la idea N de la última lista de ese video; no gasta

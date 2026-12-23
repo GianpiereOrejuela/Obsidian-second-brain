@@ -89,3 +89,21 @@ views:
       - cuando_usar
       - respaldo
       - contrastado
+  - type: table
+    name: Privadas
+    filters:
+      and:
+        - file.folder == "privado/conocimientos"
+    groupBy:
+      property: area
+      direction: ASC
+    order:
+      - file.name
+      - area
+      - tipo
+      - para_que
+      - cuando_usar
+      - tags
+      - respaldo
+      - contrastado
+      - revisar
