@@ -331,6 +331,21 @@ class Conocimientos(Skill):
         pasos = en_una_linea(self.partes["Pasos"])
         self.assertDice(pasos, "título", "`[[slug]]`", "minuto", "extracto", "no la carpeta")
 
+    def test_lee_tambien_las_privadas_y_dice_cuales_lo_son(self):
+        pasos = en_una_linea(self.partes["Pasos"])
+        self.assertDice(pasos, "<carpeta de datos>/privado/INDICE.md", "`APRENDER_DIR`", "`~/.local/share/aprender`")
+        for numero in (2, 7):
+            self.assertIn("«privada»", self.paso(numero), numero)
+        self.assertIn("línea de catálogo", self.paso(2))
+        cita = (SKILLS / self.nombre / "assets" / "cita.md").read_text(encoding="utf-8")
+        notas, catalogo = cita.split("Catálogo")
+        self.assertIn("privada", notas)
+        self.assertIn("privada", catalogo)
+
+    def test_no_lleva_nada_privado_a_donde_lo_vean_otros_sin_avisar(self):
+        no_puede = en_una_linea(self.partes["No puede"])
+        self.assertDice(no_puede, "nota privada", "archivo", "commit", "PR", "mensaje", "sin decírselo antes a la persona")
+
     def test_los_borradores_solo_salen_para_prohibirlos(self):
         for seccion, texto in self.partes.items():
             if seccion != "No puede":
