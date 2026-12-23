@@ -118,6 +118,25 @@ class Aprender(Skill):
         self.assertIn("ampliada", cierre)
         self.assertIn("Repetidas", cierre)
 
+    def test_lo_que_no_llega_se_ensena_y_solo_se_rescata_si_lo_piden(self):
+        paso = self.paso(5)
+        for texto in (
+            "«No llegan»",
+            "en el cierre",
+            "no rescates ninguna por tu cuenta",
+            "Solo si la persona lo pide",
+            'destilar.py" --rescatar N -- <id>',
+            "pasos 5 a 8",
+        ):
+            self.assertIn(texto, paso)
+        cierre = (SKILLS / self.nombre / "assets" / "cierre.md").read_text(encoding="utf-8")
+        (linea,) = [linea for linea in cierre.splitlines() if linea.startswith("No llegaron")]
+        for texto in ("número", 'destilar.py" --rescatar N -- <id>'):
+            self.assertIn(texto, linea)
+
+    def test_los_intereses_no_se_abren_sin_que_lo_pidan(self):
+        self.assertIn("Tampoco abres ni cambias `intereses.md` salvo que la persona lo pida", en_una_linea(self.texto))
+
     def test_contrastar_es_obligatorio(self):
         paso = self.paso(6)
         for texto in ("obligatorio", "`contrastado`", "dirección normal", "`solo-fuente`"):

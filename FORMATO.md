@@ -75,13 +75,13 @@ Una idea que se guarda con `dura` en 0 lleva en su borrador `revisar` a un mes, 
 
 Lo que no llega o está repetido no se pierde: queda entero en `ideas/` y `destilar.py --rescatar N -- <id>` convierte en borrador
 la idea `N` de la última lista de ese video, sin consultar ningún modelo ni gastar. Pasa las mismas comprobaciones que cualquier
-otra contra las notas de hoy, salvo llegar a la nota de corte. Una repetida se rescata como nueva, con su propio slug; una
-rechazada por su formato sigue sin valer.
+otra contra las notas de hoy, salvo llegar a la nota de corte. Una repetida se rescata como nueva, con su propio slug, y si ese
+slug ya está publicado se niega y dice en qué nota; una rechazada por su formato sigue sin valer.
 
 Para juzgar `util` se usa, además del objetivo, `intereses.md`, opcional, en tus [datos locales](#datos-locales). Son privados:
 
 - van en la consulta como datos, y solo sirven para puntuar `util`;
-- si tienen una palabra de tu lista privada, no se consulta;
+- si tienen una palabra de tu lista privada (o una clave, o una ruta de `/home/`), no se consulta;
 - una idea cuyo título, `para_que`, `cuando_usar`, `cuando_no`, temas, slug, cuerpo o lo que aporta copia 5 palabras seguidas de
   ellos se rechaza, salvo que ese tramo también esté en la transcripción. No importan mayúsculas, acentos ni signos.
 
