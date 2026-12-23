@@ -329,11 +329,14 @@ def recorte(trozos, elegidos):
     return ("\n".join(partes), tramos) if tramos else (SIN_APARTADOS, [])
 
 
-def maximo_enviado(pagina, trozos, lineas):
-    """Lo más que puede ocupar lo que se envíe: los trozos más grandes que caben en las líneas de la nota."""
-    # Cada uno puede traer delante sus títulos y un hueco, con sus saltos de línea.
+def maximo_enviado(trozos, lineas):
+    """Lo más que puede ocupar lo que se envíe: los trozos más grandes que caben en las líneas de la nota.
+
+    Puede ser más que la página: los títulos se repiten delante de cada tramo suelto.
+    """
+    # Cada uno puede traer delante sus títulos y un hueco, con sus saltos de línea. Detrás del último, otro hueco.
     tamanos = sorted((len(t.texto) + len(encabezado(t)) + len(OMITIDO) + 3 for t in trozos), reverse=True)
-    return min(len(pagina), sum(tamanos[: APARTADOS_POR_LINEA * lineas]))
+    return max(len(SIN_APARTADOS), sum(tamanos[: APARTADOS_POR_LINEA * lineas]) + len(OMITIDO))
 
 
 # La nota y lo que la respalda
@@ -572,7 +575,7 @@ def lo_que_se_envia(paginas, lineas, peticion_con, videos, tope, entera):
     if not largas:
         return cuerpos, tramos, apartados
     maximo = len(peticion_con(cuerpos | dict.fromkeys(largas, ""))) + sum(
-        maximo_enviado(paginas[url].partible, trozos, len(lineas)) for url, trozos in largas.items()
+        maximo_enviado(trozos, len(lineas)) for trozos in largas.values()
     )
     despues = modelo.prever(maximo + len(REGLAS) + len(json.dumps(ESQUEMA)), 0)
     for url, posiciones in elegir(lineas, largas, videos, tope, despues).items():

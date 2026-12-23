@@ -4,6 +4,7 @@ import datetime
 import email.message
 import hashlib
 import io
+import itertools
 import json
 import math
 import re
@@ -634,7 +635,22 @@ class GastoDeDos(Largas):
         self.assertFalse(self.llamo_al_modelo())
         self.assertIsNone(self.registro())
 
-    def test_lo_maximo_son_tres_trozos_por_linea_sin_pasar_de_la_pagina(self):
+    def test_la_segunda_se_cuenta_con_los_titulos_que_se_repiten_en_cada_tramo(self):
+        # 17.003 caracteres, y tres secciones sueltas con el título raíz delante ocupan más de 27.000.
+        secciones = "".join(f"## S{n}\n{('palabra ' * 125)[:993]}\n" for n in range(1, 10))
+        self.paginas({DOC: ("text/markdown", f"# {'T' * 8_000}\n{secciones}")})
+        self.elige({1: [2, 4, 6]})
+        segunda = self.previstos(self.sale(1).stderr)[1]
+        self.assertGreater(len(self.cuerpo()), 27_000)
+        no_caben = self.apuntes()[0]["tokens"] + segunda - 1
+        for archivo in ("llamada.json", "llamada_elegir.json"):
+            (self.base / archivo).unlink()
+        (self.datos / "gastos" / f"{VIDEO}.jsonl").unlink()
+        self.sale(4, "reintentos", "--tope", str(no_caben))
+        self.assertFalse((self.base / "llamada_elegir.json").exists())
+        self.assertFalse(self.llamo_al_modelo())
+
+    def test_lo_maximo_son_tres_trozos_por_linea(self):
         def previsto_despues(secciones):
             pagina = "".join(f"## S{n}\n" + "x" * 990 + "\n" for n in range(secciones))
             self.paginas({DOC: ("text/markdown", pagina)})
@@ -643,7 +659,7 @@ class GastoDeDos(Largas):
             primera = self.previstos(self.sale(1).stderr)[0]
             return primera - self.apuntes()[0]["tokens"], len(pagina)
 
-        despues, largo = previsto_despues(20)  # 20 trozos: caben todos, así que manda la página
+        despues, largo = previsto_despues(20)  # 20 trozos: caben todos
         self.assertGreater(despues, largo / 2.5)
         self.assertLess(despues, largo / 2.5 + 7_000)
         despues, largo = previsto_despues(100)  # 9 líneas por 3 son 27 trozos de unos 1.000
@@ -897,6 +913,24 @@ class Partir(unittest.TestCase):
 
     def test_no_pierde_lineas_en_blanco_ni_finales_de_windows(self):
         self.assertEqual([t.titulos for t in self.partir("\n\n# A\r\nuno\r\n\r\n## B\r\ndos")], [("A",), ("A", "B")])
+
+    def test_ninguna_eleccion_ocupa_mas_que_lo_maximo_previsto(self):
+        paginas = {
+            "títulos largos": f"# {'T' * 500}\n" + "".join(f"## {'S' * 200}{n}\ntexto {n}\n" for n in range(6)),
+            "secciones diminutas": "# A\n" + "## B\n" * 7,
+            "sin títulos": ("x" * 2_000 + "\n") * 7,
+            # Al recortar solo se quitan los `\n` de los bordes: con otro salto, la cuenta sale justa.
+            "otro salto de línea": "# A\n" + ("x" * 2_999 + "\u2028") * 7,
+        }
+        for nombre, texto in paginas.items():
+            trozos = self.partir(texto)
+            self.assertGreaterEqual(len(trozos), 7)
+            for lineas in (1, 2):
+                maximo = verificar.maximo_enviado(trozos, lineas)
+                for cuantos in range(min(len(trozos), verificar.APARTADOS_POR_LINEA * lineas) + 1):
+                    for elegidos in itertools.combinations(range(len(trozos)), cuantos):
+                        with self.subTest(nombre, lineas=lineas, elegidos=elegidos):
+                            self.assertLessEqual(len(verificar.recorte(trozos, set(elegidos))[0]), maximo)
 
 
 class Peticion(unittest.TestCase):
