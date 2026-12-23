@@ -186,13 +186,50 @@ url: https://example.com/video
 
 Al aprobar, la ficha pasa a `fuentes/<id>.md`. La lista de notas que salieron del video la escribe `cerebro.py`.
 
+## Cómo se comprueba un borrador
+
+`verificar.py` hace una o dos consultas, porque mandar entera una página larga cuesta mucho y casi nada de ella toca a la nota:
+
+1. La que **elige**, solo si alguna página de documentación llega a 15.000 caracteres. Sin herramientas y en una carpeta vacía,
+   recibe la nota numerada y el índice de apartados de las páginas largas, y devuelve `{"lineas": [{"n": entero, "apartados":
+   [enteros]}]}`. No recibe el texto de las páginas, la ficha ni el video. De su respuesta solo salen números: con otra forma,
+   sale con 2.
+2. La que **revisa**, siempre. Recibe la documentación (de una página larga, solo los apartados elegidos), la ficha, las otras
+   notas del tema, los párrafos del video y la nota.
+
+**Qué se manda entero:** una página de menos de 15.000 caracteres, y todas con `--entera`. Si ninguna llega a esa cifra, o con
+`--entera`, hay una sola consulta.
+
+**Apartados.** Una página larga se parte por sus títulos de Markdown (`#` a `######`). Un `#` dentro de un bloque de código no es
+un título; de una página HTML se conservan `h1` a `h6` y `<pre>` cuenta como bloque de código. Un apartado de más de 3.000
+caracteres se parte por líneas enteras, y una línea más larga no se corta. Cada trozo sabe sus títulos, del más general al suyo,
+y entre todos dan la página entera.
+
+**Índice.** Una línea `# <URL>` por página y, por trozo, `[n] <títulos sin el primero, separados por « > »> — <hasta 6 nombres
+de código distintos>`, con una sola numeración. Un nombre de código es lo que va entre comillas invertidas, de 2 a 40
+caracteres; sin ninguno, van los primeros 70 caracteres del texto. Si el trozo tiene los mismos títulos que el anterior, pone
+`(sigue)` en su lugar.
+
+**Elegidos.** De cada línea de la nota valen los 3 primeros que existan en el índice (la consulta pide hasta 4). Si no queda
+ninguno en ninguna página larga, sale con 2 y propone `--entera`: no se revisa sin documentación creyendo que la había. De una
+página larga llegan los elegidos en su orden, los seguidos juntos, con sus títulos delante y `[…]` donde falta algo; de una sin
+ninguno, una frase que lo dice. Una cita de documentación se busca en lo enviado: no vale si solo está en los títulos añadidos o
+si salta un `[…]`.
+
+**Lo que se dice.** Por cada página recortada, `leídos 14 de 206 apartados de <URL>` en pantalla y en
+[`apartados`](#datos-locales) del registro.
+
+**Gasto y tamaño.** La primera no empieza si en el tope de gasto del video no cabe también la segunda, contada con lo máximo que
+puede ocupar; la segunda vuelve a mirar el tope con su petición real. Ninguna petición pasa de 500.000 caracteres, medida ya
+recortada.
+
 ## Cómo se aprueba
 
 Hay dos formas, y se pide exactamente una:
 
 - **Comprobada** (`--verificada`), sin preguntar. `verificar.py` pasa el borrador a un segundo modelo, sin herramientas, que
-  juzga cada línea; el script busca sus citas en la documentación, la ficha y el video. `aprobar` exige que esa comprobación sea
-  de los mismos bytes del borrador, de hoy, sin avisos, sin órdenes para una IA y con la URL de `contrastado` entre sus
+  juzga cada línea; el script busca sus citas en la documentación que se le envió, la ficha y el video. `aprobar` exige que esa
+  comprobación sea de los mismos bytes del borrador, de hoy, sin avisos, sin órdenes para una IA y con la URL de `contrastado` entre sus
   documentos. No es infalible: que una cita exista no prueba que diga lo mismo.
   Sin documentación, una nota `solo-fuente` se comprueba solo contra su fuente (el video y la ficha) y se publica igual con
   `--verificada`. **Ser fiel a la fuente no es ser verdad**: esa comprobación dice que la nota cuenta lo que dice el video, no
@@ -237,7 +274,8 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
 - `trabajo/<id>/transcript.md`: la transcripción del video. Después de la línea `## Transcript` van párrafos `[MM:SS] texto` o
   `[H:MM:SS] texto`, con títulos de capítulo `### …` entre medias. **Sin la transcripción de un video citado, la nota no se aprueba.**
 - `verificaciones/<slug>.json`: lo que dejó `verificar.py`: huella SHA-256 del borrador, fecha, URL de los documentos, recuento,
-  número de avisos y si había órdenes para una IA.
+  número de avisos, si había órdenes para una IA y `apartados`: `{URL: [leídos, total]}`, solo de las páginas recortadas; sin
+  ninguna, `{}`.
 - `intereses.md`: opcional, en qué trabajas y qué te interesa. Sin nombres de clientes ni datos de una empresa.
 - `ideas/<id>/<fecha y hora>.json`: **todas** las ideas de un video, cada una con su número, estado (`nueva`, `amplia`,
   `no-llega`, `repetida` o `rechazada`), motivo, puntos con sus motivos y total sobre 8 (vacíos si no se puntuó) y la idea tal
@@ -254,7 +292,7 @@ uv run scripts/destilar.py --rescatar N -- <id>       # borrador con la idea N d
 uv run scripts/cerebro.py validar <slug>              # revisa un borrador
 uv run scripts/cerebro.py validar                     # revisa todo lo publicado y el índice
 uv run scripts/cerebro.py mostrar <slug>              # enseña lo que se publicaría y su huella; no escribe nada
-uv run scripts/verificar.py <slug> [--doc URL] [--tope N]   # comprueba cada línea; sale con 0, 1 (avisos), 2 (falta algo) o 4 (tope de gasto)
+uv run scripts/verificar.py <slug> [--doc URL] [--entera] [--tope N]   # comprueba cada línea; sale con 0, 1 (avisos), 2 (falta algo) o 4 (tope de gasto)
 uv run scripts/cerebro.py aprobar <slug> --huella H   # publica en un commit lo que leíste; nunca hace push
 uv run scripts/cerebro.py aprobar <slug> --verificada # publica en un commit lo comprobado; nunca hace push
 uv run scripts/cerebro.py quitar <slug>               # retira una nota en un commit
