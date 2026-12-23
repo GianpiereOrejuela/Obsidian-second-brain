@@ -29,6 +29,7 @@ from extraer import Fallo
 TOPE_LINEA = 300
 TOPE_SLUG = 80
 MAX_BORRADORES = 15
+TOKENS_POR_IDEA = 1_200  # lo que ocupa en la respuesta cada idea propuesta: cuenta en la previsión del gasto
 MAX_FOTOGRAMAS = 6
 RELACIONES_DE_IDEA = ("nueva", "amplia", "repetida")
 # Qué se guarda (FORMATO.md). La nota de corte y los criterios que vetan están para ajustarlos.
@@ -600,6 +601,7 @@ def destilar(video, para, tope):
         tope,
         leidos=len(transcripcion),
         fotogramas=len(fotogramas),
+        escritos=MAX_BORRADORES * TOKENS_POR_IDEA,
     )
     otra_forma = "claude respondió con una forma que no es la pedida"
     if respuesta is None:

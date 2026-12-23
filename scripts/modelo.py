@@ -29,16 +29,16 @@ TOKENS_POR_FOTOGRAMA = 1_600
 CUENTAN = ("input_tokens", "cache_creation_input_tokens", "output_tokens")
 
 
-def consultar(orden, peticion, reglas, esquema, herramientas, carpeta, videos, tope, leidos=0, fotogramas=0):
+def consultar(orden, peticion, reglas, esquema, herramientas, carpeta, videos, tope, leidos=0, fotogramas=0, escritos=0):
     """El `structured_output` de la respuesta. Su forma la comprueba quien la pide.
 
-    `orden` es quien pregunta, `videos` los que cargan con el gasto, y `leidos` (caracteres) y `fotogramas` lo que
-    el modelo va a leer en `carpeta`.
+    `orden` es quien pregunta, `videos` los que cargan con el gasto, `leidos` (caracteres) y `fotogramas` lo que
+    el modelo va a leer en `carpeta`, y `escritos` los tokens que se prevé que escriba, si pesan en la cuenta.
     """
     if not (claude := shutil.which("claude")):
         raise extraer.falta("claude")
     esquema = json.dumps(esquema)
-    previsto = prever(len(peticion) + len(reglas) + len(esquema) + leidos, fotogramas)
+    previsto = prever(len(peticion) + len(reglas) + len(esquema) + leidos, fotogramas) + escritos
     revisar_tope(videos, previsto, tope)
     comando = [claude, "-p", "--model", "sonnet", "--system-prompt", reglas, "--tools", herramientas, "--restricted"]
     comando += ["--permission-mode", "dontAsk", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"]

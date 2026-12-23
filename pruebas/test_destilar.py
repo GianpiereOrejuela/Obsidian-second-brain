@@ -20,6 +20,7 @@ VIDEO = "vid-Ejemplo"
 URL = f"https://www.youtube.com/watch?v={VIDEO}"
 OBJETIVO = "hacer flujos que aguanten fallos"
 SECRETO = "lo que respondió el modelo"
+ESCRIBIR = 15 * 1_200  # lo que se prevé que escriba: el tope de ideas por lo que ocupa cada una
 
 CLAUDE = """
 (base / "peticion.txt").write_text(sys.stdin.read(), encoding="utf-8")
@@ -338,7 +339,7 @@ class Publicadas(ConNotas):
         enviado = self.peticion() + destilar.REGLAS + self.llamadas("claude")[0]["argv"][-1] + transcripcion
         apunte = json.loads((self.datos / "gastos" / f"{VIDEO}.jsonl").read_text(encoding="utf-8"))
         self.assertGreater(len(enviado), 4800)
-        self.assertEqual(apunte["tokens"], math.ceil(len(enviado) / 2.5) + 4_000)
+        self.assertEqual(apunte["tokens"], math.ceil(len(enviado) / 2.5) + 4_000 + ESCRIBIR)
 
     def test_las_reglas_dicen_como_decidir(self):
         reglas = " ".join(destilar.REGLAS.split())
@@ -1077,7 +1078,7 @@ class Gasto(Destilar):
         transcripcion = (self.trabajo / "transcript.md").read_text(encoding="utf-8")
         enviado = self.peticion() + destilar.REGLAS + self.llamadas("claude")[0]["argv"][-1] + transcripcion
         (apunte,) = self.apuntes()
-        self.assertEqual(apunte["tokens"], math.ceil(len(enviado) / 2.5) + 4_000 + 2 * 1_600)
+        self.assertEqual(apunte["tokens"], math.ceil(len(enviado) / 2.5) + 4_000 + 2 * 1_600 + ESCRIBIR)
         self.assertEqual((apunte["orden"], apunte["medido"]), ("destilar", False))
 
     def test_con_el_tope_pasado_sale_con_cuatro_sin_consultar_y_tope_lo_sube(self):
