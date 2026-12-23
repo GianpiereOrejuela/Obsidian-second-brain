@@ -650,6 +650,50 @@ class GastoDeDos(Largas):
         self.assertLess(despues, 34_000 / 2.5 + 4_000)
 
 
+class Entera(Largas):
+    def test_manda_las_paginas_enteras_sin_la_primera_consulta(self):
+        self.borrador(texto=nota(CUERPO_LARGO, contrastado=DOC))
+        self.paginas({DOC: ("text/markdown", LARGA)})
+        salida = self.sale(0, "reintentos", "--entera").stdout
+        self.assertFalse((self.base / "llamada_elegir.json").exists())
+        self.assertEqual(self.cuerpo(), LARGA)
+        self.assertNotIn("leídos", salida)
+        self.assertEqual(self.registro()["apartados"], {})
+        self.assertEqual([apunte["orden"] for apunte in self.apuntes()], ["verificar"])
+
+    def test_la_peticion_es_la_misma_byte_a_byte_que_sin_partir_nada(self):
+        pagina = f"<html><body><h1>Manual</h1><pre># nada</pre><p>{LARGA}</p></body></html>"
+        for tipo, texto, entera in (
+            ("text/markdown", LARGA, LARGA),
+            ("text/html", pagina, verificar.a_texto(pagina, titulos=False)),
+        ):
+            with self.subTest(tipo):
+                self.paginas({DOC: (tipo, texto)})
+                self.sale(0, "reintentos", "--entera")
+                borrador = (self.repo / "borradores" / "reintentos.md").read_text(encoding="utf-8")
+                campos = verificar.cerebro.leer_cabecera(borrador)[0]
+                esperada = verificar.peticion_de(
+                    verificar.lineas_de(borrador, campos),
+                    {DOC: entera},
+                    {VIDEO: verificar.cerebro.partir(ficha())[0]},
+                    [],
+                    {VIDEO: [(135, "lo mejor es esperar un poco antes de volver a intentar la misma llamada")]},
+                )
+                self.assertEqual(self.peticion().split("<video ")[0], esperada.split("<video ")[0])
+                self.assertEqual(self.peticion().split("<nota>")[1], esperada.split("<nota>")[1])
+
+    def test_cabe_una_pagina_de_documentacion_grande(self):
+        self.paginas({DOC: ("text/markdown", TEXTO_DOC + "palabra " * 50_000)})
+        self.sale(0, "reintentos", "--entera")
+        self.assertGreater(len(self.peticion()), 400_000)
+
+    def test_entera_tampoco_pasa_del_tope_de_una_consulta(self):
+        self.paginas({DOC: ("text/plain", "palabra " * (verificar.TOPE_CONSULTA // 8 + 1))})
+        self.falta("demasiado para una consulta", "reintentos", "--entera")
+        self.assertFalse(self.llamo_al_modelo())
+        self.assertFalse((self.base / "llamada_elegir.json").exists())
+
+
 class Gasto(Verificar):
     def apuntes(self, video=VIDEO):
         ruta = self.datos / "gastos" / f"{video}.jsonl"

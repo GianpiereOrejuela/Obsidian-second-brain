@@ -551,14 +551,18 @@ def juzgar_todas(lineas, entradas, documentos, videos, fichas):
 # La orden
 
 
-def lo_que_se_envia(paginas, lineas, peticion_con, videos, tope):
+def lo_que_se_envia(paginas, lineas, peticion_con, videos, tope, entera):
     """({URL: cuerpo}, {URL: tramos citables}, {URL: [leídos, total]}), con las páginas largas recortadas.
 
-    Las cortas van enteras. `peticion_con` arma la petición de la revisión a partir de los cuerpos.
+    Las cortas, y todas con `entera`, van enteras. `peticion_con` arma la petición de la revisión a partir de los cuerpos.
     """
     cuerpos = {url: pagina.texto for url, pagina in paginas.items()}
     tramos = {url: [pagina.texto] for url, pagina in paginas.items()}
-    largas = {url: trozos_de(pagina.partible) for url, pagina in paginas.items() if len(pagina.texto) >= PAGINA_LARGA}
+    largas = {
+        url: trozos_de(pagina.partible)
+        for url, pagina in paginas.items()
+        if not entera and len(pagina.texto) >= PAGINA_LARGA
+    }
     apartados = {}
     if not largas:
         return cuerpos, tramos, apartados
@@ -572,7 +576,7 @@ def lo_que_se_envia(paginas, lineas, peticion_con, videos, tope):
     return cuerpos, tramos, apartados
 
 
-def verificar(slug, docs, tope):
+def verificar(slug, docs, tope, entera=False):
     """Comprueba el borrador, lo cuenta y deja el resultado en la carpeta de datos. Devuelve el código de salida."""
     if not re.fullmatch(cerebro.SLUG, slug):
         raise Fallo("slug mal formado")
@@ -605,7 +609,7 @@ def verificar(slug, docs, tope):
     def peticion_con(documentos):
         return peticion_de(lineas, documentos, fichas, otras, videos)
 
-    cuerpos, tramos, apartados = lo_que_se_envia(paginas, lineas, peticion_con, videos, tope)
+    cuerpos, tramos, apartados = lo_que_se_envia(paginas, lineas, peticion_con, videos, tope, entera)
     peticion = peticion_con(cuerpos)
     respuesta = revisar_forma(consultar("verificar", peticion, REGLAS, ESQUEMA, videos, tope))
     juicios = juzgar_todas(lineas, respuesta["lineas"], tramos, videos, fichas)
@@ -645,13 +649,16 @@ def main():
     analizador.add_argument("slug", help="el borrador de borradores/<slug>.md")
     analizador.add_argument("--doc", action="append", default=[], metavar="URL", help="documentación oficial, además")
     analizador.add_argument(
+        "--entera", action="store_true", help="las páginas largas, enteras: sin elegir antes sus apartados"
+    )
+    analizador.add_argument(
         "--tope", type=modelo.entero_positivo, default=modelo.TOPE, metavar="N", help="tokens por video en 24 horas"
     )
     args = analizador.parse_args()
     extraer.parar_en_orden()
     # Aquí el 1 significa «hay avisos»: cualquier otra cosa que impida comprobar sale con 2, salvo el tope de gasto.
     try:
-        sys.exit(verificar(args.slug, args.doc, args.tope))
+        sys.exit(verificar(args.slug, args.doc, args.tope, args.entera))
     except (Fallo, cerebro.Rechazo) as fallo:
         print(fallo, file=sys.stderr)
         sys.exit(modelo.SALIDA_TOPE if getattr(fallo, "codigo", None) == modelo.SALIDA_TOPE else 2)
