@@ -3,10 +3,15 @@
 import os
 import shutil
 import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
-from base import CUERPO, PRIVADA, TRANSCRIPCION, VIDEO, Cerebro, ficha, hoy, nota
-from falsos import raiz_privada
+from base import CUERPO, PRIVADA, RAIZ, TRANSCRIPCION, VIDEO, Cerebro, hoy, nota
+
+sys.path.insert(0, str(RAIZ / "scripts"))
+import raices  # noqa: E402
 
 HOME_REAL = "/ho" + "me/" + "juanperez"
 CLAVE = "AKIA" + "ABCDEFGHIJKLMNOP"
@@ -290,6 +295,89 @@ class ReglasPrivadas(DosRaices):
         self.escribir("apuntes.md", "plan-secreto\n")
         self.borrador_privado()
         self.va("validar", "plan-secreto")
+
+
+class Destino(unittest.TestCase):
+    def test_sin_archivo_un_id_de_video_es_publico_y_cualquier_otro_privado(self):
+        with tempfile.TemporaryDirectory() as datos, mock.patch.dict(os.environ, {"APRENDER_DIR": datos}):
+            for fuente, esperado in ((VIDEO, "publico"), ("manual-interno-2026", "privado"), ("corto", "privado")):
+                with self.subTest(fuente):
+                    self.assertEqual(raices.destino_de(fuente), esperado)
+
+    def test_con_archivo_manda_lo_que_dice_y_lo_que_no_se_entiende_es_privado(self):
+        casos = (("publico\n", "publico"), ("  publico  ", "publico"), ("privado", "privado"))
+        casos += tuple((texto, "privado") for texto in ("", "Publico", "público", "publico y privado", "otra cosa"))
+        with tempfile.TemporaryDirectory() as datos, mock.patch.dict(os.environ, {"APRENDER_DIR": datos}):
+            carpeta = Path(datos) / "trabajo" / VIDEO
+            carpeta.mkdir(parents=True)
+            for texto, esperado in casos:
+                with self.subTest(texto=texto):
+                    (carpeta / "destino").write_text(texto, encoding="utf-8")
+                    self.assertEqual(raices.destino_de(VIDEO), esperado)
+            (carpeta / "destino").unlink()
+            (carpeta / "destino").symlink_to("no-existe")
+            self.assertEqual(raices.destino_de(VIDEO), "privado")
+            (carpeta / "destino").unlink()
+            (carpeta / "destino").mkdir()
+            self.assertEqual(raices.destino_de(VIDEO), "privado")
+
+
+class Contagio(DosRaices):
+    """Lo privado no pasa a lo público; al revés sí se puede enlazar."""
+
+    def destino(self, texto, video=VIDEO):
+        (self.datos / "trabajo" / video).mkdir(parents=True, exist_ok=True)
+        (self.datos / "trabajo" / video / "destino").write_text(texto, encoding="utf-8")
+
+    def test_una_publica_que_enlaza_una_privada_no_valida(self):
+        self.aprobar_privado()
+        for cuerpo, cambios in ((f"{CUERPO}Ver [[plan-secreto]].\n", {}), (CUERPO, {"requiere": ["[[plan-secreto]]"]})):
+            with self.subTest(cambios=cambios):
+                self.borrador(texto=nota(cuerpo, **cambios))
+                self.falla("enlace roto [[", "validar", "reintentos")
+
+    def test_una_privada_puede_enlazar_notas_publicas(self):
+        self.publica()
+        self.borrador_privado(texto=nota(f"{CUERPO}Ver [[reintentos]].\n", requiere=["[[reintentos]]"]))
+        self.aprobar("plan-secreto")
+        self.va("validar")
+
+    def test_una_publica_no_puede_usar_una_ficha_que_solo_esta_en_la_privada(self):
+        self.aprobar_privado()
+        self.borrador(con_ficha=False)
+        self.falla("falta la ficha del video", "validar", "reintentos")
+        self.borrador("otra-publica", nota(f"{CUERPO}Ver [[{VIDEO}]].\n", fuentes=["[[vid-SinFich|00:10]]"]))
+        self.falla(f"enlace roto [[{VIDEO}]]", "validar", "otra-publica")
+
+    def test_quitar_una_publica_que_una_privada_enlaza_se_niega(self):
+        self.publica()
+        self.borrador_privado(texto=nota(f"{CUERPO}Ver [[reintentos]].\n"))
+        self.aprobar("plan-secreto")
+        error = self.falla("la enlaza una nota privada", "quitar", "reintentos")
+        self.assertNotIn("plan-secreto", error)
+        self.va("quitar", "plan-secreto")
+        self.va("quitar", "reintentos")
+
+    def test_una_publica_no_puede_citar_una_fuente_privada(self):
+        self.destino("privado")
+        self.borrador()
+        self.falla("cita una fuente privada", "validar", "reintentos")
+        self.falla("cita una fuente privada", "mostrar", "reintentos")
+        self.falla("cita una fuente privada", "aprobar", "reintentos", "--huella", "0" * 64)
+        self.borrador_privado()
+        (self.repo / "borradores" / "reintentos.md").unlink()
+        self.aprobar("plan-secreto")
+        self.va("validar")
+
+    def test_una_fuente_que_pasa_a_ser_privada_se_ve_en_lo_ya_publicado(self):
+        self.publica()
+        self.destino("privado")
+        error = self.falla("cita una fuente privada", "validar")
+        self.assertIn("conocimientos/reintentos.md", error)
+        self.assertIn(f"fuentes/{VIDEO}.md", error)
+        cambios = self.repo.parent / "cambios.tsv"
+        cambios.write_text("reintentos\tia\tpractica\treintentos\n", encoding="utf-8")
+        self.falla("cita una fuente privada", "clasificar", str(cambios))
 
 
 if __name__ == "__main__":

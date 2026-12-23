@@ -21,6 +21,7 @@ import shlex
 import sys
 import tempfile
 import unicodedata
+from pathlib import Path
 
 import yaml
 
@@ -624,10 +625,15 @@ def informar(respuesta, ideas, ruta, fallo, video, duracion):
 
 
 def leer_video(video):
-    """(carpeta de trabajo, ficha, duración) de un video ya extraído."""
-    if not re.fullmatch(cerebro.ID_VIDEO, video):
-        raise Fallo("eso no es el id de un video")
+    """(carpeta de trabajo, ficha, duración) de un video ya extraído. De una fuente privada no se lee nada."""
+    es_id = re.fullmatch(cerebro.ID_VIDEO, video)
     carpeta = cerebro.carpeta_de_datos().resolve() / "trabajo" / video
+    # Una fuente que no es un video también es privada: se dice eso y no que el id no vale.
+    existe = es_id or (Path(video).name == video and carpeta.is_dir())
+    if existe and cerebro.destino_de(video) == cerebro.PRIVADO:
+        raise Fallo("esa fuente es privada: todavía no se estudian", 2)
+    if not es_id:
+        raise Fallo("eso no es el id de un video")
     if carpeta.is_symlink() or any(ruta.is_symlink() for ruta in carpeta.rglob("*")):
         raise Fallo(f"hay un enlace simbólico en {carpeta}: no se destila")
     if not (guardado := extraer.leer_guardado(carpeta)):

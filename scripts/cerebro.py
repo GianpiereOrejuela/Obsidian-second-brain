@@ -18,7 +18,7 @@ from typing import NamedTuple
 
 import yaml
 
-from raices import Rechazo, carpeta_de_datos, git, objetos, raiz_privada, raiz_publica
+from raices import ID_VIDEO, PRIVADO, Rechazo, carpeta_de_datos, destino_de, git, objetos, raiz_privada, raiz_publica
 
 # El código y CATALOGO.md, comunes a las dos raíces. Las notas están donde diga la raíz que se pase.
 RAIZ = Path(__file__).resolve().parent.parent
@@ -39,7 +39,6 @@ POR_UNIR = re.compile(rf"^ {{0,3}}#{{1,6}}[ \t]+{TITULO_POR_UNIR}[ \t]*#*[ \t]*$
 
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 ENTRADA_DE_CATALOGO = re.compile(rf"^- `({SLUG})`:", re.M)
-ID_VIDEO = r"[A-Za-z0-9_-]{11}"
 FUENTE = re.compile(rf"\[\[({ID_VIDEO})\|(?:\d{{2}}|\d{{1,2}}:[0-5]\d):[0-5]\d\]\]")
 ENLACE = re.compile(r"\[\[(.*?)\]\]")
 # Un bloque de código puede ir en una cita o en una lista. El código en línea se mira línea a línea: ante la duda, es un enlace.
@@ -477,6 +476,29 @@ def como_palabra(nombres):
     return re.compile(rf"(?<![\w-])(?:{alternativas})(?![\w-])")
 
 
+def enlazables_de_fuera(raiz):
+    """Las notas de la otra raíz a las que puede enlazar: una privada, a las públicas; una pública, a ninguna."""
+    return {ruta.stem for ruta in (raiz.repo / "conocimientos").glob("*.md")} if raiz.privada else set()
+
+
+def revisar_fuentes(raiz, videos):
+    """Lo que sale de una fuente privada no puede acabar en la raíz pública."""
+    if raiz.privada or all(destino_de(video) != PRIVADO for video in videos):
+        return []
+    return ["cita una fuente privada: una nota pública no puede"]
+
+
+def exigir_sin_enlaces_privados(privada, slug):
+    """Quitar una nota pública que una privada enlaza dejaría la privada con el enlace roto."""
+    for ruta in sorted((privada.carpeta / "conocimientos").glob("*.md")):
+        texto = leer(ruta)
+        if slug in enlazados(texto, leer_cabecera(texto)[0] or {}):
+            raise Rechazo(
+                f"conocimientos/{slug}.md: la enlaza una nota privada; quita antes ese enlace (busca [[{slug}]]"
+                " en privado/conocimientos/)"
+            )
+
+
 def revisar_nombre_privado(raiz, slug):
     """Un nombre privado no puede ser una palabra corriente ni algo que ya se publicó: el push lo vigila."""
     if "-" not in slug:
@@ -646,6 +668,7 @@ def preparar(raiz, slug, terminos):
     nuevas, propias = raiz.carpeta / "borradores" / "fuentes", raiz.carpeta / "fuentes"
     con_ficha_nueva = {video for video in citados if (nuevas / f"{video}.md").is_file()}
     destinos = set(publicadas) | {slug} | con_ficha_nueva | {ruta.stem for ruta in propias.glob("*.md")}
+    destinos |= enlazables_de_fuera(raiz)
     borradores = {ruta.stem for ruta in (raiz.carpeta / "borradores").glob("*.md")}
     fichas, retirar, canales = {}, [raiz.carpeta / "borradores" / f"{slug}.md"], []
     for video in sorted(citados | videos_citados(anterior or {})):
@@ -671,6 +694,7 @@ def preparar(raiz, slug, terminos):
             retirar.append(nueva)
 
     copiados, sin_transcripcion = revisar_copia(final, campos, citados)
+    motivos += revisar_fuentes(raiz, citados)
     motivos += revisar_largo(final)
     motivos += revisar_atribucion(final, campos, canales, terminos)
     motivos += revisar_contenido(f"{slug}.md", final, campos, terminos, original=texto)
@@ -841,6 +865,7 @@ def preparar_clasificacion(raiz, archivo, terminos):
         else:
             motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, nuevos, terminos)
             motivos += revisar_copia(texto, nuevos, videos_citados(nuevos))[0]
+            motivos += revisar_fuentes(raiz, videos_citados(nuevos))
         fallos += [f"{raiz.prefijo}{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
         archivos[ruta] = datos
         notas[slug] = (nuevos, texto)
@@ -875,7 +900,7 @@ def revisar_publicado(raiz, terminos):
     completas = all(campos is not None for campos, _ in notas.values())
     fichas, mas_fallos = archivos_de(raiz, "fuentes", ID_VIDEO, terminos)
     fallos += mas_fallos
-    destinos = set(notas) | {video for video, _ in fichas}
+    destinos = set(notas) | {video for video, _ in fichas} | enlazables_de_fuera(raiz)
     borradores = {ruta.stem for ruta in (raiz.carpeta / "borradores").glob("*.md")}
     revisados, sin_transcripcion, canales = [], set(), {}
     for slug, (campos, texto) in notas.items():
@@ -897,6 +922,7 @@ def revisar_publicado(raiz, terminos):
     for ruta, texto, campos, videos, motivos in revisados:
         copiados, faltan = revisar_copia(texto, campos, videos)
         sin_transcripcion |= set(faltan)
+        motivos += revisar_fuentes(raiz, videos)
         motivos += revisar_atribucion(texto, campos, [canales[v] for v in sorted(videos) if v in canales], terminos)
         motivos += revisar_enlaces(texto, campos, destinos, borradores, terminos) + copiados
         fallos += [f"{raiz.prefijo}{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
@@ -1214,6 +1240,8 @@ def quitar(slug):
     publica, privada = las_raices()
     raiz = raiz_de(publica, privada, "conocimientos", slug)
     terminos = terminos_de(raiz)
+    if not raiz.privada:
+        exigir_sin_enlaces_privados(privada, slug)
     archivos, titulo = preparar_retirada(raiz, slug, terminos)
     publicar(raiz, archivos, f"nota: quitar {nombrar(titulo, terminos)}", [], terminos)
     print(f"Retirada: {raiz.prefijo}conocimientos/{slug}.md")

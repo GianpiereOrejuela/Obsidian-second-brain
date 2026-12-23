@@ -5,11 +5,15 @@ La privada tiene la forma del repo y su propio git sin remoto (FORMATO.md). Ante
 
 import functools
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
 PREPARAR = "ejecuta bash scripts/preparar.sh"
+ID_VIDEO = r"[A-Za-z0-9_-]{11}"
+# Adónde pueden ir las notas que salen de una fuente.
+PUBLICO, PRIVADO = "publico", "privado"
 
 
 class Rechazo(Exception):
@@ -29,6 +33,19 @@ class Raiz(NamedTuple):
 
 def carpeta_de_datos():
     return Path(os.environ.get("APRENDER_DIR") or "~/.local/share/aprender").expanduser()
+
+
+def destino_de(fuente):
+    """Lo que dice `trabajo/<id>/destino`. Sin ese archivo, un video es público y cualquier otra fuente, privada."""
+    ruta = carpeta_de_datos() / "trabajo" / fuente / "destino"
+    try:
+        texto = ruta.read_bytes().decode("utf-8-sig")
+    except FileNotFoundError:
+        # Un enlace roto no es «sin archivo»: alguien quiso decir algo y no se sabe qué.
+        return PUBLICO if re.fullmatch(ID_VIDEO, fuente) and not ruta.is_symlink() else PRIVADO
+    except (OSError, UnicodeDecodeError):
+        return PRIVADO
+    return PUBLICO if texto.strip() == PUBLICO else PRIVADO
 
 
 @functools.cache

@@ -1339,5 +1339,40 @@ class Fallos(Destilar):
         self.assertEqual(self.llamadas(), [])
 
 
+class FuentePrivada(Destilar):
+    """Todavía no se estudian: se niega antes de leerla, consultar o escribir, también al rescatar."""
+
+    def cerrar(self):
+        for ruta in self.trabajo.glob("*.*"):
+            ruta.chmod(0)
+            self.addCleanup(ruta.chmod, 0o600)
+
+    def se_niega(self, *args):
+        antes = self.llamadas(), self.escritos(), self.listas()
+        resultado = self.destilar(*args)
+        self.assertEqual(resultado.returncode, 2, resultado.stdout + resultado.stderr)
+        self.assertIn("privada", resultado.stderr)
+        self.assertNotIn("Traceback", resultado.stderr)
+        self.assertEqual((self.llamadas(), self.escritos(), self.listas()), antes)
+
+    def test_destilar_una_fuente_privada(self):
+        (self.trabajo / "destino").write_text("privado\n", encoding="utf-8")
+        self.cerrar()
+        self.se_niega()
+        self.assertEqual(self.llamadas(), [])
+
+    def test_rescatar_una_idea_de_una_fuente_que_ahora_es_privada(self):
+        self.guionizar(respuesta=respuesta(borrador()), puntos={"1": puntos(util=0)})
+        self.bien()
+        self.assertEqual(self.escritos(), [])
+        (self.trabajo / "destino").write_text("privado\n", encoding="utf-8")
+        self.se_niega("--rescatar", "1", "--", VIDEO)
+
+    def test_una_fuente_que_no_es_un_video_es_privada(self):
+        carpeta = self.datos / "trabajo" / "manual-interno-2026"
+        carpeta.mkdir()
+        self.se_niega("manual-interno-2026", "--para", OBJETIVO)
+
+
 if __name__ == "__main__":
     unittest.main()
