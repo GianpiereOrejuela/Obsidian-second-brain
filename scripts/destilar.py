@@ -112,6 +112,11 @@ def en_el_video(momento, duracion):
     return total is not None and total <= duracion
 
 
+def con_su_cero(momento):
+    """`1:50` es `01:50`: se entiende sin duda. Cualquier otro minuto queda como vino y lo juzga `revisar`."""
+    return f"0{momento}" if isinstance(momento, str) and re.fullmatch(r"[0-9]:[0-5][0-9]", momento) else momento
+
+
 def revisar_relacion(propuesta, publicadas):
     """Que la relación que dice el modelo concuerde con la nota que nombra."""
     relacion, referida, aporta, slug = (propuesta[campo] for campo in ("relacion", "nota", "aporta", "slug"))
@@ -259,6 +264,8 @@ def escribir_borradores(propuestas, video, ficha, duracion, publicadas, objetivo
             # Las reglas prohíben añadir lo que el video no dice, así que el modelo lo deja vacío; la persona lo completa luego.
             if isinstance(propuesta, dict) and isinstance(cuando_no := propuesta.get("cuando_no"), str) and not cuando_no.strip(" "):
                 propuesta = {**propuesta, "cuando_no": "El video no lo dice."}
+            if isinstance(propuesta, dict) and isinstance(minutos := propuesta.get("minutos"), list):
+                propuesta = {**propuesta, "minutos": [con_su_cero(momento) for momento in minutos]}
             motivos = revisar(propuesta, video, duracion, publicadas)
             if not motivos and propuesta["relacion"] == "repetida":
                 repetidas.append(propuesta)

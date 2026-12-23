@@ -239,6 +239,27 @@ class Borradores(Destilar):
                 self.assertEqual(self.destilar().returncode, 1)
                 self.assertEqual(self.escritos(), [])
 
+    def test_completa_el_cero_que_falta_en_un_minuto(self):
+        self.guionizar(respuesta=respuesta(borrador(minutos=["1:50", "00:15", "1:02:03"])))
+        salida = self.bien()
+        self.assertIn("minutos: 01:50, 00:15, 1:02:03", salida)
+        fuentes = [f"[[{VIDEO}|{momento}]]" for momento in ("01:50", "00:15", "1:02:03")]
+        self.assertEqual(self.cabecera("reintentar-con-espera.md")["fuentes"], fuentes)
+        validacion = self.script("cerebro.py", "validar", "reintentar-con-espera")
+        self.assertEqual(validacion.returncode, 0, validacion.stderr)
+
+    def test_ningun_otro_minuto_mal_escrito_se_corrige(self):
+        for minuto in ("1:5", "1:75", "70:00", "1:50 ", "0:1:50", ":50", "110", "al principio", "", 110):
+            with self.subTest(minuto):
+                self.setUp()
+                mala = borrador(minutos=["1:50", minuto])
+                self.guionizar(respuesta=respuesta(mala))
+                resultado = self.destilar()
+                self.assertEqual(resultado.returncode, 1, resultado.stdout + resultado.stderr)
+                self.assertIn("los minutos están mal escritos o fuera del video", resultado.stdout)
+                self.assertEqual(self.escritos(), [])
+                self.assertEqual(self.descartes()[0]["descartes"][0]["idea"], mala)
+
     def test_si_todos_se_rechazan_no_escribe_nada_y_sale_con_error(self):
         self.guionizar(respuesta=respuesta(borrador(slug="../x")))
         resultado = self.destilar()
@@ -415,6 +436,12 @@ class Ampliaciones(ConNotas):
         self.assertEqual(list(campos), list(esperado))
         cuerpo = antes.split("---\n", 2)[2]
         self.assertEqual(texto.split("---\n", 2)[2], f"{cuerpo}\n## Por unir\n\n{self.NUEVO}\n")
+
+    def test_un_minuto_sin_su_cero_no_repite_una_fuente_que_ya_estaba(self):
+        self.guionizar(respuesta=respuesta(self.amplia(minutos=["0:15"])))
+        self.bien()
+        fuentes = [f"[[{VIDEO}|00:15]]", f"[[{OTRO_VIDEO}|00:10]]"]
+        self.assertEqual(self.cabecera("reintentos.md")["fuentes"], fuentes)
 
     def test_no_se_publica_hasta_unirla_y_unida_pasa(self):
         self.guionizar(respuesta=respuesta(self.amplia()))
