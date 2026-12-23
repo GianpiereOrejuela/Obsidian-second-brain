@@ -980,14 +980,26 @@ def comprobada(slug, plan):
         motivos.append(f"la verificación dejó avisos ({registro['avisos']}): corrige el borrador y repite verificar.py")
     if registro["instrucciones_a_ia"]:
         motivos.append("hay órdenes para una IA: solo se publica si la persona la lee (mostrar y --huella)")
-    if plan["contrastado"] not in registro["documentos"]:
-        motivos.append(f"no se comprobó con la documentación de «contrastado» (con {SOLO_FUENTE} no hay ninguna)")
+    solo_fuente = plan["contrastado"] == SOLO_FUENTE
+    if not solo_fuente and plan["contrastado"] not in registro["documentos"]:
+        motivos.append("no se comprobó con la documentación de «contrastado»")
+    elif solo_fuente and registro["documentos"]:
+        motivos.append(
+            f"la nota es {SOLO_FUENTE} y se comprobó con documentación: si la respalda, pon su URL en «contrastado» y su"
+            " «respaldo»; si no, repite verificar.py sin --doc"
+        )
     if motivos:
         raise Rechazo(*motivos)
     recuento = registro["recuento"]
+    lineas, video, consejos = sum(recuento.values()), recuento.get("video", 0), recuento.get("consejo", 0)
+    if solo_fuente:
+        return (
+            f"Comprobada por un segundo modelo solo contra su fuente: {lineas} líneas, {video} con el video,"
+            f" {recuento.get('ficha', 0)} con la ficha, {consejos} consejos"
+        )
     return (
-        f"Comprobada por un segundo modelo: {sum(recuento.values())} líneas, {recuento.get('documentacion', 0)} con la"
-        f" documentación, {recuento.get('video', 0)} con el video, {recuento.get('consejo', 0)} consejos"
+        f"Comprobada por un segundo modelo: {lineas} líneas, {recuento.get('documentacion', 0)} con la documentación,"
+        f" {video} con el video, {consejos} consejos"
     )
 
 

@@ -78,9 +78,39 @@ class Verificada(Cerebro):
         self.comprobada(documentos=["https://docs.example.com/otra.md"])
         self.se_niega("contrastado")
 
-    def test_una_nota_solo_fuente_no_se_publica_sola(self):
+    def test_solo_fuente_comprobada_sin_documentos_se_publica_y_el_commit_lo_dice(self):
+        self.borrador(texto=nota())
+        self.comprobada(documentos=[], recuento={"video": 3, "ficha": 1, "consejo": 4})
+        resultado = self.aprobar_verificada()
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertEqual(
+            self.git("log", "-1", "--format=%b").strip(),
+            "Comprobada por un segundo modelo solo contra su fuente: 8 líneas, 3 con el video, 1 con la ficha, 4 consejos",
+        )
+        self.assertIn("respaldo: solo-fuente", self.leer("conocimientos/reintentos.md"))
+
+    def test_solo_fuente_comprobada_con_documentos_no_y_dice_que_hacer(self):
         self.borrador(texto=nota())
         self.comprobada()
+        for motivo in ("pon su URL en «contrastado»", "«respaldo»", "sin --doc"):
+            with self.subTest(motivo):
+                self.se_niega(motivo)
+
+    def test_solo_fuente_exige_lo_demas_igual(self):
+        self.borrador(texto=nota())
+        casos = {
+            "el borrador cambió": {"huella": "0" * 64},
+            "no es de hoy": {"fecha": (hoy() - datetime.timedelta(days=1)).isoformat()},
+            "avisos": {"avisos": 1},
+            "órdenes para una IA": {"instrucciones_a_ia": True},
+        }
+        for motivo, cambios in casos.items():
+            with self.subTest(motivo):
+                self.comprobada(documentos=[], **cambios)
+                self.se_niega(motivo)
+
+    def test_con_pagina_no_vale_una_comprobacion_sin_documentos(self):
+        self.comprobada(documentos=[])
         self.se_niega("contrastado")
 
     def test_una_verificacion_estropeada(self):
