@@ -11,7 +11,7 @@ from falsos import RAIZ
 sys.path.insert(0, str(RAIZ / "scripts"))
 import cerebro  # noqa: E402
 
-CARPETAS = {"Notas": "conocimientos", "Por revisar": "conocimientos", "Borradores": "borradores"}
+CARPETAS = {"Notas": "conocimientos", "Por tipo": "conocimientos", "Por revisar": "conocimientos", "Borradores": "borradores"}
 
 
 def condiciones(filtro):
@@ -56,7 +56,7 @@ class Base(unittest.TestCase):
                     self.assertIn(nombre.removeprefix("note."), cerebro.CAMPOS_NOTA)
         self.assertNotIn("formulas", self.base)
 
-    def test_tiene_las_tres_vistas_y_cada_una_mira_su_carpeta(self):
+    def test_tiene_sus_vistas_y_cada_una_mira_su_carpeta(self):
         self.assertEqual(list(self.vistas), list(CARPETAS))
         for nombre, carpeta in CARPETAS.items():
             with self.subTest(nombre):
@@ -65,11 +65,13 @@ class Base(unittest.TestCase):
                 self.assertIn(f'file.folder == "{carpeta}"', self.filtros(nombre))
                 self.assertIn('file.ext == "md"', self.filtros(nombre))
 
-    def test_las_notas_van_por_tipo_con_sus_columnas(self):
-        notas = self.vistas["Notas"]
-        self.assertEqual(notas["groupBy"], {"property": "tipo", "direction": "ASC"})
-        for columna in ("para_que", "cuando_usar", "tags", "contrastado", "revisar"):
-            self.assertIn(columna, notas["order"])
+    def test_las_notas_van_por_area_y_por_tipo_con_sus_columnas(self):
+        for nombre, propiedad in (("Notas", "area"), ("Por tipo", "tipo")):
+            with self.subTest(nombre):
+                vista = self.vistas[nombre]
+                self.assertEqual(vista["groupBy"], {"property": propiedad, "direction": "ASC"})
+                for columna in ("area", "tipo", "para_que", "cuando_usar", "tags", "respaldo", "contrastado", "revisar"):
+                    self.assertIn(columna, vista["order"])
 
     def test_por_revisar_mira_los_proximos_treinta_dias(self):
         self.assertIn('date(revisar) <= today() + "30d"', self.filtros("Por revisar"))
