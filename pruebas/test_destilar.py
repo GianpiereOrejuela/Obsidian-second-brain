@@ -755,6 +755,153 @@ class Puntuar(ConNotas):
             self.assertIn(texto, reglas)
 
 
+class Rescatar(ConNotas):
+    FLOJA = {"slug": "floja", "title": "Una idea floja", "puntos": puntos(0, 1, 1, 1)}
+
+    def destilado(self, *borradores):
+        """Destila una vez y devuelve lo que dijo."""
+        self.guionizar(respuesta=respuesta(*borradores))
+        return self.destilar().stdout
+
+    def rescatar(self, numero):
+        return self.destilar("--rescatar", str(numero), "--", VIDEO)
+
+    def rescatada(self, numero):
+        resultado = self.rescatar(numero)
+        self.assertEqual(resultado.returncode, 0, resultado.stdout + resultado.stderr)
+        return resultado.stdout
+
+    def se_niega(self, numero, texto):
+        antes = self.escritos()
+        resultado = self.rescatar(numero)
+        self.assertEqual(resultado.returncode, 1, resultado.stdout + resultado.stderr)
+        self.assertIn(texto, resultado.stderr)
+        self.assertNotIn("Traceback", resultado.stderr)
+        self.assertNotIn(SECRETO, resultado.stdout + resultado.stderr)
+        self.assertEqual(self.escritos(), antes)
+        return resultado.stderr
+
+    def gasto(self):
+        return (self.datos / "gastos" / f"{VIDEO}.jsonl").read_bytes()
+
+    def test_convierte_en_borrador_sin_consultar_ni_apuntar_gasto(self):
+        self.destilado(borrador(), borrador(**self.FLOJA))
+        gasto, guardado = self.gasto(), self.listas()
+        salida = self.rescatada(2)
+        self.assertEqual(len(self.llamadas()), 1)
+        self.assertEqual(self.gasto(), gasto)
+        self.assertEqual(self.listas(), guardado)
+        self.assertIn("floja.md", self.escritos())
+        fecha = guardado[0]["fecha"]
+        self.assertIn(f"Rescatada la idea 2 de la lista del {fecha}: «Una idea floja»", salida)
+        for texto in ("- floja: Una idea floja", "para qué: ", "minutos: 00:15, 1:02:03"):
+            self.assertIn(texto, salida)
+        self.assertNotIn(SECRETO, salida)
+        validacion = self.script("cerebro.py", "validar", "floja")
+        self.assertEqual(validacion.returncode, 0, validacion.stderr)
+
+    def test_no_necesita_claude(self):
+        self.destilado(borrador(**self.FLOJA))
+        (self.bin / "claude").unlink()
+        self.rescatada(1)
+        self.assertEqual(self.escritos(), ["floja.md", f"fuentes/{VIDEO}.md"])
+
+    def test_sale_de_la_ultima_lista(self):
+        self.destilado(borrador(**self.FLOJA))
+        self.destilado(borrador(**{**self.FLOJA, "slug": "de-la-segunda"}))
+        self.rescatada(1)
+        self.assertEqual(self.escritos(), ["de-la-segunda.md", f"fuentes/{VIDEO}.md"])
+
+    def test_una_respuesta_rechazada_despues_no_tapa_la_lista(self):
+        self.destilado(borrador(**self.FLOJA))
+        self.guionizar(respuesta={})
+        self.assertEqual(self.destilar().returncode, 1)
+        self.rescatada(1)
+        self.assertIn("floja.md", self.escritos())
+
+    def test_repite_las_mismas_correcciones_de_entrada(self):
+        self.destilado(borrador(**self.FLOJA, cuando_no="", minutos=["1:50"], cuerpo="Según Canal Inventado.\r\nAsí."))
+        self.rescatada(1)
+        campos = self.cabecera("floja.md")
+        self.assertEqual(campos["cuando_no"], "El video no lo dice.")
+        self.assertEqual(campos["fuentes"], [f"[[{VIDEO}|01:50]]"])
+        self.assertNotIn(b"\r", (self.borradores / "floja.md").read_bytes())
+
+    def test_lo_que_no_dura_tambien_se_revisa_en_un_mes(self):
+        self.destilado(borrador(puntos=puntos(0, 0, 0, 0)))
+        self.rescatada(1)
+        revisar = self.cabecera("reintentar-con-espera.md")["revisar"]
+        self.assertEqual(revisar, destilar.un_mes_despues(datetime.date.today()))
+
+    def test_una_ampliacion_que_no_llego(self):
+        self.publicar("reintentos")
+        amplia = borrador(relacion="amplia", nota="reintentos", aporta="Un límite.", puntos=puntos(0, 1, 1, 1))
+        self.destilado(amplia)
+        salida = self.rescatada(1)
+        self.assertIn("- reintentos: Un límite.", salida)
+        self.assertIn("no hay registro de con qué páginas", salida)
+        self.assertEqual(self.escritos(), [f"fuentes/{VIDEO}.md", "reintentos.md"])
+
+    def test_una_repetida_se_rescata_como_nueva_con_su_slug(self):
+        self.publicar("reintentos")
+        self.destilado(borrador(slug="otro-nombre", relacion="repetida", nota="reintentos"))
+        self.rescatada(1)
+        self.assertEqual(self.escritos(), [f"fuentes/{VIDEO}.md", "otro-nombre.md"])
+        validacion = self.script("cerebro.py", "validar", "otro-nombre")
+        self.assertEqual(validacion.returncode, 0, validacion.stderr)
+
+    def test_una_repetida_con_un_slug_ya_publicado_dice_en_que_nota_esta(self):
+        self.publicar("reintentos")
+        self.destilado(borrador(slug="reintentos", relacion="repetida", nota="reintentos"))
+        self.se_niega(1, "no se rescata la idea 1: ya está en la nota conocimientos/reintentos.md")
+
+    def test_una_rechazada_por_su_formato_sigue_sin_valer(self):
+        self.destilado(borrador(minutos=["9:00:00"]), borrador(puntos={}), SECRETO)
+        self.se_niega(1, "no se rescata la idea 1: los minutos están mal escritos o fuera del video")
+        self.se_niega(2, "no se rescata la idea 2: los puntos no valen")
+        self.se_niega(3, "no se rescata la idea 3: no es un objeto")
+
+    def test_se_compara_con_las_notas_de_hoy(self):
+        publicada = self.publicar("reintentos")
+        amplia = borrador(slug="x", relacion="amplia", nota="reintentos", aporta="Un límite.", puntos=puntos(0, 1, 1, 1))
+        self.destilado(amplia, borrador(**self.FLOJA))
+        publicada.unlink()
+        self.publicar("floja")
+        self.se_niega(1, "no nombra una nota publicada")
+        self.se_niega(2, "usa el slug de una nota publicada")
+
+    def test_no_pisa_un_borrador(self):
+        self.destilado(borrador(**self.FLOJA))
+        self.borradores.mkdir(exist_ok=True)
+        (self.borradores / "floja.md").write_text("mío", encoding="utf-8")
+        self.se_niega(1, "ya existe borradores/floja.md y no se pisa")
+        self.assertEqual((self.borradores / "floja.md").read_text(encoding="utf-8"), "mío")
+        (self.borradores / "floja.md").unlink()
+        self.rescatada(1)
+
+    def test_no_repite_la_ficha_de_un_video_ya_publicado(self):
+        self.destilado(borrador(**self.FLOJA))
+        self.ficha_publicada()
+        self.rescatada(1)
+        self.assertEqual(self.escritos(), ["floja.md"])
+
+    def test_sin_lista_o_con_un_numero_que_no_esta_lo_explica(self):
+        self.se_niega(1, "no hay ninguna lista de ideas de ese video")
+        self.destilado(borrador(), borrador(**self.FLOJA))
+        for numero in (0, 3):
+            with self.subTest(numero):
+                error = self.se_niega(numero, f"no está la idea {numero}")
+                self.assertIn("tiene de la 1 a la 2", error)
+
+    def test_hace_falta_para_o_rescatar_y_no_los_dos(self):
+        for args in ([VIDEO], [VIDEO, "--para", OBJETIVO, "--rescatar", "1"]):
+            with self.subTest(args=args):
+                resultado = self.script("destilar.py", *args)
+                self.assertEqual(resultado.returncode, 2, resultado.stderr)
+                self.assertIn("--rescatar", resultado.stderr)
+        self.assertEqual(self.llamadas(), [])
+
+
 class Tope(Destilar):
     def test_al_llegar_al_tope_de_ideas_avisa_de_que_puede_haber_mas(self):
         for cuantas, avisa in ((14, False), (15, True)):

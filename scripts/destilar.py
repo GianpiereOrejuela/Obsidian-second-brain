@@ -6,7 +6,7 @@
 
 Lo que responde no es de fiar: se vuelve a comprobar aquí y es este script el que escribe los borradores.
 De cada idea dice si es nueva, si amplía una nota publicada o si ya está en una, y la puntúa; qué se guarda lo decide este
-script (FORMATO.md) y todas quedan guardadas en la carpeta de datos.
+script (FORMATO.md) y todas quedan guardadas en la carpeta de datos. Con --rescatar, una de ellas pasa a borrador sin consultar.
 Sale con 4, sin consultar, si la consulta pasa del tope de gasto del video.
 """
 
@@ -476,17 +476,56 @@ def informar(respuesta, ideas, guardadas, video, duracion):
             print(f"  (y {len(ordenes) - 5} más)")
 
 
-def destilar(video, para, tope):
+def leer_video(video):
+    """(carpeta de trabajo, ficha, duración) de un video ya extraído."""
     if not re.fullmatch(cerebro.ID_VIDEO, video):
         raise Fallo("eso no es el id de un video")
-    if not (objetivo := extraer.limpiar(para, 500)):
-        raise Fallo("di para qué quieres aprenderlo (--para)")
     carpeta = cerebro.carpeta_de_datos().resolve() / "trabajo" / video
     if carpeta.is_symlink() or any(ruta.is_symlink() for ruta in carpeta.rglob("*")):
         raise Fallo(f"hay un enlace simbólico en {carpeta}: no se destila")
     if not (guardado := extraer.leer_guardado(carpeta)):
         raise Fallo(f"ese video no está extraído: ejecuta antes extraer.py {extraer.url_de(video)}")
-    ficha, duracion = guardado[0], guardado[1]["duracion"]
+    return carpeta, guardado[0], guardado[1]["duracion"]
+
+
+def ultima_lista(video):
+    """La última lista de ideas numeradas de ese video. Una respuesta rechazada entera no es una lista."""
+    for ruta in sorted((cerebro.carpeta_de_datos() / "ideas" / video).glob("*.json"), reverse=True):
+        lista = json.loads(ruta.read_text(encoding="utf-8"))
+        if all("numero" in guardada for guardada in lista["ideas"]):
+            return lista
+    raise Fallo("no hay ninguna lista de ideas de ese video: antes hay que destilarlo (--para)")
+
+
+def rescatar(video, numero):
+    """La idea `numero` de la última lista, en borrador y sin consultar a nadie. La nota de corte no cuenta."""
+    _, ficha, duracion = leer_video(video)
+    lista = ultima_lista(video)
+    ideas = {guardada["numero"]: guardada["idea"] for guardada in lista["ideas"]}
+    if numero not in ideas:
+        raise Fallo(f"en la última lista de ese video no está la idea {numero}: tiene de la 1 a la {len(ideas)}")
+    publicadas = leer_notas()
+    propuesta, negativa = corregir(ideas[numero]), f"no se rescata la idea {numero}"
+    if isinstance(propuesta, dict) and propuesta.get("relacion") == "repetida":
+        if isinstance(slug := propuesta.get("slug"), str) and slug in publicadas:
+            raise Fallo(f"{negativa}: ya está en la nota conocimientos/{slug}.md")
+        propuesta = {**propuesta, "relacion": "nueva", "nota": "", "aporta": ""}
+    if motivos := revisar(propuesta, video, duracion, publicadas):
+        raise Fallo(f"{negativa}: {'; '.join(motivos)}")
+    with todo_o_nada() as nuevo:
+        if motivo := escribir_borrador(nuevo, propuesta, video, publicadas):
+            raise Fallo(f"{negativa}: {motivo}")
+        escribir_ficha(nuevo, video, ficha)
+    fecha, titulo = extraer.limpiar(lista["fecha"]), extraer.limpiar(propuesta["title"], TOPE_LINEA)
+    print(f"Rescatada la idea {numero} de la lista del {fecha}: «{titulo}»")
+    informar_borradores(*([propuesta] if propuesta["relacion"] == r else [] for r in ("nueva", "amplia")))
+    return 0
+
+
+def destilar(video, para, tope):
+    carpeta, ficha, duracion = leer_video(video)
+    if not (objetivo := extraer.limpiar(para, 500)):
+        raise Fallo("di para qué quieres aprenderlo (--para)")
     # Antes de gastar la consulta: sin catálogo no se sabe qué áreas valen.
     areas = cerebro.leer_catalogo("Áreas")
     catalogo = cerebro.leer(cerebro.RAIZ / "CATALOGO.md")
@@ -537,14 +576,16 @@ def destilar(video, para, tope):
 def main():
     analizador = argparse.ArgumentParser(description=__doc__)
     analizador.add_argument("id", help="id del video (con «--» delante si empieza por «-»)")
-    analizador.add_argument("--para", required=True, help="para qué quieres aprenderlo")
+    modo = analizador.add_mutually_exclusive_group(required=True)
+    modo.add_argument("--para", help="para qué quieres aprenderlo")
+    modo.add_argument("--rescatar", type=int, metavar="N", help="borrador con la idea N de la última lista; no consulta")
     analizador.add_argument(
         "--tope", type=modelo.entero_positivo, default=modelo.TOPE, metavar="N", help="tokens del video en 24 horas"
     )
     args = analizador.parse_args()
     extraer.parar_en_orden()
     try:
-        sys.exit(destilar(args.id, args.para, args.tope))
+        sys.exit(destilar(args.id, args.para, args.tope) if args.rescatar is None else rescatar(args.id, args.rescatar))
     except Fallo as fallo:
         print(fallo, file=sys.stderr)
         sys.exit(fallo.codigo)
