@@ -198,7 +198,8 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
 - `verificaciones/<slug>.json`: lo que dejó `verificar.py`: huella SHA-256 del borrador, fecha, URL de los documentos, recuento,
   número de avisos y si había órdenes para una IA.
 - `descartes/<id>/<fecha y hora>.json`: las ideas de un video que no acabaron en borrador, repetidas o rechazadas, enteras y
-  cada una con su motivo. Un archivo por cada vez que se destila y descarta algo.
+  cada una con su motivo. Un archivo por cada vez que se destila y descarta algo. Si la respuesta del modelo no tiene la forma
+  pedida, no se escribe ningún borrador y se guarda aquí entera, con el estado `respuesta-rechazada` y su motivo.
 - `gastos/<id>.jsonl`: una línea por consulta a un modelo: fecha con zona, orden, tokens, si son medidos o previstos y, si
   viene, el coste en USD. Nada del contenido. Suman para el tope del video; si no se puede leer, no se consulta.
 
