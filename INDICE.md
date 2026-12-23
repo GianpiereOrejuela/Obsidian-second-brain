@@ -23,6 +23,7 @@
 ## patrones-de-diseno
 
 - [[patron-adapter]]: Conectar dos sistemas con formatos distintos sin cambiar ninguno de los dos. · Cuándo usar: Cuando integras un sistema antiguo, una librería o una API de otros cuyo formato no encaja con el tuyo.
+- [[patron-builder]]: Crear objetos con muchas opciones de forma legible, sin un constructor enorme. · Cuándo usar: Cuando un constructor acumula muchos parámetros, sobre todo opcionales, y al leerlo no se sabe qué es cada uno.
 - [[patron-decorator]]: Sumar registros, permisos o caché a una función o una clase sin cambiar su código. · Cuándo usar: Cuando quieres añadir lo mismo a varias funciones, como comprobar el permiso en cada ruta de una API.
 - [[patron-factory-method]]: Que el código que usa un objeto no tenga que saber qué clase concreta se crea ni cómo se construye. · Cuándo usar: Cuando no sabes de antemano qué tipo exacto de objeto hará falta, o quieres añadir tipos nuevos sin tocar el código que los usa.
 - [[patron-observer]]: Que un objeto avise de sus cambios a otros y cada uno reaccione a su manera. · Cuándo usar: Cuando un cambio en un sitio, como un pedido o un botón, debe provocar acciones en otros, y la lista de interesados puede variar.

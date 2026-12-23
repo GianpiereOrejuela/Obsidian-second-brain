@@ -8,6 +8,7 @@ url: https://www.youtube.com/watch?v=rqOaZf4xMlI
 ## Notas
 
 - [[patron-adapter]]
+- [[patron-builder]]
 - [[patron-decorator]]
 - [[patron-factory-method]]
 - [[patron-observer]]
