@@ -7,6 +7,7 @@ url: https://www.youtube.com/watch?v=rqOaZf4xMlI
 
 ## Notas
 
+- [[patron-adapter]]
 - [[patron-decorator]]
 - [[patron-factory-method]]
 - [[patron-observer]]
