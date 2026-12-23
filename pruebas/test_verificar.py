@@ -1,11 +1,16 @@
 """`verificar.py` con un `claude` de mentira y páginas inventadas: sin red y sin modelo."""
 
 import datetime
+import email.message
 import hashlib
+import io
 import json
 import shutil
 import sys
 import unittest
+import urllib.request
+import urllib.response
+from unittest import mock
 
 from base import CUERPO, VIDEO, Cerebro, ficha, hoy, nota
 
@@ -338,6 +343,11 @@ class Documentos(Verificar):
                 self.falta(motivo)
         self.assertFalse(self.llamo_al_modelo())
 
+    def test_cabe_una_pagina_de_documentacion_grande(self):
+        self.paginas({DOC: ("text/markdown", TEXTO_DOC + "palabra " * 50_000)})
+        self.sale(0)
+        self.assertGreater(len(self.peticion()), 400_000)
+
     def test_solo_https(self):
         for url in ("http://docs.example.com/a", "file:///etc/hostname"):
             with self.subTest(url):
@@ -398,6 +408,27 @@ class SoloHttps(unittest.TestCase):
 
     def test_el_agente_de_usuario_es_generico(self):
         self.assertNotIn("@", verificar.AGENTE)
+
+
+class Peticion(unittest.TestCase):
+    def test_pide_texto_antes_que_html_tambien_tras_una_redireccion(self):
+        pedidas = []
+
+        def https_open(manejador, peticion):
+            """El servidor de mentira: la primera dirección redirige y la segunda responde."""
+            pedidas.append((peticion.full_url, peticion.get_header("Accept"), peticion.get_header("User-agent")))
+            cabeceras = email.message.Message()
+            codigo = 200
+            if peticion.full_url == DOC:
+                cabeceras["Location"], codigo = OTRO_DOC, 302
+            respuesta = urllib.response.addinfourl(io.BytesIO(), cabeceras, peticion.full_url, codigo)
+            respuesta.msg = ""
+            return respuesta
+
+        with mock.patch.object(urllib.request.HTTPSHandler, "https_open", https_open):
+            verificar.abrir(DOC).close()
+        acepta = "text/markdown, text/plain;q=0.9, text/html;q=0.8, */*;q=0.1"
+        self.assertEqual(pedidas, [(url, acepta, verificar.AGENTE) for url in (DOC, OTRO_DOC)])
 
 
 if __name__ == "__main__":
