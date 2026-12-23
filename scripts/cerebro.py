@@ -18,13 +18,17 @@ from typing import NamedTuple
 
 import yaml
 
-from raices import ID_VIDEO, PRIVADO, Rechazo, carpeta_de_datos, destino_de, git, objetos, raiz_privada, raiz_publica
+from raices import ID_VIDEO, PRIVADO, Rechazo, cambios, carpeta_de_datos, destino_de, git, material_privado, objetos
+from raices import raiz_privada, raiz_publica
 
 # El código y CATALOGO.md, comunes a las dos raíces. Las notas están donde diga la raíz que se pase.
 RAIZ = Path(__file__).resolve().parent.parent
 CARPETAS = ("borradores", "conocimientos", "fuentes")
 MAX_LINEAS = 80
 TRAMO_COPIADO = 12
+TRAMO_PRIVADO = 8  # de lo privado se repite menos: una fuga no tiene arreglo
+PUBLICADO = ("conocimientos", "fuentes", "INDICE.md")  # lo que en una raíz lleva notas publicadas
+URL = re.compile(r"(?:\b[a-z][a-z0-9+.-]*://|\bwww\.)[^\s<>\"'\])]+", re.I)
 PALABRAS_ENTRE = 4  # las que caben entre «según» y el canal en una atribución
 # Lo que puede separar dos palabras de una atribución: un signo que corta la frase, no. El guion bajo es cursiva en Markdown.
 SIN_CORTE = r"(?:[^\w.,;:!?]|_)"
@@ -72,6 +76,8 @@ class Terminos(NamedTuple):
 
     lista: tuple = ()  # (línea, texto aplanado) de privadas.txt
     personales: bool = True  # correos y rutas de /home: en la raíz privada pueden estar
+    nombres: re.Pattern | None = None  # los de la raíz privada, como palabra entera
+    tramos: frozenset = frozenset()  # palabras seguidas de lo privado que aún no son públicas
 
 
 EN_PRIVADA = Terminos(personales=False)
@@ -111,6 +117,13 @@ def privado(texto, terminos):
         for n, termino in terminos.lista
         if termino in plano
     ]
+    if terminos.nombres:
+        lineas = sin_acentos(texto).split("\n")
+        if donde := next((n for n, linea in enumerate(lineas, 1) if terminos.nombres.search(linea)), None):
+            sufijo = f" (línea {donde})" if len(lineas) > 1 else ""
+            motivos.append(f"nombra una nota o una fuente privada{sufijo}")
+    if terminos.tramos and any(tramos(parte, TRAMO_PRIVADO) & terminos.tramos for parte in partes_de(texto)):
+        motivos.append(f"copia {TRAMO_PRIVADO} o más palabras seguidas de algo privado")
     return motivos
 
 
@@ -304,9 +317,35 @@ def palabras(texto):
     return re.findall(r"[^\W_]+", limpio)
 
 
-def tramos(texto):
+def tramos(texto, largo):
     lista = palabras(texto)
-    return {tuple(lista[i : i + TRAMO_COPIADO]) for i in range(len(lista) - TRAMO_COPIADO + 1)}
+    return {tuple(lista[i : i + largo]) for i in range(len(lista) - largo + 1)}
+
+
+def alias_de(enlace):
+    """Lo que se lee de un [[…]]: lo que va tras `|`, o nada."""
+    return " " + " ".join(re.split(r"\\?\|", enlace[1], maxsplit=1)[1:]) + " "
+
+
+def sin_destinos(texto):
+    """Fuera URL y destinos de enlaces: citar la misma página o la misma nota no es copiar."""
+    return ENLACE.sub(alias_de, URL.sub(" ", texto))
+
+
+def partes_de(texto):
+    """Lo que se compara por separado con lo privado: el cuerpo, cada texto de la cabecera y sus comentarios."""
+    texto = texto.removeprefix("\ufeff").replace("\r\n", "\n")
+    cabecera, cuerpo = partir(texto)
+    sueltas = [cuerpo]
+    if cabecera is not None:
+        campos = leer_cabecera(texto)[0]
+        if campos is None:
+            sueltas.append(cabecera)
+        else:
+            # Los nombres de campo no son texto; una clave inventada, sí.
+            inventadas = [clave for clave in campos if clave not in CAMPOS_NOTA and clave not in CAMPOS_FICHA]
+            sueltas += valores([*inventadas, *campos.values()]) + re.findall(r"(?:^|\s)#(.*)", cabecera)
+    return [sin_destinos(parte) for parte in sueltas]
 
 
 def transcripcion(video):
@@ -387,14 +426,14 @@ def revisar_enlaces(texto, campos, destinos, borradores, terminos):
 
 def revisar_copia(texto, campos, videos):
     """(videos copiados, videos sin transcripción con la que comparar)."""
-    propios = [tramos(parte) for parte in [texto, *valores(campos)]]
+    propios = [tramos(parte, TRAMO_COPIADO) for parte in [texto, *valores(campos)]]
     copiados, sin_transcripcion = [], []
     for video in sorted(videos):
         hablado = transcripcion(video)
         if hablado is None:
             sin_transcripcion.append(video)
         else:
-            del_video = tramos(hablado)
+            del_video = tramos(hablado, TRAMO_COPIADO)
             if any(propio & del_video for propio in propios):
                 copiados.append(video)
     motivos = [f"copia {TRAMO_COPIADO} o más palabras seguidas de la transcripción del video {video}" for video in copiados]
@@ -423,9 +462,38 @@ def las_raices():
     return raiz_publica(RAIZ), raiz_privada(RAIZ)
 
 
-def terminos_de(raiz):
-    """Lo que no puede aparecer en las notas de esa raíz. En la privada no se mira `privadas.txt`."""
-    return EN_PRIVADA if raiz.privada else Terminos(tuple(cargar_privadas()))
+def terminos_de(raiz, privada):
+    """Lo que no puede aparecer en las notas de `raiz`. En la privada no se mira `privadas.txt` ni ella misma."""
+    if raiz.privada:
+        return EN_PRIVADA
+    lista = tuple(cargar_privadas())
+    material = material_privado(privada)
+    privados = {
+        tramo for texto in material.textos for parte in partes_de(texto) for tramo in tramos(parte, TRAMO_PRIVADO)
+    }
+    return Terminos(
+        lista,
+        nombres=como_palabra(material.nombres) if material.nombres else None,
+        tramos=sin_lo_publicado(raiz, privados),
+    )
+
+
+def sin_lo_publicado(publica, privados):
+    """Quita los tramos que ya están en alguna rama remota conocida: eso ya era público."""
+    if not privados:
+        return frozenset()
+    conocidos = git(publica, "rev-list", "--objects", "--remotes").decode(errors="replace")
+    for tipo, datos in objetos(publica, [linea.split()[0] for linea in conocidos.splitlines()]):
+        if tipo == "tree":
+            continue
+        texto = datos.decode(errors="replace")
+        if tipo != "blob":  # de un commit o una etiqueta, el mensaje
+            texto = texto.partition("\n\n")[2]
+        for parte in partes_de(texto):
+            privados -= tramos(parte, TRAMO_PRIVADO)
+        if not privados:
+            break
+    return frozenset(privados)
 
 
 def nombres_en(raiz):
@@ -700,8 +768,9 @@ def preparar(raiz, slug, terminos):
     motivos += revisar_contenido(f"{slug}.md", final, campos, terminos, original=texto)
     motivos += revisar_enlaces(final, campos, destinos, borradores, terminos)
     motivos += copiados + [f"falta la transcripción del video {video}: no se puede aprobar" for video in sin_transcripcion]
+    motivos += privado(f"nota: {campos.get('title')}", terminos)  # el mensaje de su commit, antes de que exista
     etiqueta = raiz.prefijo + nombrar(f"borradores/{slug}.md", terminos)
-    fallos = [f"{etiqueta}: {motivo}" for motivo in motivos] + fallos
+    fallos = [f"{etiqueta}: {motivo}" for motivo in dict.fromkeys(motivos)] + fallos
     if fallos:
         raise Rechazo(*fallos)
 
@@ -793,7 +862,7 @@ def raiz_de_la_lista(publica, privada, archivo):
         raise Rechazo("la lista mezcla notas públicas y privadas: no se cambia ninguna")
     if not donde:
         # Sin ninguna nota que sirva no puede terminar bien: dice qué línea falla y no elige raíz.
-        leer_cambios(archivo, {}, terminos_de(publica))
+        leer_cambios(archivo, {}, terminos_de(publica, privada))
     return donde[0]
 
 
@@ -963,10 +1032,12 @@ def publicar(raiz, archivos, mensaje, retirar, terminos):
     Si algo falla, deja todo como estaba.
     """
     carpeta, donde = raiz.carpeta, raiz.prefijo
+    if motivos := privado(mensaje, terminos):
+        raise Rechazo(*(f"mensaje del commit: {motivo}" for motivo in motivos))
     if nombres(git(raiz, "diff", "--cached", "--name-only", "-z")):
         preparado = f"git de {donde}" if donde else "git"
         raise Rechazo(f"hay algo en el área de preparación de {preparado}: haz su commit o retíralo y vuelve a intentarlo")
-    if git(raiz, "status", "--porcelain", "-z", "--untracked-files=all", "--", "conocimientos", "fuentes", "INDICE.md"):
+    if git(raiz, "status", "--porcelain", "-z", "--untracked-files=all", "--", *PUBLICADO):
         raise Rechazo(
             f"hay cambios sin commit en {donde}conocimientos/, {donde}fuentes/ o {donde}INDICE.md:"
             " el commit tocaría algo ajeno"
@@ -1034,13 +1105,10 @@ def texto_de_objeto(publica, tipo, sha, terminos):
 
 def revisar_cambios(publica, commit, terminos):
     """Fallos en cada archivo que el commit añade o cambia: su nombre y su contenido."""
-    salida = git(publica, "diff-tree", "-r", "-m", "-z", "--root", "--no-commit-id", "--no-renames", commit).split(b"\0")
     fallos = []
-    for datos, ruta_cruda in zip(salida[::2], salida[1::2]):
-        _, modo, _, sha, accion = datos.decode().split()
+    for modo, sha, accion, ruta in cambios(publica, [commit]):
         if accion == "D":
             continue
-        ruta = ruta_cruda.decode()
         motivos = privado(ruta, terminos)
         if ruta.startswith("borradores/"):
             motivos.append("es un borrador: no se sube")
@@ -1053,7 +1121,9 @@ def revisar_cambios(publica, commit, terminos):
             except UnicodeDecodeError:
                 texto = "\0"
             motivos += ["no es texto: no se puede comprobar"] if "\0" in texto else privado(texto, terminos)
-        if modo == "120000" and ruta.split("/")[0] in (*CARPETAS, "INDICE.md"):
+            if ruta.split("/")[0] in PUBLICADO and CORREO.search(texto):
+                motivos.append("contiene un correo")
+        if modo == "120000":  # hacia dónde apunta puede ser privado, y en otro equipo llevaría a otro sitio
             motivos.append("es un enlace simbólico")
         fallos += [f"{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
     return fallos
@@ -1080,8 +1150,8 @@ def revisar_arbol(publica, commit, terminos):
 
 def pre_push(remoto):
     """Revisa todo lo que git va a subir. Recibe por la entrada las líneas que git da a su hook `pre-push`."""
-    publica, _ = las_raices()
-    terminos = terminos_de(publica)
+    publica, privada = las_raices()
+    terminos = terminos_de(publica, privada)
     fallos, revisados = [], set()
     for linea in sys.stdin.read().splitlines():
         partes = linea.rsplit(" ", 3)
@@ -1119,7 +1189,7 @@ def validar_todo():
     avisos, fallos = [], []
     for raiz in (publica, privada):
         try:
-            avisos += revisar_publicado(raiz, terminos_de(raiz))
+            avisos += revisar_publicado(raiz, terminos_de(raiz, privada))
         except Rechazo as rechazo:
             fallos += rechazo.args
     if fallos:
@@ -1131,7 +1201,7 @@ def validar(slug):
     if slug:
         publica, privada = las_raices()
         raiz = raiz_de(publica, privada, "borradores", slug)
-        plan = preparar(raiz, slug, terminos_de(raiz))
+        plan = preparar(raiz, slug, terminos_de(raiz, privada))
         avisos = plan["avisos_de_reemplazo"] + plan["avisos"]
     else:
         avisos = validar_todo()
@@ -1143,7 +1213,7 @@ def validar(slug):
 def mostrar(slug):
     publica, privada = las_raices()
     raiz = raiz_de(publica, privada, "borradores", slug)
-    plan = preparar(raiz, slug, terminos_de(raiz))
+    plan = preparar(raiz, slug, terminos_de(raiz, privada))
     donde = raiz.prefijo
     nota = f"{donde}conocimientos/{slug}.md"
     print(f"Reemplaza la nota existente {nota}" if plan["reemplaza"] else f"Crea la nota nueva {nota}")
@@ -1225,7 +1295,7 @@ def aprobar(slug, huella_vista):
     """Publica con la huella de `mostrar` o, sin ella, con la comprobación de `verificar.py`."""
     publica, privada = las_raices()
     raiz = raiz_de(publica, privada, "borradores", slug)
-    terminos = terminos_de(raiz)
+    terminos = terminos_de(raiz, privada)
     plan = preparar(raiz, slug, terminos)
     mensaje = f"nota: {plan['titulo']}"
     if huella_vista is None:
@@ -1239,7 +1309,7 @@ def aprobar(slug, huella_vista):
 def quitar(slug):
     publica, privada = las_raices()
     raiz = raiz_de(publica, privada, "conocimientos", slug)
-    terminos = terminos_de(raiz)
+    terminos = terminos_de(raiz, privada)
     if not raiz.privada:
         exigir_sin_enlaces_privados(privada, slug)
     archivos, titulo = preparar_retirada(raiz, slug, terminos)
@@ -1250,7 +1320,7 @@ def quitar(slug):
 def clasificar(archivo):
     publica, privada = las_raices()
     raiz = raiz_de_la_lista(publica, privada, archivo)
-    terminos = terminos_de(raiz)
+    terminos = terminos_de(raiz, privada)
     archivos = preparar_clasificacion(raiz, archivo, terminos)
     notas = [ruta for ruta in archivos if ruta != "INDICE.md"]
     publicar(raiz, archivos, f"nota: clasificar {len(notas)} {'nota' if len(notas) == 1 else 'notas'}", [], terminos)
@@ -1263,7 +1333,7 @@ def indice():
     exigir_sin_repetir(publica, privada)
     indices, fallos = {}, []
     for raiz in (publica, privada):
-        terminos = terminos_de(raiz)
+        terminos = terminos_de(raiz, privada)
         notas, malas = leer_publicadas(raiz, terminos)
         if malas := atajos(raiz, terminos) + malas:
             fallos += malas

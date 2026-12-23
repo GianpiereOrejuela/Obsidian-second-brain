@@ -67,6 +67,16 @@ def nota(cuerpo=CUERPO, atribuir=True, **cambios):
     return f"---\n{cabecera}---\n\n{cuerpo}"
 
 
+def nota_privada(cuerpo="El turno de noche apunta cada corte en la libreta azul del mostrador.\n", **cambios):
+    """Sin los textos de las notas públicas de prueba: si no, cada pública sería una copia de esta."""
+    propios = {
+        "para_que": "Saber cuánto cuesta de verdad cada entrega de gas.",
+        "cuando_usar": "Antes de pedir otro depósito para el almacén del norte.",
+        "cuando_no": "Si la compra ya está cerrada por contrato hasta junio.",
+    }
+    return nota(cuerpo, **{**propios, **cambios})
+
+
 def ficha(titulo="Cómo reintentar sin molestar", canal=CANAL):
     return (
         f"---\ntitle: {titulo}\ncanal: {canal}\nfecha: 2026-01-02\n"
@@ -123,7 +133,7 @@ class Cerebro(unittest.TestCase):
         return self.git("-C", str(self.privada), *args)
 
     def borrador_privado(self, slug="plan-secreto", texto=None, con_ficha=True):
-        self.escribir_privado(f"borradores/{slug}.md", nota() if texto is None else texto)
+        self.escribir_privado(f"borradores/{slug}.md", nota_privada() if texto is None else texto)
         if con_ficha and not (self.privada / "fuentes" / f"{VIDEO}.md").exists():
             self.escribir_privado(f"borradores/fuentes/{VIDEO}.md", ficha())
 

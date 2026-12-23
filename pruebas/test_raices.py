@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from base import CUERPO, PRIVADA, RAIZ, TRANSCRIPCION, VIDEO, Cerebro, hoy, nota
+from base import CUERPO, PRIVADA, RAIZ, TRANSCRIPCION, VIDEO, Cerebro, hoy, nota, nota_privada
 
 sys.path.insert(0, str(RAIZ / "scripts"))
 import raices  # noqa: E402
@@ -212,8 +212,8 @@ class Publicar(DosRaices):
         self.falla("privado/INDICE.md: no está al día", "validar")
         self.va("indice")
         self.assertEqual(indice.read_text(encoding="utf-8"), bueno)
-        nota_privada = self.privada / "conocimientos/plan-secreto.md"
-        nota_privada.write_text("sin cabecera\n", encoding="utf-8")
+        guardada = self.privada / "conocimientos/plan-secreto.md"
+        guardada.write_text("sin cabecera\n", encoding="utf-8")
         self.falla("privado/conocimientos/plan-secreto.md: no tiene cabecera", "validar")
 
     def test_un_nombre_en_las_dos_raices_es_un_fallo(self):
@@ -338,7 +338,7 @@ class Contagio(DosRaices):
 
     def test_una_privada_puede_enlazar_notas_publicas(self):
         self.publica()
-        self.borrador_privado(texto=nota(f"{CUERPO}Ver [[reintentos]].\n", requiere=["[[reintentos]]"]))
+        self.borrador_privado(texto=nota_privada("Ver [[reintentos]].\n", requiere=["[[reintentos]]"]))
         self.aprobar("plan-secreto")
         self.va("validar")
 
@@ -351,7 +351,7 @@ class Contagio(DosRaices):
 
     def test_quitar_una_publica_que_una_privada_enlaza_se_niega(self):
         self.publica()
-        self.borrador_privado(texto=nota(f"{CUERPO}Ver [[reintentos]].\n"))
+        self.borrador_privado(texto=nota_privada("Ver [[reintentos]].\n"))
         self.aprobar("plan-secreto")
         error = self.falla("la enlaza una nota privada", "quitar", "reintentos")
         self.assertNotIn("plan-secreto", error)
@@ -373,8 +373,10 @@ class Contagio(DosRaices):
         self.publica()
         self.destino("privado")
         error = self.falla("cita una fuente privada", "validar")
-        self.assertIn("conocimientos/reintentos.md", error)
-        self.assertIn(f"fuentes/{VIDEO}.md", error)
+        self.assertIn("conocimientos/reintentos.md: cita una fuente privada", error)
+        # El id de esa fuente ya es privado: ni el aviso ni la ruta de su ficha lo repiten.
+        self.assertIn("«oculto»: cita una fuente privada", error)
+        self.assertNotIn(VIDEO, error)
         cambios = self.repo.parent / "cambios.tsv"
         cambios.write_text("reintentos\tia\tpractica\treintentos\n", encoding="utf-8")
         self.falla("cita una fuente privada", "clasificar", str(cambios))

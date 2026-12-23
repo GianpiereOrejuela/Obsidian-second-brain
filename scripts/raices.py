@@ -88,6 +88,94 @@ def objetos(raiz, nombres):
         inicio = fin + tamano + 2  # cada objeto acaba con un salto de línea de más
 
 
+def cambios(raiz, commits):
+    """(modo, sha, acción, ruta) de cada archivo que cada commit cambia respecto de sus padres."""
+    entrada = "".join(f"{commit}\n" for commit in commits).encode()
+    opciones = ("--stdin", "-r", "-m", "-z", "--root", "--no-renames", "--no-commit-id")
+    salida = git(raiz, "diff-tree", *opciones, entrada=entrada).split(b"\0")
+    for datos, ruta in zip(salida[::2], salida[1::2]):
+        _, modo, _, sha, accion = datos.decode().split()
+        yield modo, sha, accion, ruta.decode()
+
+
+# Lo que no puede salir de la raíz privada
+
+
+class Material(NamedTuple):
+    nombres: frozenset  # de notas, borradores y fuentes privadas, también los que ya no están
+    textos: list  # notas y borradores, de hoy y de todo su historial, y el texto de las fuentes privadas
+
+
+def material_privado(privada):
+    """Si algo no se puede leer, Rechazo sin decir qué: el aviso puede verse fuera del equipo."""
+    try:
+        if any(ruta.is_symlink() for ruta in privada.carpeta.rglob("*") if not _es_de_git(privada, ruta)):
+            raise Rechazo("hay un enlace simbólico en privado/: lo privado no se puede comprobar")
+        return _reunir(privada)
+    except (OSError, UnicodeDecodeError) as error:
+        raise Rechazo(f"lo privado no se puede comprobar ({type(error).__name__}): no se sigue") from error
+
+
+def _es_de_git(privada, ruta):
+    return ruta.relative_to(privada.carpeta).parts[0] == ".git"
+
+
+def _texto(datos):
+    return datos.decode("utf-8-sig").replace("\r\n", "\n")
+
+
+def _texto_si_esta(ruta):
+    try:
+        return _texto(ruta.read_bytes())
+    except FileNotFoundError:
+        if ruta.is_symlink():  # apunta a algo que falta: no es «no hay nada»
+            raise
+        return None
+
+
+def _archivos_de_hoy(privada):
+    for ruta in privada.carpeta.rglob("*.md"):
+        if ruta.is_file() and not _es_de_git(privada, ruta):
+            yield ruta.relative_to(privada.carpeta).as_posix(), _texto(ruta.read_bytes())
+
+
+def _archivos_del_historial(privada):
+    """Todo `.md` que haya estado en algún commit, también en los que ya solo recuerda el reflog."""
+    try:
+        commits = git(privada, "rev-list", "--all", "--reflog").decode().split()
+        versiones = {(ruta, sha) for _, sha, accion, ruta in cambios(privada, commits) if accion != "D" and ruta.endswith(".md")}
+        shas = sorted({sha for _, sha in versiones})
+        contenidos = {sha: _texto(datos) for sha, (_, datos) in zip(shas, objetos(privada, shas))}
+    except Rechazo as error:
+        # El detalle de git puede nombrar un archivo privado.
+        raise Rechazo("el historial de privado/ no se puede comprobar: no se sigue") from error
+    return [(ruta, contenidos[sha]) for ruta, sha in versiones]
+
+
+def _reunir(privada):
+    nombres, textos, fichas = set(), [], {}
+    for ruta, texto in [*_archivos_de_hoy(privada), *_archivos_del_historial(privada)]:
+        partes = ruta.split("/")
+        if partes[0] == "fuentes" or partes[:2] == ["borradores", "fuentes"]:
+            fichas.setdefault(Path(ruta).stem, []).append(texto)
+        elif partes[0] in ("conocimientos", "borradores"):
+            nombres.add(Path(ruta).stem)
+            textos.append(texto)
+
+    trabajo = carpeta_de_datos() / "trabajo"
+    extraidas = {ruta.name for ruta in trabajo.iterdir() if ruta.is_dir()} if trabajo.exists() else set()
+    for fuente in sorted(extraidas | set(fichas)):
+        if destino_de(fuente) != PRIVADO:
+            continue
+        nombres.add(fuente)
+        textos += fichas.get(fuente, [])
+        for archivo in ("transcript.md", "texto.md"):
+            if (texto := _texto_si_esta(trabajo / fuente / archivo)) is not None:
+                # También sin los títulos: parten en dos una frase que se dijo seguida.
+                textos += [texto, re.sub(r"^#.*\n?", "", texto, flags=re.M)]
+    return Material(frozenset(nombres), textos)
+
+
 def raiz_publica(repo):
     return Raiz(repo, False, repo)
 

@@ -228,9 +228,9 @@ def leer_intereses():
         raise Fallo(f"intereses.md no se puede leer ({type(error).__name__}): no se consulta") from error
 
 
-def revisar_intereses(publica, intereses):
-    """Antes de mandarlos a un modelo: con algo de la lista privada no se consulta."""
-    terminos = cerebro.terminos_de(publica)
+def revisar_intereses(publica, privada, intereses):
+    """Antes de mandarlos a un modelo: con algo privado, de la lista o de la raíz privada, no se consulta."""
+    terminos = cerebro.terminos_de(publica, privada)
     lineas = intereses.split("\n")
     for numero in range(1, len(lineas) + 1):
         # Por trozos que crecen: una frase privada puede ir partida en dos líneas.
@@ -677,7 +677,7 @@ def rescatar(video, numero):
 
 
 def destilar(video, para, tope):
-    publica, _ = cerebro.las_raices()
+    publica, privada = cerebro.las_raices()
     carpeta, ficha, duracion = leer_video(video)
     if not (objetivo := extraer.limpiar(para, 500)):
         raise Fallo("di para qué quieres aprenderlo (--para)")
@@ -686,7 +686,7 @@ def destilar(video, para, tope):
     catalogo = cerebro.leer(cerebro.RAIZ / "CATALOGO.md")
     publicadas = leer_notas(publica)
     if intereses := leer_intereses():
-        revisar_intereses(publica, intereses)
+        revisar_intereses(publica, privada, intereses)
     else:
         print("aviso: sin intereses.md en la carpeta de datos, «util» se juzga solo con el objetivo", file=sys.stderr)
     fotogramas = sorted(
