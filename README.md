@@ -79,8 +79,8 @@ y una línea que el modelo se salta, o un «consejo» con cifras o código, cuen
 más de tu cuenta.
 
 De una página de documentación larga (15.000 caracteres o más) no recibe todo: otra consulta, delante, ve la nota y un índice de
-sus apartados y elige los que tocan, y el script dice cuántos se leyeron. En total gasta menos que mandarla entera, y con
-`uv run scripts/verificar.py <slug> --entera` se manda entera.
+sus apartados y elige los que tocan, y el script dice cuántos se leyeron. Con una página muy larga las dos consultas gastan
+menos que mandarla entera; con `uv run scripts/verificar.py <slug> --entera` va entera.
 
 Cada video tiene un tope de gasto de 500.000 tokens en 24 horas: cuenta lo que se envía a los modelos y lo que responden, no
 lo que releen de su caché. Una consulta que pasaría del tope no empieza, y con tu «sí» se repite con `--tope N`. Lo gastado
