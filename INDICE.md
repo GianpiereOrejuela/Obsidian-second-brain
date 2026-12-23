@@ -14,6 +14,10 @@
 - [[planificar-antes-de-ejecutar]] (practica · claude-code, anthropic, planificacion): Decidir tú lo importante antes de que el agente escriba código, y no después. · Cuándo usar: Cuando el encargo es amplio y deja decisiones abiertas, como «añade inicio de sesión».
 - [[repartir-trabajo-entre-subagentes]] (herramienta · claude-code, anthropic, subagentes): Hacer varias tareas independientes a la vez y mantener tu conversación limpia. · Cuándo usar: Cuando las tareas no dependen entre sí, generan mucha salida o quieres una revisión de alguien que no vio el trabajo.
 
+## marketing
+
+- [[probar-miniaturas-en-youtube]] (herramienta · youtube, miniaturas, pruebas-ab): Quedarte con la portada y el título que hacen que la gente vea más tiempo tu video. · Cuándo usar: Cuando tienes dos o tres portadas distintas para un video largo y dudas cuál funciona mejor.
+
 ## programacion
 
 - [[elegir-el-patron-por-el-problema]] (practica · patrones-de-diseno, sobreingenieria): Usar un patrón solo cuando resuelve algo, y no llenar el código de piezas que nadie necesita. · Cuándo usar: Antes de añadir un patrón a un proyecto, o al revisar código de un agente que trae más capas de las que pide el problema.
