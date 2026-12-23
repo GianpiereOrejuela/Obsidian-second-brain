@@ -162,6 +162,19 @@ class Aprender(Skill):
         for texto in ("corrige la línea", "nunca discutas con el revisor", "tres vueltas como mucho", "Sin avisos", "sin preguntar"):
             self.assertIn(texto, paso)
 
+    def test_repite_con_la_pagina_entera_solo_si_el_recorte_pudo_dejar_fuera_el_dato(self):
+        paso = self.paso(7)
+        for texto in (
+            "`sin_respaldo`",
+            "la página salió recortada",
+            "la documentación que ya leíste sí trae ese dato",
+            "`--entera` antes de tocar la nota",
+            "cuenta como una de las tres vueltas",
+            "no es una forma de discutir un aviso",
+            "Con cualquier otro aviso, corrige la línea",
+        ):
+            self.assertIn(texto, paso)
+
     def test_pregunta_solo_lo_dudoso_y_ensenando_todo(self):
         paso = self.paso(8)
         for texto in (

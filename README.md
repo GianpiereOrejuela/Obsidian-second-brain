@@ -78,6 +78,10 @@ tema y los párrafos del video cercanos a los minutos citados. El script no se f
 y una línea que el modelo se salta, o un «consejo» con cifras o código, cuenta como aviso. Cada comprobación gasta una consulta
 más de tu cuenta.
 
+De una página de documentación larga (15.000 caracteres o más) no recibe todo: otra consulta, delante, ve la nota y un índice de
+sus apartados y elige los que tocan, y el script dice cuántos se leyeron. En total gasta menos que mandarla entera, y con
+`uv run scripts/verificar.py <slug> --entera` se manda entera.
+
 Cada video tiene un tope de gasto de 500.000 tokens en 24 horas: cuenta lo que se envía a los modelos y lo que responden, no
 lo que releen de su caché. Una consulta que pasaría del tope no empieza, y con tu «sí» se repite con `--tope N`. Lo gastado
 queda en `~/.local/share/aprender/gastos/`, sin nada del contenido.
