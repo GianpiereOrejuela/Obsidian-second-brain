@@ -28,6 +28,8 @@ Un segundo cerebro en Markdown, y el método para crear el tuyo. El contrato de 
 - Viven en otra raíz, `privado/` dentro de la carpeta de datos, con su propio git sin remoto. Aquí solo se ven por el enlace `privado`,
   que git ignora. La raíz la decide dónde está el borrador; nunca se mueve una nota a mano de una a otra.
 - Nada de una nota o una fuente privada se copia, se resume ni se nombra en este repo, en un commit, en un PR ni en otro proyecto.
+- Lo que sale de un archivo de este equipo es privado. El destino de una fuente lo decide `scripts/leer.py`; cámbialo con
+  `cerebro.py destino` solo si la persona lo pide.
 
 ## Lo que no se publica
 - Transcripciones, fotogramas, borradores, claves, correos, rutas personales ni nombres de clientes o proyectos privados.
@@ -35,6 +37,6 @@ Un segundo cerebro en Markdown, y el método para crear el tuyo. El contrato de 
 
 ## Código y commits
 - Código en `scripts/`, pruebas en `pruebas/`. Cada cambio de comportamiento lleva su prueba, con textos inventados y sin red.
-- Pruebas: `uv run -q --no-project --with pyyaml python -m unittest discover -s pruebas`
+- Pruebas: `uv run -q --no-project --with pyyaml --with pypdfium2 python -m unittest discover -s pruebas`
 - Commits pequeños, de una sola cosa y con prefijo: `nota:`, `feat:`, `fix:`, `docs:`, `test:`. Push solo si te lo piden.
 - Control antes de cada push: `git config core.hooksPath .githooks`
