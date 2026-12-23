@@ -8,6 +8,7 @@ url: https://www.youtube.com/watch?v=rqOaZf4xMlI
 ## Notas
 
 - [[elegir-el-patron-por-el-problema]]
+- [[inyeccion-de-dependencias]]
 - [[patron-adapter]]
 - [[patron-builder]]
 - [[patron-decorator]]

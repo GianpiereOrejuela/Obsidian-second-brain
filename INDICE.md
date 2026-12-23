@@ -16,6 +16,7 @@
 ## programacion
 
 - [[elegir-el-patron-por-el-problema]] (practica · patrones-de-diseno, sobreingenieria): Usar un patrón solo cuando resuelve algo, y no llenar el código de piezas que nadie necesita. · Cuándo usar: Antes de añadir un patrón a un proyecto, o al revisar código de un agente que trae más capas de las que pide el problema.
+- [[inyeccion-de-dependencias]] (tecnica · inyeccion-de-dependencias, patrones-de-diseno, pruebas): Poder cambiar una pieza, como la base de datos, y probar cada clase por separado sin tocar su código. · Cuándo usar: Cuando una clase usa algo que podrías querer cambiar o sustituir en las pruebas, como una base de datos o una API.
 - [[patron-adapter]] (tecnica · patrones-de-diseno, estructural, integraciones): Conectar dos sistemas con formatos distintos sin cambiar ninguno de los dos. · Cuándo usar: Cuando integras un sistema antiguo, una librería o una API de otros cuyo formato no encaja con el tuyo.
 - [[patron-builder]] (tecnica · patrones-de-diseno, creacional): Crear objetos con muchas opciones de forma legible, sin un constructor enorme. · Cuándo usar: Cuando un constructor acumula muchos parámetros, sobre todo opcionales, y al leerlo no se sabe qué es cada uno.
 - [[patron-decorator]] (tecnica · patrones-de-diseno, estructural): Sumar registros, permisos o caché a una función o una clase sin cambiar su código. · Cuándo usar: Cuando quieres añadir lo mismo a varias funciones, como comprobar el permiso en cada ruta de una API.
