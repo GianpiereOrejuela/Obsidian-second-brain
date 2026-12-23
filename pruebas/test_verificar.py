@@ -301,10 +301,25 @@ class Juicio(Verificar):
 
 
 class Documentos(Verificar):
-    def test_solo_fuente_sin_doc_no_se_puede_comprobar(self):
+    def test_solo_fuente_sin_doc_se_comprueba_contra_el_video_y_la_ficha_sin_bajar_nada(self):
         self.borrador(texto=nota(CUERPO_LARGO))
-        self.falta("solo-fuente")
-        self.assertFalse(self.llamo_al_modelo())
+        self.paginas({})
+        cita = "volver a intentar la misma llamada"
+        self.responde(cambiando(entrada(1), entrada(7, "video", cita, "video"), entrada(8, "video", cita, "video")))
+        self.sale(0)
+        self.assertEqual(self.registro()["documentos"], [])
+        peticion = self.peticion()
+        self.assertTrue(peticion.startswith(verificar.SIN_DOCUMENTACION), peticion[:200])
+        self.assertIn("no hay documentación", verificar.SIN_DOCUMENTACION.lower())
+        self.assertIn("en el video o en la ficha", verificar.SIN_DOCUMENTACION)
+        self.assertNotIn("<documento ", peticion)
+
+    def test_sin_documentos_un_veredicto_documentacion_es_cita_falsa(self):
+        self.borrador(texto=nota(CUERPO_LARGO))
+        salida = self.sale(1).stdout
+        self.assertIn("línea 1 (cita_falsa)", salida)
+        self.assertEqual(self.registro()["recuento"]["cita_falsa"], 3)
+        self.assertNotIn("documentacion", self.registro()["recuento"])
 
     def test_solo_fuente_con_doc_se_comprueba(self):
         self.borrador(texto=nota(CUERPO_LARGO))
@@ -408,6 +423,26 @@ class SoloHttps(unittest.TestCase):
 
     def test_el_agente_de_usuario_es_generico(self):
         self.assertNotIn("@", verificar.AGENTE)
+
+
+class Encargo(unittest.TestCase):
+    def test_con_documentacion_la_peticion_es_la_de_siempre(self):
+        obtenida = verificar.peticion_de(
+            ["title: Uno", "Dos."],
+            {DOC: "Texto de la página."},
+            {VIDEO: "canal: Canal Inventado\n"},
+            [("vecina", "Otra cosa.")],
+            {VIDEO: [(135, "lo dicho en el video")]},
+        )
+        esperada = (
+            f'<documento nombre="{DOC}" leido="{hoy()}">\nTexto de la página.\n</documento>\n\n'
+            f'<ficha id="{VIDEO}">\ncanal: Canal Inventado\n</ficha>\n\n'
+            "<otras_notas>\n## vecina\nOtra cosa.\n</otras_notas>\n\n"
+            f'<video id="{VIDEO}">\n[02:15] lo dicho en el video\n</video>\n\n'
+            "<nota>\n1. title: Uno\n2. Dos.\n</nota>\n\n"
+            "Comprueba las 2 líneas de la nota."
+        )
+        self.assertEqual(obtenida, esperada)
 
 
 class Peticion(unittest.TestCase):
