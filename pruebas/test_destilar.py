@@ -31,6 +31,12 @@ sys.exit(guion.get("claude_codigo", 0))
 """
 
 
+def puntos(util=2, comprobable=2, concreta=1, dura=1):
+    """Con los dos de una idea nueva suman 8 de 10."""
+    dados = {"util": util, "comprobable": comprobable, "concreta": concreta, "dura": dura}
+    return {criterio: {"puntos": cuanto, "motivo": f"{SECRETO}: {criterio}."} for criterio, cuanto in dados.items()}
+
+
 def borrador(**cambios):
     return {
         "slug": "reintentar-con-espera",
@@ -46,6 +52,7 @@ def borrador(**cambios):
         "relacion": "nueva",
         "nota": "",
         "aporta": "",
+        "puntos": puntos(),
         **cambios,
     }
 
@@ -580,6 +587,144 @@ class Ampliaciones(ConNotas):
         self.destilar()
         (ruta,) = (self.datos / "descartes" / VIDEO).iterdir()
         self.assertTrue(ruta.read_text(encoding="utf-8").isascii())
+
+
+class Puntuar(ConNotas):
+    def llega(self, **cambios):
+        """Si la idea acaba en borrador. Lo que no llega sale en su lista y no es un fallo."""
+        self.setUp()
+        self.publicar("base-publicada")
+        self.guionizar(respuesta=respuesta(borrador(**cambios)))
+        salida = self.bien()
+        self.assertNotIn(SECRETO, salida)
+        escrito = bool(self.escritos())
+        self.assertEqual("No llegan" in salida, not escrito, salida)
+        return escrito
+
+    def test_el_modelo_puntua_cuatro_criterios_y_la_quinta_no_se_pregunta(self):
+        campo = destilar.ESQUEMA["properties"]["borradores"]["items"]["properties"]["puntos"]
+        self.assertEqual(sorted(campo["required"]), ["comprobable", "concreta", "dura", "util"])
+        self.assertFalse(campo["additionalProperties"])
+        for criterio in campo["properties"].values():
+            self.assertEqual(sorted(criterio["required"]), ["motivo", "puntos"])
+            self.assertEqual(criterio["properties"]["puntos"], {"type": "integer", "enum": [0, 1, 2]})
+
+    def test_la_nota_de_corte_y_los_que_no_pueden_ser_cero_estan_en_constantes(self):
+        self.assertEqual(destilar.MINIMO_PARA_GUARDAR, 7)
+        self.assertEqual(destilar.SIN_CERO, ("util", "nueva", "comprobable"))
+
+    def test_se_guarda_con_siete_y_no_con_seis(self):
+        self.assertTrue(self.llega(puntos=puntos(1, 1, 1, 2)))
+        self.assertFalse(self.llega(puntos=puntos(1, 1, 1, 1)))
+
+    def test_un_cero_que_veta_deja_fuera_aunque_sume(self):
+        self.assertFalse(self.llega(puntos=puntos(0, 2, 2, 2)))
+        self.assertFalse(self.llega(puntos=puntos(2, 0, 2, 2)))
+        self.assertTrue(self.llega(puntos=puntos(2, 2, 0, 2)))
+
+    def test_una_ampliacion_vale_un_punto_menos_que_una_nueva(self):
+        justos = puntos(1, 1, 2, 1)
+        self.assertTrue(self.llega(puntos=justos))
+        amplia = {"slug": "otra", "relacion": "amplia", "nota": "base-publicada", "aporta": "Un límite."}
+        self.assertFalse(self.llega(puntos=justos, **amplia))
+
+    def test_dice_numero_titulo_puntos_y_por_que_no_llega(self):
+        floja = borrador(slug="floja", title="Una idea floja", puntos=puntos(0, 1, 1, 1))
+        self.guionizar(respuesta=respuesta(borrador(), floja))
+        salida = self.bien()
+        self.assertIn("No llegan, sin borrador:\n- 2. Una idea floja (5 de 10): 0 en «util»; no llega a 7\n", salida)
+        self.assertNotIn(SECRETO, salida)
+        self.assertEqual(self.escritos(), [f"fuentes/{VIDEO}.md", "reintentar-con-espera.md"])
+        (guardado,) = self.descartes()
+        (descarte,) = guardado["descartes"]
+        self.assertEqual((descarte["estado"], descarte["idea"]), ("no-llega", floja))
+
+    def test_si_nada_llega_lo_dice_y_no_es_un_fallo(self):
+        flojas = borrador(puntos=puntos(0, 0, 0, 0))
+        self.guionizar(respuesta=respuesta(flojas, borrador(slug="../x")))
+        salida = self.bien()
+        self.assertIn("Ningún borrador: lo que propuso no llega o ya está en tus notas.", salida)
+        self.assertEqual(self.escritos(), [])
+
+    def test_unos_puntos_que_no_valen_no_pasan(self):
+        def con(criterio, **cambios):
+            dados = puntos()
+            dados[criterio] = {**dados[criterio], **cambios}
+            return dados
+
+        sin_motivo = puntos()
+        del sin_motivo["dura"]["motivo"]
+        malos = {
+            "tres": con("util", puntos=3),
+            "negativo": con("util", puntos=-1),
+            "booleano": con("util", puntos=True),
+            "decimal": con("util", puntos=1.0),
+            "texto": con("util", puntos="2"),
+            "sin motivo": sin_motivo,
+            "motivo vacío": con("dura", motivo="  "),
+            "motivo que no es texto": con("dura", motivo=7),
+            "motivo de varias líneas": con("dura", motivo="una\notra"),
+            "falta un criterio": {k: v for k, v in puntos().items() if k != "concreta"},
+            "criterio de más": {**puntos(), "nueva": {"puntos": 2, "motivo": "Lo es."}},
+            "clave de más": con("util", total=10),
+            "nota que no es un objeto": {**puntos(), "util": 2},
+            "no es un objeto": SECRETO,
+        }
+        for nombre, malo in malos.items():
+            with self.subTest(nombre):
+                self.setUp()
+                self.guionizar(respuesta=respuesta(borrador(puntos=malo)))
+                resultado = self.destilar()
+                self.assertEqual(resultado.returncode, 1, resultado.stdout + resultado.stderr)
+                self.assertIn("Rechazado el borrador 1: los puntos no valen", resultado.stdout)
+                self.assertNotIn(SECRETO, resultado.stdout + resultado.stderr)
+                self.assertEqual(self.escritos(), [])
+
+    def test_lo_que_no_dura_se_revisa_en_un_mes(self):
+        hoy = datetime.date.today()
+        self.guionizar(respuesta=respuesta(borrador(puntos=puntos(2, 2, 1, 0))))
+        self.bien()
+        self.assertEqual(self.cabecera("reintentar-con-espera.md")["revisar"], destilar.un_mes_despues(hoy))
+        mostrado = self.script("cerebro.py", "mostrar", "reintentar-con-espera")
+        self.assertEqual(mostrado.returncode, 0, mostrado.stderr)
+        self.assertIn(f"revisar: {destilar.un_mes_despues(hoy)}\n", mostrado.stdout)
+
+    def test_lo_que_dura_no_lleva_fecha_de_revision(self):
+        self.bien()
+        self.assertNotIn("revisar", self.cabecera("reintentar-con-espera.md"))
+
+    def test_una_ampliacion_que_no_dura_tambien_se_revisa_en_un_mes(self):
+        self.publicar("reintentos")
+        self.ficha_publicada()
+        amplia = borrador(relacion="amplia", nota="reintentos", aporta="Un límite.", puntos=puntos(2, 2, 2, 0))
+        self.guionizar(respuesta=respuesta(amplia))
+        self.bien()
+        campos = self.cabecera("reintentos.md")
+        self.assertEqual(campos["revisar"], destilar.un_mes_despues(datetime.date.today()))
+        self.assertNotIn("aprobado", campos)
+
+    def test_un_mes_despues_no_se_sale_del_mes(self):
+        casos = {(2026, 1, 15): (2026, 2, 15), (2026, 1, 31): (2026, 2, 28), (2026, 12, 31): (2027, 1, 31)}
+        for antes, despues in casos.items():
+            with self.subTest(antes):
+                self.assertEqual(destilar.un_mes_despues(datetime.date(*antes)), datetime.date(*despues))
+
+    def test_las_reglas_piden_todas_las_ideas_y_como_puntuarlas(self):
+        reglas = " ".join(destilar.REGLAS.split())
+        self.assertNotIn("Menos notas y mejores", reglas)
+        for texto in (
+            "todas las ideas del video que se puedan aprender y usar, hasta 15",
+            "también las flojas",
+            "no lo decides tú",
+            "Cero solo si no hay ninguna",
+            "util: 0 curiosidad",
+            "comprobable: 0 opinión sin datos",
+            "concreta: 0 generalidad",
+            "dura: 0 caduca en semanas",
+            "sirven solo para puntuar util",
+            "No los cites ni los nombres en ninguna nota",
+        ):
+            self.assertIn(texto, reglas)
 
 
 class Tope(Destilar):
