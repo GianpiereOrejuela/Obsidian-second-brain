@@ -15,14 +15,15 @@ complementa:
 alternativa_a: []
 fuentes:
 - '[[wfK9j_cYR_A|13:20]]'
+- '[[wfK9j_cYR_A|13:41]]'
 - '[[wfK9j_cYR_A|14:04]]'
 - '[[wfK9j_cYR_A|14:31]]'
 - '[[wfK9j_cYR_A|17:11]]'
 - '[[wfK9j_cYR_A|18:33]]'
 respaldo: oficial
 contrastado: https://support.google.com/flow/answer/16353334
-aprobado: 2026-12-22
-revisar: 2027-06-22
+aprobado: 2026-12-23
+revisar: 2027-06-23
 ---
 
 **Idea:** das la imagen de partida, si quieres también la de cierre, y describes lo que pasa entre las dos.
@@ -40,7 +41,11 @@ revisar: 2027-06-22
 - Para gastar menos con un plan: genera en 360p y súbelo a 1080p, que hasta 10 segundos no cuesta nada.
 - Sin plan tienes 50 créditos al día, que no se acumulan. De 14:00 a 17:00 UTC puede que no te deje generar videos.
 
+**Varias pruebas baratas antes que una cara:** el autor prefiere diez intentos con Lite a uno con Quality, porque ve poca diferencia
+(13:41). Hoy Flow trabaja con Omni Flash 1.2 y Veo 3.1 Lite, pero el consejo sirve igual: prueba barato y termina la mejor.
+
 **Errores comunes:**
+- Dar por hecho el acento. Puedes pedir uno, como el argentino, pero no siempre lo respeta (14:31).
 - Gastar todos los créditos al primer intento. Deja margen para fallos y correcciones (18:33).
 - Nombrar marcas registradas: suele dar error (18:11).
 - Contar solo con «Ampliar» para alargar un clip. Necesita un plan, y al autor a veces le fallaba (16:48).
