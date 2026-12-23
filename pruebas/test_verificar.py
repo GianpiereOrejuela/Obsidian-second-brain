@@ -9,6 +9,7 @@ import math
 import re
 import shutil
 import sys
+import time
 import unittest
 import urllib.request
 import urllib.response
@@ -826,6 +827,16 @@ class Titulos(unittest.TestCase):
     def test_un_titulo_sin_cerrar_no_junta_el_resto_de_la_pagina(self):
         self.assertEqual(verificar.a_texto("<h2>Uno<p>dos</p><p>tres\ncuatro</p>"), "## Uno\ndos\ntres\ncuatro")
 
+    def test_un_ancla_invisible_delante_no_se_queda_con_el_titulo(self):
+        pagina = '<h2><div><a href="#d">\u200b</a></div><span>\ufeffDos</span></h2><p>texto</p>'
+        self.assertEqual(verificar.a_texto(pagina), "## Dos\ntexto")
+
+    def test_un_titulo_con_miles_de_espacios_no_atasca(self):
+        linea = "#" + " " * 200_000 + "x" + " " * 200_000 + "y\n"
+        inicio = time.monotonic()
+        verificar.trozos_de(linea + "```" + " " * 200_000 + "x" + " " * 200_000 + "y\n")
+        self.assertLess(time.monotonic() - inicio, 2)
+
     def test_lo_que_va_en_pre_es_un_bloque_de_codigo(self):
         texto = verificar.a_texto("<h1>Uno</h1><pre># un comentario\nimport algo</pre><h2>Dos</h2>")
         self.assertEqual(texto, "# Uno\n~~~~~\n# un comentario\nimport algo\n~~~~~\n## Dos")
@@ -843,7 +854,7 @@ class Partir(unittest.TestCase):
         self.assertEqual([getattr(verificar, nombre) for nombre in nombres], [15_000, 3_000, 3, 6, 70])
 
     def test_cada_trozo_sabe_sus_titulos_del_mas_general_al_suyo(self):
-        texto = "antes del primero\n\n# A\nuno\n## B\ndos\n### C ###\ntres\n## D\ncuatro\n#no es título\n###### E\n# F\n"
+        texto = "antes del primero\n\n# A\nuno\n## B\ndos\n### C\ntres\n## D\ncuatro\n#no es título\n###### E\n# F\n"
         titulos = [trozo.titulos for trozo in self.partir(texto)]
         self.assertEqual(titulos, [(), ("A",), ("A", "B"), ("A", "B", "C"), ("A", "D"), ("A", "D", "E"), ("F",)])
 

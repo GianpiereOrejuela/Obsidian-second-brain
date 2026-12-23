@@ -46,9 +46,12 @@ TROZO_MAXIMO = 3_000  # caracteres de un apartado antes de partirlo por líneas
 APARTADOS_POR_LINEA = 3
 NOMBRES_POR_APARTADO = 6
 INICIO_APARTADO = 70  # caracteres que describen un apartado sin nombres de código
+# Sin nada perezoso detrás: una línea de una página ajena con miles de espacios no puede atascar la búsqueda.
+TITULO = re.compile(r" {0,3}(#{1,6})[ \t](.*)")
 # Las vallas pueden ir sangradas dentro de una lista o de un componente.
-TITULO = re.compile(r" {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?\s*$")
-VALLA = re.compile(r"\s*(`{3,}|~{3,})(.*?)\s*$")
+VALLA = re.compile(r"\s*(`{3,}|~{3,})(.*)")
+# Lo que no se ve: las anclas de algunos sitios van delante del título y no son su texto.
+SIN_TINTA = " \t\r\n\u200b\u200c\u200d\u2060\ufeff"
 NOMBRE_CODIGO = re.compile(r"`([^`\n]*)`")
 LARGO_NOMBRE = range(2, 41)  # caracteres de un nombre de código
 
@@ -199,8 +202,10 @@ class Texto(html.parser.HTMLParser):
         if self.en_titulo:
             # Un título va en una sola línea, aunque el HTML lo parta.
             data = data.replace("\n", " ")
-            if self.marca and data.strip():
-                data, self.marca = self.marca + data.lstrip(), ""
+            if self.marca:
+                if not (visible := data.lstrip(SIN_TINTA)):
+                    return
+                data, self.marca = self.marca + visible, ""
         self.trozos.append(data)
 
 
@@ -246,13 +251,13 @@ def apartados_de(texto):
         marca = VALLA.match(linea)
         if valla:
             # La cierra la misma marca, igual de larga o más y sin nada detrás.
-            if marca and marca[1].startswith(valla) and not marca[2]:
+            if marca and marca[1].startswith(valla) and not marca[2].strip():
                 valla = ""
         elif marca and not (marca[1][0] == "`" and "`" in marca[2]):
             valla = marca[1]
         elif titulo := TITULO.match(linea):
             nivel = len(titulo[1])
-            abiertos = {otro: nombre for otro, nombre in abiertos.items() if otro < nivel} | {nivel: titulo[2]}
+            abiertos = {otro: nombre for otro, nombre in abiertos.items() if otro < nivel} | {nivel: titulo[2].strip()}
             # Unas líneas en blanco sueltas no son un apartado: se van con el que empieza aquí.
             if "".join(apartados[-1][1]).strip():
                 apartados.append((tuple(abiertos.values()), []))
