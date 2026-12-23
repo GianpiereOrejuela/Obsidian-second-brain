@@ -439,8 +439,10 @@ def leer_publicadas(terminos):
 def generar_indice(notas):
     areas = {}
     for slug, (campos, _) in sorted(notas.items()):
+        # Solo se marca lo que no se comparó con ninguna página: quien lee el índice no abre la nota.
+        marca = f" · {SOLO_FUENTE}" if campos["respaldo"] == SOLO_FUENTE else ""
         areas.setdefault(campos["area"], []).append(
-            f"- [[{slug}]] ({campos['tipo']} · {', '.join(campos['tags'])}): {campos['para_que'].strip()}"
+            f"- [[{slug}]] ({campos['tipo']} · {', '.join(campos['tags'])}{marca}): {campos['para_que'].strip()}"
             f" · Cuándo usar: {campos['cuando_usar'].strip()}\n"
         )
     bloques = [f"\n## {area}\n\n{''.join(lineas)}" for area, lineas in sorted(areas.items())]

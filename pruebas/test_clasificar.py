@@ -58,7 +58,7 @@ class Clasificar(Cerebro):
         )
         indice = self.leer("INDICE.md")
         self.assertIn("## ia\n\n- [[reintentos]] (practica · claude-code, anthropic): ", indice)
-        self.assertIn("## programacion\n\n- [[esperas]] (tecnica · reintentos): ", indice)
+        self.assertIn("## programacion\n\n- [[esperas]] (tecnica · reintentos · solo-fuente): ", indice)
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.assertEqual(self.cerebro("validar").returncode, 0)
 
