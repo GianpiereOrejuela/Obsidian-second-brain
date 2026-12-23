@@ -16,6 +16,7 @@ alternativa_a:
 - '[[video-con-inicio-y-final-en-flow]]'
 fuentes:
 - '[[wfK9j_cYR_A|05:35]]'
+- '[[wfK9j_cYR_A|05:39]]'
 - '[[wfK9j_cYR_A|05:57]]'
 - '[[wfK9j_cYR_A|06:24]]'
 - '[[wfK9j_cYR_A|19:25]]'
@@ -23,8 +24,8 @@ fuentes:
 - '[[wfK9j_cYR_A|20:52]]'
 respaldo: oficial
 contrastado: https://support.google.com/flow/answer/16353334
-aprobado: 2026-12-22
-revisar: 2027-06-22
+aprobado: 2026-12-23
+revisar: 2027-06-23
 ---
 
 **Idea:** guardas la persona, el objeto o la voz una vez y luego los llamas con `@` en cada pedido.
@@ -41,6 +42,7 @@ revisar: 2027-06-22
 - Con Veo 3.1 Lite, los videos con ingredientes duran siempre 8 segundos.
 
 **Errores comunes:**
+- Rendirte si la cara no se parece a la primera. Al autor le pasa a veces y vuelve a generar (5:57). Solo hay un avatar por cuenta (5:39).
 - Usar fotos con el fondo cargado. Salen mejor con el fondo liso.
 - Subir fotos tuyas cuando ya hay muchas en internet: Flow puede bloquearlas por sus normas. El avatar lo evita (5:35).
 - No pedir otra ropa: tu avatar puede salir siempre con la misma (7:12).
