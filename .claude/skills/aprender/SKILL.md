@@ -35,11 +35,15 @@ Si no las tienes ya, pide las dos cosas antes de hacer nada:
 5. Coteja con `<RAIZ>/INDICE.md` y lee las notas parecidas. Antes actualizar que duplicar: el borrador toma el nombre de la nota
    que ya hay y une lo nuevo, sin perder sus fuentes. Si se contradicen, enseña las dos y decide la persona. Completa
    `requiere`, `complementa` y `alternativa_a` con `"[[slug]]"` de notas ya publicadas.
-   En `tags`, reutiliza los temas que ya hay en el índice; el primero es el tema general. Si `cuando_no` solo dice que el video
-   no lo menciona, propón uno y dile a la persona que es tuyo, no del video.
+   Elige `area` y `tipo` según `<RAIZ>/CATALOGO.md`. En `tags`, primero el asunto concreto (`google-flow`), luego la marca
+   (`google`); reutiliza los temas que ya hay en el índice. Si `cuando_no` solo dice que el video no lo menciona, propón uno y
+   dile a la persona que es tuyo, no del video.
 6. Contrastar cada nota con la documentación oficial es obligatorio. Pon en `contrastado` la dirección normal de la página, y si
-   la documentación dice otra cosa, corrige la nota y díselo a la persona. Solo queda `solo-video` si no hay documentación.
-7. Por cada nota, de una en una: `uv run "<RAIZ>/scripts/cerebro.py" validar <slug>` y corrige el borrador si falla. Luego, en
+   la documentación dice otra cosa, corrige la nota y díselo a la persona. Pon `respaldo: oficial` solo con una página oficial
+   del producto, y `corroborado` si es otra fuente independiente. Sin ninguna, `respaldo` y `contrastado` quedan en
+   `solo-fuente`.
+7. Por cada nota, de una en una: `uv run "<RAIZ>/scripts/cerebro.py" validar <slug>` y corrige el borrador si falla. Si avisa de
+   un tema que ninguna nota usa, cámbialo por el parecido que ya existe o déjalo si de verdad es un asunto nuevo. Luego, en
    segundo plano, `uv run "<RAIZ>/scripts/verificar.py" <slug>`, con un `--doc '<URL>'` por cada página de más. Con avisos,
    corrige la línea (nunca discutas con el revisor) y repite desde `validar`: tres vueltas como mucho. Sin avisos, sin nada
    del paso 8, publica sin preguntar: `uv run "<RAIZ>/scripts/cerebro.py" aprobar <slug> --verificada`.
@@ -58,7 +62,7 @@ Si no las tienes ya, pide las dos cosas antes de hacer nada:
 | `scripts/extraer.py` | Deja la transcripción y los fotogramas en la carpeta de datos, sin imprimirlos |
 | `scripts/destilar.py` | Un modelo aislado, que solo puede leer esa carpeta, propone borradores |
 | `scripts/verificar.py` | Un segundo modelo, sin herramientas, comprueba cada línea de un borrador |
-| `scripts/cerebro.py` | `validar`, `mostrar`, `aprobar` y `quitar` una nota. El contrato está en `FORMATO.md` |
+| `scripts/cerebro.py` | `validar`, `mostrar`, `aprobar`, `clasificar` y `quitar`. El contrato está en `FORMATO.md` |
 
 Para quitar una nota que la persona no quiera: `uv run "<RAIZ>/scripts/cerebro.py" quitar <slug>`.
 

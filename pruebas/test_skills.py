@@ -102,7 +102,7 @@ class Aprender(Skill):
 
     def test_contrastar_es_obligatorio(self):
         paso = self.paso(6)
-        for texto in ("obligatorio", "`contrastado`", "dirección normal", "`solo-video`"):
+        for texto in ("obligatorio", "`contrastado`", "dirección normal", "`solo-fuente`"):
             self.assertIn(texto, paso)
         self.assertNotIn(".md`", paso)
 
@@ -138,7 +138,25 @@ class Aprender(Skill):
 
     def test_coteja_los_temas_y_el_cuando_no(self):
         paso = self.paso(5)
-        for texto in ("`tags`", "temas que ya hay", "el primero es el tema general", "`cuando_no`", "tuyo, no del video"):
+        for texto in (
+            "<RAIZ>/CATALOGO.md",
+            "`area`",
+            "`tipo`",
+            "`tags`",
+            "primero el asunto concreto (`google-flow`), luego la marca (`google`)",
+            "temas que ya hay",
+            "`cuando_no`",
+            "tuyo, no del video",
+        ):
+            self.assertIn(texto, paso)
+
+    def test_el_aviso_de_un_tema_nuevo_se_atiende(self):
+        self.assertIn("aviso", self.paso(7))
+        self.assertIn("tema", self.paso(7))
+
+    def test_el_respaldo_sale_de_con_que_se_contrasto(self):
+        paso = self.paso(6)
+        for texto in ("`respaldo: oficial`", "solo con una página oficial del producto", "`corroborado`", "independiente"):
             self.assertIn(texto, paso)
 
     def test_dice_lo_que_no_puede(self):
@@ -180,7 +198,13 @@ class Conocimientos(Skill):
 
     def test_descarta_y_avisa(self):
         pasos = en_una_linea(self.partes["Pasos"])
-        self.assertDice(pasos, "`cuando_no`", "descarta", "`revisar`", "ya pasó", "`solo-video`", "en una línea", "sin inventar")
+        self.assertDice(pasos, "`cuando_no`", "descarta", "`revisar`", "ya pasó", "`solo-fuente`", "en una línea", "sin inventar")
+
+    def test_elige_por_las_columnas_del_indice(self):
+        self.assertDice(self.paso(2), "área", "tipo", "temas")
+        self.assertIn("por área", self.partes["Herramientas"])
+        cita = (SKILLS / self.nombre / "assets" / "cita.md").read_text(encoding="utf-8")
+        self.assertIn("solo-fuente", cita)
 
     def test_cita_lo_que_aplica(self):
         pasos = en_una_linea(self.partes["Pasos"])
