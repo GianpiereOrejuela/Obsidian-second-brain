@@ -44,6 +44,14 @@ class ConSecretos(ConRemoto):
         texto = texto or f"# Reunión\n\n## Transcript\n\n[00:00] {HABLADO}\n"
         (carpeta / "transcript.md").write_text(texto, encoding="utf-8")
 
+    def ideas(self, fuente, idea):
+        """Una lista como la que guarda `destilar.py`: en ASCII, con las tildes escapadas."""
+        lista = {"video": fuente, "objetivo": "x", "ideas": [{"numero": 1, "estado": "no-llega", "idea": idea}]}
+        ruta = self.datos / "ideas" / fuente / "2026-01-02_10-00-00-000000.json"
+        ruta.parent.mkdir(parents=True)
+        ruta.write_text(json.dumps(lista, indent=2) + "\n", encoding="utf-8")
+        return ruta
+
     def callado(self, salida):
         for secreto in SECRETOS:
             self.assertNotIn(secreto.casefold(), salida.casefold())
@@ -273,6 +281,35 @@ class Tramos(ConSecretos):
         self.borrador_privado("otra-nota-privada", privada(enlaces, title="Otra cosa"))
         self.con_archivo("apuntes.md", enlaces)
         self.pasa()
+
+    def test_las_ideas_de_una_fuente_privada(self):
+        idea = "el taller cobra cuarenta soles por cada revisión nocturna de tractores"
+        rechazada = "la segunda cámara frigorífica pierde presión cuando sube la marea"
+        self.ideas(ID_PRIVADO, idea)
+        self.ideas("reunion-de-marzo", {"borradores": [{"cuerpo": rechazada}]})  # sin carpeta en trabajo/
+        publica = "conviene revisar el aceite del motor antes de cada viaje largo"
+        self.ideas(VIDEO, publica)
+        for ruta, texto in {"una.md": idea, "otra.md": rechazada, "id.md": "ver reunion-de-marzo"}.items():
+            self.escribir(ruta, f"{texto}\n")
+        self.confirmar("ideas")
+        salida = self.bloquea("push detenido")
+        self.callado(salida)
+        for parte in ("una.md: copia 8", "otra.md: copia 8", "id.md: nombra una nota o una fuente privada"):
+            with self.subTest(parte):
+                self.assertIn(f" {parte}", salida)
+        for secreto in ("tractores", "marea", "reunion-de-marzo"):
+            self.assertNotIn(secreto, salida)
+        self.deshacer()
+        self.con_archivo("apuntes.md", f"{publica}\n")
+        self.pasa()
+
+    def test_unas_ideas_privadas_que_no_se_entienden_detienen_el_push_sin_nombrarlas(self):
+        self.con_archivo("apuntes.md", "nada\n")
+        ruta = self.ideas("reunion-de-marzo", "x")
+        for texto in ("{a medias", "[]", '{"ideas": {}}', '{"ideas": ["suelta"]}', "\udcff"):
+            with self.subTest(texto):
+                ruta.write_text(texto, encoding="utf-8", errors="surrogateescape")
+                self.assertNotIn("reunion", self.bloquea("no se puede comprobar"))
 
     def test_la_ficha_de_una_fuente_privada_cuenta_y_la_de_un_video_publico_no(self):
         reservado = "acta reservada del comité sobre la compra de los dos hornos nuevos"

@@ -4,6 +4,7 @@ La privada tiene la forma del repo y su propio git sin remoto (FORMATO.md). Ante
 """
 
 import functools
+import json
 import os
 import re
 import subprocess
@@ -103,7 +104,7 @@ def cambios(raiz, commits):
 
 class Material(NamedTuple):
     nombres: frozenset  # de notas, borradores y fuentes privadas, también los que ya no están
-    textos: list  # notas y borradores, de hoy y de todo su historial, y el texto de las fuentes privadas
+    textos: list  # notas y borradores, de hoy y de todo su historial, y el texto y las ideas de las fuentes privadas
 
 
 def material_privado(privada):
@@ -112,8 +113,17 @@ def material_privado(privada):
         if any(ruta.is_symlink() for ruta in privada.carpeta.rglob("*") if not _es_de_git(privada, ruta)):
             raise Rechazo("hay un enlace simbólico en privado/: lo privado no se puede comprobar")
         return _reunir(privada)
-    except (OSError, UnicodeDecodeError) as error:
+    except (OSError, ValueError) as error:  # ValueError: ni UTF-8, ni JSON, ni la forma esperada
         raise Rechazo(f"lo privado no se puede comprobar ({type(error).__name__}): no se sigue") from error
+
+
+def valores(dato):
+    """Los textos de un YAML o un JSON ya interpretado, cada uno por separado: un escape no debe esconder nada."""
+    if isinstance(dato, dict):
+        dato = [*dato.keys(), *dato.values()]
+    if isinstance(dato, list):
+        return [texto for elemento in dato for texto in valores(elemento)]
+    return [dato] if isinstance(dato, str) else []
 
 
 def _es_de_git(privada, ruta):
@@ -152,6 +162,24 @@ def _archivos_del_historial(privada):
     return [(ruta, contenidos[sha]) for ruta, sha in versiones]
 
 
+def _carpetas(ruta):
+    return {hija.name for hija in ruta.iterdir() if hija.is_dir()} if ruta.exists() else set()
+
+
+def _textos_de_ideas(carpeta):
+    """Los textos de las listas que guarda `destilar.py`. Una con otra forma no se sabe qué esconde."""
+    textos = []
+    for ruta in carpeta.iterdir() if carpeta.exists() else ():
+        if ruta.suffix != ".json":
+            continue
+        lista = json.loads(_texto(ruta.read_bytes()))
+        ideas = lista.get("ideas") if isinstance(lista, dict) else None
+        if not isinstance(ideas, list) or not all(isinstance(idea, dict) for idea in ideas):
+            raise ValueError("una lista de ideas con otra forma")
+        textos += valores(lista)
+    return textos
+
+
 def _reunir(privada):
     nombres, textos, fichas = set(), [], {}
     for ruta, texto in [*_archivos_de_hoy(privada), *_archivos_del_historial(privada)]:
@@ -162,13 +190,12 @@ def _reunir(privada):
             nombres.add(Path(ruta).stem)
             textos.append(texto)
 
-    trabajo = carpeta_de_datos() / "trabajo"
-    extraidas = {ruta.name for ruta in trabajo.iterdir() if ruta.is_dir()} if trabajo.exists() else set()
-    for fuente in sorted(extraidas | set(fichas)):
+    trabajo, ideas = carpeta_de_datos() / "trabajo", carpeta_de_datos() / "ideas"
+    for fuente in sorted(_carpetas(trabajo) | _carpetas(ideas) | set(fichas)):
         if destino_de(fuente) != PRIVADO:
             continue
         nombres.add(fuente)
-        textos += fichas.get(fuente, [])
+        textos += fichas.get(fuente, []) + _textos_de_ideas(ideas / fuente)
         for archivo in ("transcript.md", "texto.md"):
             if (texto := _texto_si_esta(trabajo / fuente / archivo)) is not None:
                 # También sin los títulos: parten en dos una frase que se dijo seguida.

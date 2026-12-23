@@ -19,7 +19,7 @@ from typing import NamedTuple
 import yaml
 
 from raices import ID_VIDEO, PRIVADO, Rechazo, cambios, carpeta_de_datos, destino_de, git, material_privado, objetos
-from raices import raiz_privada, raiz_publica
+from raices import raiz_privada, raiz_publica, valores
 
 # El código y CATALOGO.md, comunes a las dos raíces. Las notas están donde diga la raíz que se pase.
 RAIZ = Path(__file__).resolve().parent.parent
@@ -301,15 +301,6 @@ def videos_citados(campos):
 
 
 # Contenido: privacidad, enlaces y copia
-
-
-def valores(dato):
-    """Los textos ya interpretados de una cabecera: un escape de YAML no debe esconder nada."""
-    if isinstance(dato, dict):
-        dato = [*dato.keys(), *dato.values()]
-    if isinstance(dato, list):
-        return [texto for elemento in dato for texto in valores(elemento)]
-    return [dato] if isinstance(dato, str) else []
 
 
 def palabras(texto):
