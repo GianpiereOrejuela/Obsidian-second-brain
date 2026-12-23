@@ -9,5 +9,6 @@ url: https://www.youtube.com/watch?v=wfK9j_cYR_A
 
 - [[cambiar-un-video-en-flow]]
 - [[crear-y-corregir-imagenes-en-flow]]
+- [[ideas-variadas-con-el-agente-de-flow]]
 - [[misma-persona-y-voz-en-flow]]
 - [[video-con-inicio-y-final-en-flow]]
