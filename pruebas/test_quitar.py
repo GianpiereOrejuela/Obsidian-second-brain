@@ -2,7 +2,7 @@
 
 import unittest
 
-from base import VIDEO, Cerebro, ficha, nota
+from base import PRIVADA, TRANSCRIPCION, VIDEO, Cerebro, ficha, nota, nota_privada
 
 FICHA = f"fuentes/{VIDEO}.md"
 NOTA = "conocimientos/reintentos.md"
@@ -26,16 +26,16 @@ class Quitar(Cerebro):
         self.borrador("aparte", nota(cuerpo, **campos), con_ficha=False)
         self.aprobar("aparte")
 
-    def quitar(self, slug="reintentos"):
-        resultado = self.cerebro("quitar", slug)
+    def quitar(self, *slugs):
+        resultado = self.cerebro("quitar", *(slugs or ["reintentos"]))
         self.assertEqual(resultado.returncode, 0, resultado.stderr)
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.assertEqual(self.cerebro("validar").returncode, 0, self.cerebro("validar").stderr)
         return resultado
 
-    def se_niega(self, motivo, slug="reintentos"):
+    def se_niega(self, motivo, *slugs):
         antes = self.estado()
-        resultado = self.cerebro("quitar", slug)
+        resultado = self.cerebro("quitar", *(slugs or ["reintentos"]))
         self.assertEqual(resultado.returncode, 1, resultado.stdout)
         self.assertIn(motivo, resultado.stderr)
         self.assertNotIn("Traceback", resultado.stderr)
@@ -108,14 +108,72 @@ class Quitar(Cerebro):
         self.destino(VIDEO)
         self.se_niega("nombra una nota o una fuente privada")
 
-    def test_las_que_comparten_una_fuente_ahora_privada_se_quitan_haciendola_publica_un_momento(self):
-        """La otra salida que ofrecen `destilar.py` y `verificar.py`."""
+    def test_las_que_comparten_una_fuente_ahora_privada_se_quitan_juntas(self):
+        """La salida que ofrecen `destilar.py` y `verificar.py`, también si la fuente no puede volver a ser pública."""
         self.otra()
         self.destino(VIDEO)
-        for orden in (("destino", VIDEO, "publico"), ("quitar", "reintentos"), ("quitar", "otra-idea"), ("destino", VIDEO, "privado")):
-            resultado = self.cerebro(*orden)
-            self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.transcripcion(VIDEO, f"{TRANSCRIPCION}\n[1:03:00] lo cuenta {PRIVADA}\n")
+        self.assertEqual(self.cerebro("destino", VIDEO, "publico").returncode, 1)
+        for slug in ("reintentos", "otra-idea"):
+            self.se_niega("nombra una nota o una fuente privada", slug)
+        self.quitar("reintentos", "otra-idea")
         self.assertFalse((self.repo / FICHA).exists())
+
+    def test_las_que_nombran_una_nota_privada_en_su_linea_del_indice_se_quitan_juntas(self):
+        self.otra(para_que="Leer antes el plan-de-noche.")
+        self.de_otro_video(para_que="Seguir el plan-de-noche.")
+        self.escribir_privado("conocimientos/plan-de-noche.md", nota_privada())
+        for slug in ("otra-idea", "aparte"):
+            self.se_niega("nombra una nota o una fuente privada", slug)
+        resultado = self.cerebro("quitar", "otra-idea", "aparte")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertNotIn("plan-de-noche", self.leer("INDICE.md"))
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_varias_se_van_en_un_solo_commit_aunque_se_enlacen_entre_si(self):
+        self.otra(requiere=["[[reintentos]]"])
+        self.de_otro_video(f"Mira [[{VIDEO}]].\n", complementa=["[[otra-idea]]"])
+        antes = int(self.git("rev-list", "--count", "HEAD"))
+        resultado = self.quitar("otra-idea", "reintentos", "aparte", "otra-idea")
+        self.assertEqual(int(self.git("rev-list", "--count", "HEAD")), antes + 1)
+        self.assertEqual(self.git("log", "-1", "--format=%B").strip(), "nota: quitar 3 notas")
+        slugs = ("otra-idea", "reintentos", "aparte")
+        self.assertEqual(resultado.stdout, "".join(f"Retirada: conocimientos/{slug}.md\n" for slug in slugs))
+        self.assertEqual(list((self.repo / "fuentes").glob("*.md")), [])
+        self.assertIn("Todavía no hay notas", self.leer("INDICE.md"))
+
+    def test_una_repetida_cuenta_una_vez_y_con_una_dice_lo_de_siempre(self):
+        resultado = self.quitar("reintentos", "reintentos")
+        self.assertEqual(resultado.stdout, f"Retirada: {NOTA}\n")
+        self.assertEqual(self.git("log", "-1", "--format=%B").strip(), "nota: quitar Reintentar con espera creciente")
+
+    def test_todas_o_ninguna(self):
+        self.otra()
+        self.de_otro_video("Mira [[otra-idea]].\n")
+        self.aprobar_privado()
+        antes = self.estado_privado()
+        self.se_niega("conocimientos/aparte.md: enlaza [[otra-idea]]", "reintentos", "otra-idea")
+        self.se_niega("no existe", "reintentos", "nada")
+        self.se_niega("mal formado", "reintentos", "../x")
+        self.se_niega("públicas y privadas: no se quita ninguna", "reintentos", "plan-secreto")
+        self.assertEqual(self.estado_privado(), antes)
+
+    def test_una_nota_privada_que_enlaza_una_retiene_todas(self):
+        self.otra()
+        self.borrador_privado(texto=nota_privada(complementa=["[[otra-idea]]"]))
+        self.aprobar("plan-secreto")
+        self.se_niega("la enlaza una nota privada; quita antes ese enlace (busca [[otra-idea]]", "reintentos", "otra-idea")
+
+    def test_varias_privadas_en_un_commit_de_la_raiz_privada(self):
+        self.aprobar_privado()
+        self.borrador_privado("turno-de-tarde", nota_privada("Otra cosa del almacén.\n"))
+        self.aprobar("turno-de-tarde")
+        publico = self.git("rev-parse", "HEAD")
+        resultado = self.cerebro("quitar", "plan-secreto", "turno-de-tarde")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertEqual(self.git_privado("log", "-1", "--format=%s").strip(), "nota: quitar 2 notas")
+        self.assertEqual(self.git("rev-parse", "HEAD"), publico)
+        self.assertEqual(self.git_privado("status", "--porcelain"), "")
 
     def test_no_existe_o_el_slug_esta_mal(self):
         self.se_niega("no existe", "nada")
@@ -130,10 +188,12 @@ class Quitar(Cerebro):
         self.se_niega("área de preparación")
 
     def test_un_hook_que_impide_el_commit_lo_deja_todo_como_estaba(self):
+        self.otra()
         hook = self.repo / ".git" / "hooks" / "pre-commit"
         hook.write_text("#!/bin/sh\nexit 1\n")
         hook.chmod(0o755)
         self.se_niega("git commit falló")
+        self.se_niega("git commit falló", "reintentos", "otra-idea")
 
     def test_un_hook_que_devuelve_la_nota_no_cuela(self):
         hook = self.repo / ".git" / "hooks" / "pre-commit"

@@ -322,6 +322,22 @@ class AntesDeGastar(Documentos):
             self.assertIn(texto, dicho)
         self.assertNotIn("quitar vecina", dicho)
 
+    def test_la_orden_quita_tambien_las_publicadas_que_no_viajaban(self):
+        self.con()
+        self.destino(WEB, "privado\n")
+        sellos = {"aprobado": datetime.date(2026, 1, 3), "revisar": datetime.date(2026, 7, 3)}
+        for slug, tema in (("cercana", "automatizacion"), ("lejana", "webs")):
+            texto = nota("Cuerpo ajeno.\n", atribuir=False, tags=[tema], fuentes=[f"[[{WEB}|p. 1]]"], **sellos)
+            self.escribir(f"conocimientos/{slug}.md", texto)
+        self.confirmar("notas")
+        dicho = self.verificar().stderr
+        (orden,) = re.findall(r"uv run scripts/cerebro\.py (quitar [a-z0-9 -]+)$", dicho, re.M)
+        self.assertEqual(orden, "quitar cercana lejana")
+        self.assertNotIn(WEB, dicho)
+        resultado = self.cerebro(*orden.split())
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertNotIn("algo que ahora es privado", self.verificar().stderr)
+
     def no_se_manda(self, *rutas):
         self.sin_gastar("algo que ahora es privado")
         resultado = self.verificar()
