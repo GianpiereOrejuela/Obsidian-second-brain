@@ -108,6 +108,15 @@ class Quitar(Cerebro):
         self.destino(VIDEO)
         self.se_niega("nombra una nota o una fuente privada")
 
+    def test_las_que_comparten_una_fuente_ahora_privada_se_quitan_haciendola_publica_un_momento(self):
+        """La otra salida que ofrecen `destilar.py` y `verificar.py`."""
+        self.otra()
+        self.destino(VIDEO)
+        for orden in (("destino", VIDEO, "publico"), ("quitar", "reintentos"), ("quitar", "otra-idea"), ("destino", VIDEO, "privado")):
+            resultado = self.cerebro(*orden)
+            self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertFalse((self.repo / FICHA).exists())
+
     def test_no_existe_o_el_slug_esta_mal(self):
         self.se_niega("no existe", "nada")
         self.se_niega("mal formado", "../fuentes/reintentos")

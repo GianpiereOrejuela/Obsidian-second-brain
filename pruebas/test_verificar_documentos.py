@@ -7,7 +7,7 @@ import unittest
 
 import test_verificar as verificando
 import yaml
-from base import VIDEO, ficha, nota, nota_privada
+from base import SIN_ENLAZAR, VIDEO, ficha, nota, nota_privada
 
 entrada = verificando.entrada
 verificar = verificando.verificar
@@ -316,9 +316,39 @@ class AntesDeGastar(Documentos):
         self.sin_gastar("conocimientos/cercana.md")
         dicho = self.verificar().stderr
         self.assertNotIn(WEB, dicho)
-        for texto in ("cerebro.py quitar cercana", "borradores/vecina.md: borra", "cerebro.py destino <id> publico"):
+        for texto in ("cerebro.py quitar cercana", "borradores/vecina.md: corrige o borra", "cerebro.py destino <id> publico"):
             self.assertIn(texto, dicho)
         self.assertNotIn("quitar vecina", dicho)
+
+    def no_se_manda(self, *rutas):
+        self.sin_gastar("algo que ahora es privado")
+        resultado = self.verificar()
+        self.assertEqual(resultado.returncode, 2)
+        dicho = resultado.stdout + resultado.stderr
+        self.assertNotIn(WEB, dicho)
+        self.assertIn("cerebro.py destino <id> publico", dicho)
+        for ruta in rutas:
+            self.assertIn(f"{ruta}: corrige o borra", dicho)
+
+    def test_ni_el_propio_borrador_ni_otro_del_tema_la_nombran_sin_enlazarla(self):
+        self.destino(WEB, "privado\n")
+        for como, escribir in SIN_ENLAZAR.items():
+            nombra = escribir(WEB)
+            with self.subTest(como, en="el propio borrador"):
+                self.con(f"{CUERPO}\n\n{nombra}")
+                self.no_se_manda("borradores/reintentos.md")
+            with self.subTest(como, en="otro borrador"):
+                self.con()
+                vecina = self.escribir("borradores/vecina.md", nota(f"Del tema.\n\n{nombra}\n", atribuir=False))
+                self.no_se_manda("borradores/vecina.md")
+                vecina.unlink()
+
+    def test_el_propio_borrador_y_los_demas_salen_en_un_solo_aviso(self):
+        self.destino(WEB, "privado\n")
+        # Sin su texto extraído: el aviso va antes que «falta el texto», que diría su id.
+        self.con(fuentes=[f"[[{DOC}|p. 2]]", f"[[{WEB}|p. 1]]"])
+        self.escribir("borradores/vecina.md", nota(f"Mira `{WEB}`.\n", atribuir=False))
+        self.no_se_manda("borradores/reintentos.md", "borradores/vecina.md")
 
     def test_las_de_otro_tema_no_viajan_y_no_estorban(self):
         self.destino(WEB, "privado\n")

@@ -782,33 +782,56 @@ def fuentes_nombradas(texto, campos):
     return {destino for destino in enlazados(texto, campos or {}) if re.fullmatch(rf"{ID_VIDEO}|{ID_DOCUMENTO}", destino)}
 
 
-def exigir_sin_fuentes_privadas(raiz, enviadas):
-    """Que nada de lo que se va a mandar con algo público, `{ruta: texto}`, cite una fuente que ahora es privada."""
-    citan = [
-        ruta
-        for ruta, texto in sorted(enviadas.items())
-        if revisar_fuentes(raiz, fuentes_nombradas(texto, leer_cabecera(texto)[0]))
-    ]
-    if not citan:
+def exigir_sin_nada_privado(raiz, privada, enviadas):
+    """Que nada de lo que se va a mandar con algo público, `{ruta: texto}`, nombre algo que ahora es privado."""
+    if raiz.privada:
         return
-    publicadas = {slug: fuentes_citadas(campos or {}) for slug, (campos, _) in leer_publicadas(raiz, Terminos())[0].items()}
-    salidas = []
-    for ruta in citan:
-        nombre = nombrar(f"{ruta.parent.name}/{ruta.name}", Terminos())
-        suyas = publicadas.get(ruta.stem, set())
+    # Bastan los nombres: `terminos_de` leería además todo el historial público.
+    nombres = material_privado(privada).nombres
+    terminos = Terminos(nombres=como_palabra(nombres) if nombres else None)
+
+    def nombra(*textos):
+        return bool(terminos.nombres) and any(terminos.nombres.search(sin_acentos(texto)) for texto in textos)
+
+    def viaja_algo_privado(texto):
+        campos = leer_cabecera(texto)[0] or {}
+        # También la cabecera ya interpretada, que es la que va en el índice; y un id desconocido, que no está entre los nombres.
+        return nombra(texto, *valores(campos)) or revisar_fuentes(raiz, fuentes_nombradas(texto, campos))
+
+    halladas = [ruta for ruta, texto in sorted(enviadas.items()) if viaja_algo_privado(texto)]
+    if not halladas:
+        return
+    publicadas = {slug: nota for slug, nota in leer_publicadas(raiz, Terminos())[0].items() if nota[0]}
+
+    def se_puede_quitar(slug):
+        """`quitar` se niega si lo que reescribe, el índice o la ficha de una fuente que sigue en uso, nombra algo privado."""
+        otras = {otra: nota for otra, nota in publicadas.items() if otra != slug}
+        suyas = fuentes_citadas(publicadas[slug][0]) if slug in publicadas else set()
+        siguen = suyas & {fuente for campos, _ in otras.values() for fuente in fuentes_citadas(campos)}
+        return not (nombra(generar_indice(otras)) or revisar_fuentes(raiz, siguen))
+
+    salidas, retenidas = [], False
+    for ruta in halladas:
+        nombre = nombrar(f"{ruta.parent.name}/{ruta.name}", terminos)
         if ruta.parent.name == "borradores":
-            salidas.append(f"- {nombre}: borra ese borrador")
-        # `quitar` reescribiría la ficha de la fuente privada, que sigue en uso, y se niega.
-        elif any(revisar_fuentes(raiz, suyas & otras) for slug, otras in publicadas.items() if slug != ruta.stem):
-            salidas.append(f"- {nombre}: no se puede quitar, porque otra nota pública cita la misma fuente privada")
+            salidas.append(f"- {nombre}: corrige o borra ese borrador")
+        elif se_puede_quitar(ruta.stem):
+            salidas.append(f"- {nombre}: uv run scripts/cerebro.py quitar {nombrar(ruta.stem, terminos)}")
         else:
-            salidas.append(f"- {nombre}: uv run scripts/cerebro.py quitar {ruta.stem}")
+            retenidas = True
+            salidas.append(f"- {nombre}: no se puede quitar todavía, porque otra nota pública nombra lo mismo o algo también privado")
+    if retenidas:
+        salidas.append(
+            "Para las que no se pueden quitar todavía, con uv run scripts/cerebro.py: destino <id> publico, quitar <slug>"
+            " cada una y destino <id> privado"
+        )
     raise Rechazo(
         "\n".join(
             [
-                "no se consulta ni se gasta nada: esto es público, cita una fuente ahora privada y viajaría en la petición:",
+                "no se consulta ni se gasta nada: esto es público, nombra algo que ahora es privado (enlaza una nota privada"
+                " o cita una fuente privada, aunque sea sin enlace) y viajaría en la petición:",
                 *salidas,
-                "O, si esa fuente puede ser pública: uv run scripts/cerebro.py destino <id> publico",
+                "O, si es una fuente y puede ser pública: uv run scripts/cerebro.py destino <id> publico",
             ]
         )
     )

@@ -636,8 +636,10 @@ def verificar(slug, docs, tope, entera=False):
     campos = cerebro.leer_cabecera(texto)[0]
     if campos is None or cerebro.revisar_nota(campos, cerebro.Terminos(), borrador=True):
         raise Fallo(f"el borrador no cumple el formato: ejecuta antes cerebro.py validar {slug}")
-    if motivos := cerebro.revisar_fuentes(raiz, cerebro.fuentes_nombradas(texto, campos)):
-        raise Fallo(f"{raiz.prefijo}borradores/{slug}.md: {motivos[0]}")
+    acompanan = otras_notas(visibles, slug, campos["tags"][0])
+    # Antes que nada que pueda nombrar una fuente, como «falta el texto de…».
+    cerebro.exigir_sin_nada_privado(raiz, privada, {ruta: texto, **acompanan})
+    otras = [(otra.stem, cerebro.partir(suyo)[1].strip()) for otra, suyo in acompanan.items()]
 
     contrastado = [] if campos["contrastado"] == cerebro.SOLO_FUENTE else [campos["contrastado"]]
     # Sin ninguna (una nota `solo-fuente` sin `--doc`) se comprueba solo contra su fuente y la ficha.
@@ -651,9 +653,6 @@ def verificar(slug, docs, tope, entera=False):
         raise Fallo(f"{raiz.prefijo}borradores/{slug}.md: {motivos[0]}")
     fuentes = [*videos, *textos]
     fichas = {fuente: ficha_de(raiz, fuente) for fuente in fuentes}
-    acompanan = otras_notas(visibles, slug, campos["tags"][0])
-    cerebro.exigir_sin_fuentes_privadas(raiz, acompanan)
-    otras = [(ruta.stem, cerebro.partir(suyo)[1].strip()) for ruta, suyo in acompanan.items()]
     paginas = {url: documento(url) for url in urls}
     if not raiz.privada:
         exigir_publicas(paginas)

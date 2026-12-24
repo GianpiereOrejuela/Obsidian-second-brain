@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import re
 import shlex
 import sys
 import unittest
@@ -9,7 +10,7 @@ import unittest
 import yaml
 
 import test_destilar as destilando
-from base import nota, nota_privada
+from base import SIN_ENLAZAR, nota, nota_privada
 from falsos import RAIZ
 
 sys.path.insert(0, str(RAIZ / "scripts"))
@@ -521,6 +522,38 @@ class NotasQueYaNoPuedenViajar(ConNotas):
         self.publicar("otra-cosa-publica", f"Sale de [[{self.PRIVADA}]].")
         self.assertIn("cerebro.py quitar otra-cosa-publica", self.se_niega())
 
+    def test_tambien_si_la_nombra_sin_enlazarla(self):
+        for como, escribir in SIN_ENLAZAR.items():
+            with self.subTest(como):
+                self.publicar("otra-cosa-publica", escribir(self.PRIVADA))
+                self.assertIn("cerebro.py quitar otra-cosa-publica", self.se_niega())
+
+    def test_tambien_un_video_ahora_privado_dentro_de_su_direccion(self):
+        (self.datos / "destinos" / "otroVideo_1").write_text("privado\n", encoding="utf-8")
+        self.publicar("otra-cosa-publica", "Está en https://www.youtube.com/watch?v=otroVideo_1&t=9.")
+        self.assertNotIn("otroVideo_1", self.se_niega())
+
+    def test_tambien_una_nota_privada_y_no_dice_cual(self):
+        self.publicar_en_privada("turno-de-tarde", "Cuerpo privado.")
+        self.publicar("otra-cosa-publica", "Se parece a `turno-de-tarde`.")
+        dicho = self.se_niega()
+        self.assertIn("algo que ahora es privado", dicho)
+        self.assertNotIn("turno-de-tarde", dicho)
+
+    def test_un_escape_de_la_cabecera_no_lo_esconde(self):
+        """El índice manda la cabecera ya interpretada."""
+        ruta = self.publicar("otra-cosa-publica", "Cuerpo ajeno.")
+        texto = ruta.read_text(encoding="utf-8")
+        cambiado = re.sub(r"^para_que: .*$", f'para_que: "Leer \\\\x64{self.PRIVADA[1:]}"', texto, flags=re.M)
+        self.assertNotEqual(cambiado, texto)
+        ruta.write_text(cambiado, encoding="utf-8")
+        self.se_niega()
+
+    def test_un_enlace_a_otra_nota_publica_de_11_letras_no_estorba(self):
+        self.publicar("caja-fuerte", "Cuerpo público.")
+        self.publicar("otra-cosa-publica", "Mira [[caja-fuerte]] y `caja-fuerte`.")
+        self.bien()
+
     def test_no_ofrece_quitar_las_que_comparten_la_fuente_privada(self):
         self.cita_las_dos()
         self.cita_las_dos("turnos-de-sabado")
@@ -530,6 +563,17 @@ class NotasQueYaNoPuedenViajar(ConNotas):
             self.assertIn(f"conocimientos/{slug}.md", dicho)
             self.assertNotIn(f"quitar {slug}", dicho)
         self.assertIn("cerebro.py quitar otra-cosa-publica", dicho)
+        self.assertRegex(dicho, r"(?s)destino <id> publico.*quitar <slug>.*destino <id> privado")
+
+    def test_no_ofrece_quitar_si_el_indice_seguiria_nombrandola(self):
+        for slug in ("horarios-de-reparto", "turnos-de-sabado"):
+            ruta = self.publicar(slug, "Cuerpo ajeno.")
+            texto = re.sub(r"^para_que: .*$", f"para_que: Leer {self.PRIVADA}", ruta.read_text("utf-8"), flags=re.M)
+            ruta.write_text(texto, encoding="utf-8")
+        dicho = self.se_niega()
+        for slug in ("horarios-de-reparto", "turnos-de-sabado"):
+            self.assertIn(f"conocimientos/{slug}.md", dicho)
+            self.assertNotIn(f"quitar {slug}", dicho)
 
     def test_una_fuente_privada_las_recibe_como_siempre(self):
         self.cita_las_dos()

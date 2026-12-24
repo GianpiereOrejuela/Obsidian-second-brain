@@ -966,7 +966,7 @@ def destilar(id, para, tope):
     # Todas, porque de todas va su línea del índice.
     conocimientos = publica.carpeta / "conocimientos"
     enviadas = {conocimientos / f"{slug}.md": texto for slug, (_, texto) in destino.publicadas.items()}
-    cerebro.exigir_sin_fuentes_privadas(destino.raiz, enviadas)
+    cerebro.exigir_sin_nada_privado(destino.raiz, privada, enviadas)
     if intereses := leer_intereses():
         revisar_intereses(publica, privada, intereses)
     else:
