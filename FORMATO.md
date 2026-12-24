@@ -117,6 +117,31 @@ Para juzgar `util` se usa, además del objetivo, `intereses.md`, opcional, en tu
   llega y ninguno pasa a un borrador;
 - si tienen una palabra de tu lista privada (o una clave, o una ruta de `/home/`), no se hace ninguna consulta.
 
+De un documento o una página se decide igual.
+
+## Estudiar un documento o una página
+
+`destilar.py --para '<objetivo>' -- <id>` propone borradores de un documento o una página ya
+[leídos](#leer-un-documento-o-una-página), y hace lo mismo que con un video: una consulta propone, otra puntúa y el código decide.
+
+- **Cómo llega el texto.** Va dentro de la petición, sin herramientas y en una carpeta vacía que se borra, entre las líneas
+  `=== Empieza el texto del documento ===` y `=== Termina el texto del documento ===`. Toda línea de `texto.md` empieza por
+  `[lugar] ` o por `#`, así que el documento no puede imitarlas. Sin fotogramas.
+- **Cuánto cabe.** Hasta 120.000 caracteres. Con más, sale con 2 antes de consultar y dice cuántos tiene y cuál es el tope:
+  estudiar por partes los documentos largos todavía no está. Sin una lectura terminada, sale con 1 y pide ejecutar `leer.py`, sin
+  repetir el nombre del archivo.
+- **Las reglas** de las dos consultas salen por código de las de video: «video» pasa a «documento», «minuto» a «lugar», y se
+  cambian las frases de la transcripción, los fotogramas y el formato del minuto. Lo de un video no cambia.
+- **La respuesta** trae `lugares` en vez de `minutos`, no pide fotogramas y añade `datos_privados`, una lista cerrada de
+  `personas`, `clientes` y `empresa`: datos que su dueño no querría publicar: de personas particulares (teléfono, correo,
+  dirección, salud, sueldo), de clientes o contratos, o cifras y planes internos de una empresa. El autor, un personaje público
+  o la empresa que el documento anuncia no cuentan.
+- **Lugares.** Uno que no encabeza ningún párrafo rechaza la idea. Solo se arregla lo evidente: corchetes alrededor y espacios
+  de más.
+- **Órdenes para una IA.** Se dice cuántas vio, sin repetirlas: el texto de un documento no se imprime.
+- **La ficha** del borrador sale de `trabajo/<id>/ficha.json`, con los campos de
+  [su clase](#ficha-de-un-documento-o-de-una-página). El gasto y las [ideas](#datos-locales) se apuntan con su id.
+
 ## Índice y temas
 
 `INDICE.md` agrupa las notas por área y cada línea lleva el tipo y los temas:
@@ -206,7 +231,8 @@ url: https://example.com/video
 ---
 ```
 
-Al aprobar, la ficha pasa a `fuentes/<id>.md`. La lista de notas que salieron del video la escribe `cerebro.py`.
+`destilar.py` la escribe junto a los borradores. Al aprobar, la ficha pasa a `fuentes/<id>.md`. La lista de notas que salieron
+del video la escribe `cerebro.py`.
 
 ## Ficha de un documento o de una página
 
@@ -222,7 +248,7 @@ Va en el mismo sitio y sigue las mismas reglas que la de un video, con otros cam
 | `archivo` | solo `doc-…`: el nombre del archivo, sin `/` ni `\` |
 
 La forma del id decide la ficha: un `doc-…` lleva `archivo` y un `web-…`, `url`, nunca los dos. Los valores salen de
-`trabajo/<id>/ficha.json`; la ficha del borrador se escribe a mano.
+`trabajo/<id>/ficha.json`: `destilar.py` escribe con ellos la ficha del borrador; para una nota a mano, se escribe a mano.
 
 ```yaml
 ---
@@ -235,8 +261,18 @@ url: https://example.com/manual
 
 ## Cómo se comprueba un borrador
 
-Ante un borrador que cita un documento o una página, `verificar.py` sale con 2 antes de bajar o mandar nada: todavía no se
-comprueba contra un documento. Esa nota se publica [leída](#cómo-se-aprueba).
+`verificar.py` comprueba una nota que cita videos, documentos o páginas, o varios a la vez. Antes de bajar o gastar nada, sale con
+2 si un lugar citado no está en su documento (en `fuentes` o en el cuerpo) o si falta el texto de una fuente.
+
+**Lo que recibe de un documento o una página.** Los párrafos de los lugares citados, en `fuentes` y en el cuerpo (`(p. 12)`,
+`(§ Título)`, `(párr. 14)`, o varios en un mismo paréntesis), y hasta 1.500 caracteres vecinos a cada lado, en párrafos enteros,
+con sus títulos a la vista y `[…]` donde falta algo. Una cita del revisor se busca en cada tramo seguido, sin lugares ni títulos:
+vale si cruza de página, y no si une dos tramos separados o si solo está en un título.
+
+**Con algún documento**, las reglas y el veredicto dicen «original» donde con videos dicen «video» (`documentacion` ya es la
+documentación oficial), también por código, y una frase dice qué es el original y qué es un lugar. Solo con videos, las de
+siempre. Un lugar entre paréntesis no convierte un consejo en un dato, como un minuto. El commit de `aprobar --verificada` cuenta
+las líneas con veredicto «original» como comprobadas con su documento.
 
 `verificar.py` hace una o dos consultas, porque mandar entera una página larga cuesta mucho y casi nada de ella toca a la nota:
 
@@ -244,8 +280,8 @@ comprueba contra un documento. Esa nota se publica [leída](#cómo-se-aprueba).
    recibe la nota numerada y el índice de apartados de las páginas largas, y devuelve `{"lineas": [{"n": entero, "apartados":
    [enteros]}]}`. No recibe el texto de las páginas, la ficha ni el video. De su respuesta solo salen números: con otra forma,
    sale con 2.
-2. La que **revisa**, siempre. Recibe la documentación (de una página larga, solo los apartados elegidos), la ficha, las otras
-   notas del tema, los párrafos del video y la nota.
+2. La que **revisa**, siempre. Recibe la documentación (de una página larga, solo los apartados elegidos), las fichas, las otras
+   notas del tema, los párrafos de cada video o documento citado y la nota.
 
 **Qué se manda entero:** una página de menos de 15.000 caracteres, y todas con `--entera`. Si ninguna llega a esa cifra, o con
 `--entera`, hay una sola consulta.
@@ -288,7 +324,8 @@ nombra solo el servidor: la dirección entera puede llevar una firma.
 
 `leer.py <archivo o https://…>` convierte un documento (PDF, Word `.docx`, Markdown, texto o HTML) o una página web en texto con
 lugares citables, dentro de tus [datos locales](#datos-locales). Una nota puede [citarlos](#citar-un-documento-o-una-página).
-**Todavía no se estudian**: `destilar.py` sale con 2 ante uno. Nunca imprime lo que dice el documento: da el id, el tipo, cuánto leyó, el destino, por qué y cómo cambiarlo.
+Se pueden [estudiar](#estudiar-un-documento-o-una-página). Nunca imprime lo que dice el documento: da el id, el tipo, cuánto
+leyó, el destino, por qué y cómo cambiarlo.
 
 **Id.** De un archivo, `doc-<nombre>-<6 primeros de la huella SHA-256 del contenido>`; de una página,
 `web-<nombre>-<6 primeros de la huella de la dirección sin lo que va tras #>`. `<nombre>` son como mucho 40 caracteres en
@@ -336,12 +373,12 @@ descomprimido y sin declaraciones `DTD`, así que sin entidades externas. Una p�
 Hay dos formas, y se pide exactamente una:
 
 - **Comprobada** (`--verificada`), sin preguntar. `verificar.py` pasa el borrador a un segundo modelo, sin herramientas, que
-  juzga cada línea; el script busca sus citas en la documentación que se le envió, la ficha y el video. `aprobar` exige que esa
+  juzga cada línea; el script busca sus citas en la documentación que se le envió, la ficha y el video o documento. `aprobar` exige que esa
   comprobación sea de los mismos bytes del borrador, de hoy, sin avisos, sin órdenes para una IA y con la URL de `contrastado` entre sus
   documentos. No es infalible: que una cita exista no prueba que diga lo mismo.
-  Sin documentación, una nota `solo-fuente` se comprueba solo contra su fuente (el video y la ficha) y se publica igual con
-  `--verificada`. **Ser fiel a la fuente no es ser verdad**: esa comprobación dice que la nota cuenta lo que dice el video, no
-  que sea cierto. Por eso la nota lo atribuye, el índice la marca y el commit lo dice. Si la comprobación usó documentos, no
+  Sin documentación, una nota `solo-fuente` se comprueba solo contra su fuente (el video o el documento, y la ficha) y se publica
+  igual con `--verificada`. **Ser fiel a la fuente no es ser verdad**: esa comprobación dice que la nota cuenta lo que dice la
+  fuente, no que sea cierto. Por eso la nota lo atribuye, el índice la marca y el commit lo dice. Si la comprobación usó documentos, no
   vale: la URL que respalde la nota va en `contrastado` con su `respaldo`; si ninguna la respalda, se repite sin `--doc`.
 - **Leída** (`--huella`), tras ver lo que enseña `mostrar`. Es la que toca si la nota contradice otra, quedan avisos tras tres
   vueltas de corregirla, el video trae órdenes para una IA, pierde algo de la nota que reemplaza o la persona pidió leerlas
@@ -356,8 +393,8 @@ Para lo que nunca debe llegar al repo público hay una segunda raíz, `privado/`
 Tiene la misma forma que el repo (`conocimientos/`, `fuentes/`, `borradores/`, que su git ignora, e `INDICE.md`), su propio git sin
 remoto y las mismas órdenes. La crea `bash scripts/preparar.sh`, que además enlaza `privado` en el repo para verla desde Obsidian.
 
-**Privada no quiere decir que no salga del equipo:** `verificar.py` manda al modelo el borrador privado, sus fichas y las notas
-privadas de su mismo tema, igual que manda las públicas.
+**Privada no quiere decir que no salga del equipo:** `destilar.py` manda al modelo el texto de la fuente y las notas privadas que
+necesita, y `verificar.py`, el borrador privado, sus fichas y las notas privadas de su mismo tema, igual que mandan lo público.
 
 La raíz vale solo si es la raíz de su propio git, no tiene remotos, y su ruta real no está dentro del repo público ni lo contiene.
 Si falta o no vale, **toda** orden sobre notas se niega, también las que no tocan nada privado: que falte no significa que no haya
@@ -367,6 +404,7 @@ nada privado.
 
 | Orden | Raíz |
 |---|---|
+| `destilar.py`, también con `--rescatar` | la del [destino](#el-destino-de-una-fuente) de la fuente |
 | `validar <slug>`, `mostrar`, `aprobar` y `verificar.py` | donde está el borrador |
 | `quitar` y `clasificar` | donde está la nota publicada; una lista con notas de las dos se rechaza entera |
 | `indice` y `validar` sin nombre | las dos |
@@ -382,7 +420,28 @@ ya se publicó, y cualquier otro, privado. Publicada quiere decir que está en a
 clona el repo puede validar lo que trae. Un commit que todavía no se ha subido no prueba nada, y si no se puede comprobar, privado.
 Con archivo manda el archivo: con otro contenido, o si no se puede leer, privado. Una nota pública no puede citar una fuente
 privada, enlazar una nota privada ni usar una ficha que solo está en la raíz privada. Una privada sí puede enlazar notas públicas, y `quitar` una pública que una privada enlaza se niega.
-`destilar.py` todavía no estudia fuentes privadas: sale con 2 antes de leerlas.
+
+### Estudiar una fuente privada
+
+`destilar.py` mira el [destino](#el-destino-de-una-fuente) de la fuente, sea un video, un documento o una página. De una privada:
+
+- Los borradores y la ficha van a `privado/borradores/`, nunca a la pública. La consulta recibe los índices de las dos raíces y,
+  enteras, las notas de las dos que ya la citan. De una fuente pública, solo lo público.
+- Si amplía una nota **privada**, es un borrador de ampliación en la privada. Si amplía una **pública**, no la toca: es una nota
+  privada nueva con esa pública en `complementa`.
+- Si el nombre propuesto no vale para una privada (una sola palabra, ya está en el repo público o en un borrador público, es el
+  de la nota que amplía o ya es el de otra nota privada), se le añade `-privada`. Si así tampoco vale, la idea se rechaza con su
+  motivo.
+- Un motivo de los puntos que repita 8 palabras seguidas de `intereses.md` no se guarda en la lista de ideas: esa lista cuenta
+  como algo privado y, con la frase dentro, no se podría volver a consultar con tus intereses.
+
+**Datos privados en una fuente pública.** Si quien lee un documento o una página pública responde con `datos_privados`, o no lo
+dice como se le pide, la fuente pasa a `privado` antes de guardar la lista de ideas o un borrador y sigue por el camino privado.
+Lo dice bien visible, con el tipo de dato y la orden para deshacerlo, y nombra las notas y borradores públicos que ya la citan:
+no validan mientras siga privada.
+
+El destino se vuelve a mirar justo antes de escribir: si mientras tanto pasó a privado, manda privado. `--rescatar` usa el destino
+de ese momento y las mismas reglas.
 
 ### El destino de una fuente
 
@@ -487,7 +546,8 @@ mensaje de commit: así se ve antes de tener un commit que rehacer.
 - contiene una palabra de tu lista privada (no importan mayúsculas, acentos ni saltos de línea, tampoco dentro del código);
 - copia 12 o más palabras seguidas de la transcripción de uno de sus videos, o del texto de uno de sus documentos o páginas. De
   este se miran los párrafos, también el que sigue en otra página, sin sus líneas de título: citar en `fuentes` un apartado de
-  título largo no es copiar. Repetir esa cita en otro campo o en el cuerpo, sí;
+  título largo no es copiar. Repetir esa cita en otro campo o en el cuerpo, sí. Tampoco es copia el título del propio documento:
+  no cuentan los tramos que caen enteros dentro del `title` de su `trabajo/<id>/ficha.json`; lo que siga al título, sí;
 - hay un enlace simbólico en `borradores/`, `conocimientos/` o `fuentes/`;
 - nombra algo privado o copia 8 palabras seguidas de algo privado, o cita una fuente privada ([notas privadas](#notas-privadas)).
 
@@ -510,13 +570,13 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
   los documentos, recuento, número de avisos, si había órdenes para una IA y `apartados`: `{URL: [leídos, total]}`, solo de las
   páginas recortadas; sin ninguna, `{}`.
 - `intereses.md`: opcional, en qué trabajas y qué te interesa. Sin nombres de clientes ni datos de una empresa.
-- `ideas/<id>/<fecha y hora>.json`: **todas** las ideas de un video, cada una con su número, estado (`nueva`, `amplia`,
+- `ideas/<id>/<fecha y hora>.json`: **todas** las ideas de un video, documento o página, cada una con su número, estado (`nueva`, `amplia`,
   `no-llega`, `repetida` o `rechazada`), motivo, puntos con sus motivos y total sobre 8 (vacíos si no se puntuó) y la idea tal
   como llegó. Un archivo por cada vez que se destila y hay ideas. Se escribe antes de puntuar: si se corta ahí, quedan con el
   estado `sin-puntuar`, sin borrador, y se pueden rescatar. Si la respuesta de quien propone no tiene la forma pedida, no se
   escribe ningún borrador y se guarda aquí entera, con el estado `respuesta-rechazada` y su motivo.
 - `gastos/<id>.jsonl`: una línea por consulta a un modelo: fecha con zona, orden, tokens, si son medidos o previstos y, si
-  viene, el coste en USD. Nada del contenido. Suman para el tope del video; si no se puede leer, no se consulta.
+  viene, el coste en USD. Nada del contenido. Suman para el tope de esa fuente; si no se puede leer, no se consulta.
 
 ## Órdenes
 
@@ -525,7 +585,8 @@ Las órdenes sobre notas son las mismas para las [privadas](#notas-privadas), y 
 ```bash
 uv run scripts/leer.py <archivo o https://…>          # deja el texto con sus lugares en trabajo/<id>/; no lo imprime
 uv run scripts/cerebro.py destino <id> [publico|privado]   # dice o cambia adónde pueden ir las notas de esa fuente
-uv run scripts/destilar.py --rescatar N -- <id>       # borrador con la idea N de la última lista de ese video; no gasta
+uv run scripts/destilar.py --para '<objetivo>' -- <id>   # borradores de un video, un documento o una página ya leídos
+uv run scripts/destilar.py --rescatar N -- <id>       # borrador con la idea N de la última lista de esa fuente; no gasta
 uv run scripts/cerebro.py validar <slug>              # revisa un borrador
 uv run scripts/cerebro.py validar                     # revisa todo lo publicado y el índice
 uv run scripts/cerebro.py mostrar <slug>              # enseña lo que se publicaría y su huella; no escribe nada
