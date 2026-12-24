@@ -595,6 +595,17 @@ class DatosPrivados(ConNotas):
         self.assertEqual(self.escritos(), ["apunte-suelto.md"])
         self.assertEqual(self.borrador_privado()["complementa"], ["[[horarios-de-reparto]]"])
 
+    def test_su_lista_de_cuando_era_publica_no_bloquea_las_consultas(self):
+        frase = "Quiero vender más pan de masa madre los domingos por la mañana en la plaza."
+        (self.datos / "intereses.md").write_text(f"{frase}\n", encoding="utf-8")
+        puntos = destilando.puntos(util=0)
+        puntos["util"]["motivo"] = f"No ayuda con esto: {frase}"
+        self.guionizar(respuesta=respuesta(idea()), puntos={"1": puntos})
+        self.assertIn(frase, self.bien())
+        self.assertNotIn(frase, json.dumps(self.listas_de(), ensure_ascii=False))
+        (self.datos / "destinos" / DOC).write_text("privado\n", encoding="utf-8")
+        self.assertIn("No llegan", self.bien())
+
     def test_rescatar_usa_el_destino_de_ese_momento_y_sus_reglas(self):
         self.guionizar(respuesta=respuesta(idea(slug="floja")), puntos={"1": destilando.puntos(util=0)})
         self.assertNotIn("DATOS PRIVADOS", self.bien())

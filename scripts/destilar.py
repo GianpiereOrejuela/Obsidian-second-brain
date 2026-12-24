@@ -611,7 +611,8 @@ def lista_de_ideas(fuente, objetivo, ideas):
 def sin_tus_intereses(lista, intereses):
     """La lista sin las frases de los intereses que copien el objetivo o los motivos de los puntos.
 
-    La de una fuente privada cuenta como algo privado: con ellas dentro, no se podría volver a consultar con tus intereses.
+    La de una fuente privada cuenta como algo privado: con ellas dentro, no se podría volver a consultar con tus intereses. Y una
+    fuente pública puede pasar a privada después, con sus listas ya escritas.
     """
 
     def tramos_de(texto):
@@ -630,11 +631,9 @@ def sin_tus_intereses(lista, intereses):
     return {**lista, "objetivo": callar(lista["objetivo"]), "ideas": ideas}
 
 
-def guardar_lista(ruta, lista, destino, intereses):
-    if destino.raiz.privada:
-        lista = sin_tus_intereses(lista, intereses)
+def guardar_lista(ruta, lista, intereses):
     # Solo ASCII: es texto de un modelo y así ningún carácter que no se ve llega suelto a una terminal.
-    extraer.escribir(ruta, json.dumps(lista, indent=2) + "\n")
+    extraer.escribir(ruta, json.dumps(sin_tus_intereses(lista, intereses), indent=2) + "\n")
 
 
 def corregir(recibida, fuente):
@@ -783,14 +782,14 @@ def escribir_borradores(destino, ideas, fuente, ruta, lista, intereses):
                 guardada["estado"] = propuesta["relacion"]  # lo que ampliaba una pública puede haber salido como nueva
         if any(guardada["estado"] in CON_BORRADOR for guardada, _ in ideas):
             escribir_ficha(nuevo, destino.raiz, fuente)
-        guardar_lista(ruta, lista, destino, intereses)
+        guardar_lista(ruta, lista, intereses)
 
 
 def puntuar_y_escribir(destino, ideas, fuente, objetivo, intereses, tope):
     """(dónde quedan guardadas las ideas, por qué no se pudo puntuar o "", el destino en que se escribió)."""
     ruta, lista = lista_de_ideas(fuente, objetivo, [guardada for guardada, _ in ideas])
     # Antes de puntuar: proponerlas ya está pagado y así no se pierden aunque se corte.
-    guardar_lista(ruta, lista, destino, intereses)
+    guardar_lista(ruta, lista, intereses)
     try:
         fallo = decidir(ideas, fuente, objetivo, intereses, tope)
         # Justo antes de escribir: si mientras tanto pasó a privado, manda privado.
@@ -1008,7 +1007,7 @@ def destilar(id, para, tope):
         # La consulta ya está pagada: se guarda para no tener que repetirla.
         entera = {"estado": "respuesta-rechazada", "motivo": motivo, "respuesta": respuesta}
         ruta, lista = lista_de_ideas(fuente, objetivo, [entera])
-        guardar_lista(ruta, lista, destino, intereses)
+        guardar_lista(ruta, lista, intereses)
         raise Fallo(f"{OTRA_FORMA} ({motivo}): no se escribe ningún borrador. Está entera en {ruta}")
     ruta, fallo = None, ""
     if ideas := separar(respuesta["borradores"], fuente, destino):
