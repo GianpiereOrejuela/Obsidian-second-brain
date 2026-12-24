@@ -43,18 +43,33 @@ def ruta_de_destino(fuente):
     return carpeta_de_datos() / "destinos" / fuente
 
 
-def destino_de(fuente):
-    """Lo que dice `destinos/<id>`. Sin ese archivo, un video es público y cualquier otra fuente, privada."""
+def destino_de(fuente, repo=None):
+    """Lo que dice `destinos/<id>`, que manda siempre que esté.
+
+    Sin ese archivo, un video es público; un documento o una página, solo si `repo`, el público, ya tiene su ficha en el
+    último commit: quien lo clona no trae la carpeta de datos. Cualquier otra fuente es privada.
+    """
     ruta = ruta_de_destino(fuente)
     try:
         texto = ruta.read_bytes().decode("utf-8-sig")
     except FileNotFoundError:
         # Un enlace roto, del archivo o de la carpeta, no es «sin archivo»: alguien quiso decir algo y no se sabe qué.
         roto = ruta.is_symlink() or (ruta.parent.is_symlink() and not ruta.parent.is_dir())
-        return PUBLICO if re.fullmatch(ID_VIDEO, fuente) and not roto else PRIVADO
+        publica = re.fullmatch(ID_VIDEO, fuente) or (re.fullmatch(ID_DOCUMENTO, fuente) and ficha_publicada(repo, fuente))
+        return PUBLICO if publica and not roto else PRIVADO
     except (OSError, UnicodeDecodeError):
         return PRIVADO
     return PUBLICO if texto.strip() == PUBLICO else PRIVADO
+
+
+def ficha_publicada(repo, fuente):
+    """Si la ficha de esa fuente está en el último commit del repo público. Si no se puede comprobar, no."""
+    if repo is None:
+        return False
+    try:
+        return bool(git(raiz_publica(repo), "ls-tree", "--name-only", "HEAD", "--", f"fuentes/{fuente}.md"))
+    except Rechazo:
+        return False
 
 
 @functools.cache
@@ -203,7 +218,7 @@ def _reunir(privada):
     # Con punto delante, los temporales de una escritura a medias: no son fuentes.
     decididas = {ruta.name for ruta in destinos.iterdir() if ruta.name[0] != "."} if destinos.exists() else set()
     for fuente in sorted(_carpetas(trabajo) | _carpetas(ideas) | decididas | set(fichas)):
-        if destino_de(fuente) != PRIVADO:
+        if destino_de(fuente, privada.repo) != PRIVADO:
             continue
         nombres.add(fuente)
         textos += fichas.get(fuente, []) + _textos_de_ideas(ideas / fuente)

@@ -607,7 +607,7 @@ def revisar_lugares(raiz, campos, terminos):
         if lugar in LUGAR.findall(texto):
             continue
         # De una fuente privada, en la raíz pública no se enseña ni el id ni el lugar.
-        callar = not raiz.privada and destino_de(fuente) == PRIVADO
+        callar = not raiz.privada and destino_de(fuente, raiz.repo) == PRIVADO
         dicho = "«oculto»" if callar or nombrar(lugar, terminos) != lugar else f"«{lugar}»"
         quien = "«oculto»" if callar else nombrar(fuente, terminos)
         motivos.append(f"el lugar {dicho} no está en el documento {quien}")
@@ -724,9 +724,9 @@ def enlazables_de_fuera(raiz):
     return {ruta.stem for ruta in (raiz.repo / "conocimientos").glob("*.md")} if raiz.privada else set()
 
 
-def revisar_fuentes(raiz, videos):
+def revisar_fuentes(raiz, fuentes):
     """Lo que sale de una fuente privada no puede acabar en la raíz pública."""
-    if raiz.privada or all(destino_de(video) != PRIVADO for video in videos):
+    if raiz.privada or all(destino_de(fuente, raiz.repo) != PRIVADO for fuente in fuentes):
         return []
     return ["cita una fuente privada: una nota pública no puede"]
 
@@ -1549,7 +1549,7 @@ def destino(fuente, valor):
     if not (re.fullmatch(r"[A-Za-z0-9_-]+", fuente) and (extraida.is_dir() or ruta.exists() or ruta.is_symlink())):
         raise Rechazo("no hay ninguna fuente con ese id")
     if valor is None:
-        print(destino_de(fuente))
+        print(destino_de(fuente, RAIZ))
         return
     siguen = []
     if valor == PUBLICO:

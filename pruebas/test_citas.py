@@ -6,7 +6,8 @@ import unittest
 
 import yaml
 
-from base import CUERPO, VIDEO, Cerebro, hoy, nota
+from base import CUERPO, PRIVADA, VIDEO, Cerebro, hoy, nota
+from falsos import raiz_privada
 
 DOC = "doc-manual-de-entregas-a1b2c3"
 WEB = "web-guia-de-esperas-0f9e8d"
@@ -343,6 +344,78 @@ class SinTexto(Citas):
         self.assertIn("cita una fuente privada", resultado.stderr)
         self.assertNotIn(f"[[{DOC}", resultado.stderr)
         self.assertNotIn(f"documento {DOC}", resultado.stderr)
+
+
+class OtraCopia(Citas):
+    """Un clon del repo, con la carpeta de datos vacía salvo la raíz privada y la lista sin la que no se valida nada."""
+
+    def setUp(self):
+        super().setUp()
+        self.lectura(WEB, destino="publico\n")
+        self.borrador(texto=nota_doc(fuentes=[cita("§ Horarios", WEB)]), con_ficha=False)
+        self.ficha_doc(WEB)
+        self.aprobar()
+        clon = self.repo.parent / "clon"
+        self.git("clone", "-q", str(self.repo), str(clon))
+        datos = self.repo.parent / "datos-del-clon"
+        datos.mkdir()
+        self.repo, self.datos, self.privada = clon, datos, datos / "privado"
+        self.entorno["APRENDER_DIR"] = str(datos)
+        raiz_privada(self.privada)
+        self.privadas(PRIVADA)
+
+    def rechazada_por_privada(self):
+        resultado = self.cerebro("validar")
+        self.assertEqual(resultado.returncode, 1, resultado.stderr)
+        self.assertIn("cita una fuente privada: una nota pública no puede", resultado.stderr)
+
+    def test_lo_publicado_se_valida_sin_nada_de_lo_leido(self):
+        resultado = self.cerebro("validar")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        aviso = f"aviso: sin el texto del documento {WEB}, no se comprobó la copia ni los lugares\n"
+        self.assertEqual(resultado.stderr, aviso)
+        self.assertEqual(self.cerebro("destino", WEB).returncode, 1, "sin lectura no hay fuente que consultar")
+
+    def test_con_archivo_de_destino_manda_el_archivo(self):
+        for nombre, contenido in {"privado": b"privado\n", "raro": b"quiza\n", "ilegible": b"\xff"}.items():
+            with self.subTest(nombre):
+                self.destino(WEB).write_bytes(contenido)
+                self.rechazada_por_privada()
+        with self.subTest("enlace roto"):
+            ruta = self.datos / "destinos" / WEB
+            ruta.unlink()
+            ruta.symlink_to(self.datos / "no-esta")
+            self.rechazada_por_privada()
+
+    def test_una_ficha_que_no_esta_en_el_ultimo_commit_no_hace_publica_la_fuente(self):
+        nueva = "web-otra-guia-123abc"
+        ficha = self.leer(f"fuentes/{WEB}.md")
+        self.escribir(f"fuentes/{nueva}.md", ficha)
+        self.escribir("conocimientos/otra-nota.md", nota_doc(fuentes=[cita("p. 2", nueva)], aprobado=hoy(), revisar=hoy()))
+        with self.subTest("solo en disco"):
+            self.assertIn("conocimientos/otra-nota.md: cita una fuente privada", self.cerebro("validar").stderr)
+        with self.subTest("en el área de preparación"):
+            self.git("add", "-A")
+            self.assertIn("conocimientos/otra-nota.md: cita una fuente privada", self.cerebro("validar").stderr)
+        with self.subTest("un borrador con su ficha nueva"):
+            self.lectura(nueva, destino="")
+            self.borrador("borrador-nuevo", nota_doc(fuentes=[cita("p. 2", nueva)]), con_ficha=False)
+            self.ficha_doc(nueva)
+            self.assertIn("cita una fuente privada", self.cerebro("validar", "borrador-nuevo").stderr)
+
+    def test_destino_dice_lo_que_se_aplica(self):
+        self.lectura(WEB, destino="")
+        self.assertEqual(self.cerebro("destino", WEB).stdout, "publico\n")
+        self.lectura("web-nunca-publicada-123abc", destino="")
+        self.assertEqual(self.cerebro("destino", "web-nunca-publicada-123abc").stdout, "privado\n")
+
+    def test_una_nota_privada_que_la_cita_no_la_vuelve_privada(self):
+        # Su nombre entraría en la lista de lo privado y el push de la propia ficha quedaría detenido.
+        ficha = self.leer(f"fuentes/{WEB}.md")
+        self.escribir_privado(f"fuentes/{WEB}.md", ficha)
+        self.git_privado("add", "-A")
+        self.git_privado("commit", "-q", "-m", "ficha")
+        self.assertEqual(self.cerebro("validar").returncode, 0)
 
 
 class ConLeer(Citas):
