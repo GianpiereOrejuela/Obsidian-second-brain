@@ -489,12 +489,13 @@ class MilesDeTitulos(unittest.TestCase):
         cuerpo = f"- Todas ({lista}).\n- Una y otra vez: {'(§ 1) (§ 2.) ' * 1_000}\n" + "- (§ 7, " * 1_000 + "§ 7)\n"
         campos = {"fuentes": [f"[[{DOC}|§ 1. Regla 1 del reglamento de pruebas]]"]}
         with mock.patch.object(verificar.cerebro, "lectura_terminada", return_value=texto):
-            inicio = time.monotonic()
+            # Tiempo de procesador: las pruebas corren repartidas y el reloj mediría también a las demás.
+            inicio = time.process_time()
             textos, sin_dato = verificar.textos_de(f"---\n---\n{cuerpo}", campos)
             # También una lista sin cerrar, como la que puede traer un campo de la cabecera.
             for linea in (*cuerpo.splitlines(), f"cuando_usar: ({lista} y sin cerrar"):
                 sin_dato.sub("", linea)
-            tardo = time.monotonic() - inicio
+            tardo = time.process_time() - inicio
         self.assertIn("§ 3000.", textos[DOC][0])
         self.assertLess(tardo, 2)
 

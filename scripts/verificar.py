@@ -438,7 +438,10 @@ def textos_de(texto, campos):
     # Las páginas, solo en su lista: con dos maneras de leer la misma, el patrón se dispararía al no encajar.
     hojas = {lugar for lugar in conocidos if PAGINAS.fullmatch(lugar)}
     numero = patron_de({lugar.removeprefix("p. ") for lugar in hojas}) + r"(?!\d)"
-    lugar = f"(?:{lista_de_paginas(numero)}|{patron_de(conocidos - hojas | abreviados)})"
+    # Solo los que la nota escribe: los demás no pueden salir en sus líneas, y un patrón con miles tarda segundos.
+    escrito = "\n".join([texto, *cerebro.valores(campos)])
+    escritos = {titulo for titulo in conocidos - hojas if titulo in escrito} | abreviados
+    lugar = f"(?:{lista_de_paginas(numero)}|{patron_de(escritos)})"
     return textos, re.compile(rf"{SIN_DATO.pattern}|\({lugar}(?:(?:[,;]| y)\s*{lugar})*\)")
 
 
