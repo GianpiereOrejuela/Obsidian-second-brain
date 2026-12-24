@@ -227,6 +227,50 @@ recortada.
 raíces. Un borrador público que cita una fuente privada no se comprueba: no se manda nada. El registro dice en `borrador` la ruta
 real del que miró, y `aprobar --verificada` exige que sea ese.
 
+**Qué documentación recibe.** De un borrador público, solo la de direcciones que serían públicas según la
+[tabla de destinos](#el-destino-de-una-fuente): la de `contrastado` y las de `--doc`. Si una sería privada (nube compartida,
+usuario, firma o clave en la dirección, una red no pública en algún salto, o un texto con algo de tu lista privada o una clave),
+sale con 2 y no manda nada. De un borrador privado vale cualquier dirección `https`.
+
+## Leer un documento o una página
+
+`leer.py <archivo o https://…>` convierte un documento (PDF, Word `.docx`, Markdown, texto o HTML) o una página web en texto con
+lugares citables, dentro de tus [datos locales](#datos-locales). **Todavía no se estudian ni se citan**: `destilar.py` sale con 2
+ante uno. Nunca imprime lo que dice el documento: da el id, el tipo, cuánto leyó, el destino, por qué y cómo cambiarlo.
+
+**Id.** De un archivo, `doc-<nombre>-<6 primeros de la huella SHA-256 del contenido>`; de una página,
+`web-<nombre>-<6 primeros de la huella de la dirección sin lo que va tras #>`. `<nombre>` son como mucho 40 caracteres en
+minúsculas, números y guiones, del nombre del archivo o del título de la página. Siempre pasa de 11 caracteres: no se confunde
+con un id de video. Leer otra vez lo mismo no repite el trabajo: para rehacerlo, borra `trabajo/<id>/` (el destino se conserva).
+
+**`texto.md`** lleva un párrafo por línea, con su lugar delante:
+
+| Lugar | Cuándo |
+|---|---|
+| `[p. 12]` | PDF: la página del archivo, no la impresa |
+| `[§ Título]` | bajo un título; si el mismo título se repite, `[§ Título (2)]` |
+| `[párr. 14]` | sin título encima: el número de párrafo |
+
+Los títulos van además en su propia línea, como `#` a `######`. En un PDF salen de sus marcadores, y una palabra partida a fin de
+línea se une. En Word, del estilo de título o del nivel de esquema, con listas y tablas en orden de lectura. De HTML solo entra el
+texto visible. Los lugares no cuentan como palabras al buscar copias: no parten una frase.
+
+**Lo que no se lee.** Sale con 2, dice por qué y no guarda nada si el archivo está cifrado, roto, vacío o es de otro tipo, o si
+un PDF parece escaneado: menos de la mitad de sus páginas tienen 40 letras o más (no hay OCR). No se siguen enlaces ni se inicia
+sesión.
+
+**Límites.** Un archivo, 50 MB; un PDF, además, 1.000 páginas, y se abre en otro proceso con tiempo y memoria acotados; un
+`.docx`, 50 MB ya descomprimido y sin declaraciones `DTD`, así que sin entidades externas. Una página se baja con 60 segundos y
+5 MB como mucho (50 MB si es un PDF).
+
+**Lo que guarda** en `trabajo/<id>/`:
+
+- `texto.md`;
+- `ficha.json`: `title`, `autor` (o el sitio; si no se sabe, no va), `fecha` si consta, `consultado`, y `url` (la final) o
+  `archivo` (solo el nombre, nunca la ruta);
+- `documento.json`, el último: `tipo`, `paginas` o `apartados`, `caracteres`, `huella` del original, el destino decidido con su
+  motivo y `terminado`. Sin él, la lectura no terminó.
+
 ## Cómo se aprueba
 
 Hay dos formas, y se pide exactamente una:
@@ -272,10 +316,30 @@ borrador no puede estar en las dos raíces. Las fichas sí se repiten: cada raí
 
 ### Qué es privado y qué no se mezcla
 
-`trabajo/<id>/destino` dice `publico` o `privado`. Sin ese archivo, un id de video es público y cualquier otro, privado; con otro
-contenido, privado. Una nota pública no puede citar una fuente privada, enlazar una nota privada ni usar una ficha que solo está en
-la raíz privada. Una privada sí puede enlazar notas públicas, y `quitar` una pública que una privada enlaza se niega.
+`destinos/<id>`, en la carpeta de datos, dice `publico` o `privado`. Está fuera de `trabajo/<id>/` para que borrar lo extraído no
+convierta en público algo privado. Sin ese archivo, un id de video es público y cualquier otro, privado; con otro contenido, o si
+no se puede leer, privado. Una nota pública no puede citar una fuente privada, enlazar una nota privada ni usar una ficha que solo
+está en la raíz privada. Una privada sí puede enlazar notas públicas, y `quitar` una pública que una privada enlaza se niega.
 `destilar.py` todavía no estudia fuentes privadas: sale con 2 antes de leerlas.
+
+### El destino de una fuente
+
+`leer.py` lo decide al leer y lo escribe antes que el texto. Si ya había uno, no lo cambia.
+
+| Qué | Destino |
+|---|---|
+| Un archivo de este equipo | privado, siempre |
+| Una dirección `https` cuya dirección final, tras las redirecciones, es de un servidor público, sin firma ni clave, y cuyo texto no trae nada de `privadas.txt` ni claves | publico |
+| Nube compartida (Google Drive y Docs, Dropbox, OneDrive, SharePoint, Notion, iCloud, WeTransfer), dirección con usuario, firma o clave, o que en algún salto resuelve a una red no pública | privado, por duda |
+
+La dirección se mira en cada salto. Cuenta como firma o clave un parámetro (también tras `#`) cuyo nombre sea de firma, clave,
+testigo, sesión o contraseña, un valor largo que mezcla letras y cifras, o una clave conocida en cualquier parte. Lo que no se
+pueda comprobar (un nombre que no se resuelve, `privadas.txt` sin leer) deja `privado`. La misma página leída de nuevo, aunque
+haya cambiado de título, sigue privada si lo era.
+
+`cerebro.py destino <id>` dice el destino, y con `publico` o `privado` lo cambia. A `publico` se niega, sin repetir lo hallado, si
+el texto extraído o su ficha traen algo de `privadas.txt`, una clave o un correo, o si no hay texto que revisar. Si alguna nota o
+borrador privado cita esa fuente, avisa de cuáles seguirán siendo privados. Un id que no existe se rechaza.
 
 ### Reglas dentro de la raíz privada
 
@@ -295,7 +359,9 @@ Mira cada commit que sube, aunque uno posterior lo borre, y sus avisos no repite
 - un tramo de 8 palabras seguidas de una nota o un borrador privado, de su historial, o del texto de una fuente privada
   (`trabajo/<id>/transcript.md`, `texto.md`, su ficha y cada texto de sus listas `ideas/<id>/*.json`, aunque de ella ya solo quede
   esa carpeta). Se compara el cuerpo y cada texto de la cabecera por separado, sin URL ni nombres de campo: dos notas que citan la
-  misma página no son una copia. Un tramo que ya está en una rama remota conocida no cuenta: ya era público;
+  misma página no son una copia. Tampoco cuentan los lugares del principio de línea (`[p. 12]`, `[§ Título]`, `[párr. 14]`): una
+  frase que en `texto.md` cruza de página se sigue viendo entera. Un tramo que ya está en una rama remota conocida no cuenta: ya
+  era público;
 - un correo en `conocimientos/`, `fuentes/` o `INDICE.md`;
 - una raíz privada que falte o no valga, o algo privado que no se pueda leer o no tenga la forma esperada.
 
@@ -351,7 +417,8 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
 - `privado/`: la raíz de las [notas privadas](#notas-privadas), con su propio git sin remoto.
 - `trabajo/<id>/transcript.md`: la transcripción del video. Después de la línea `## Transcript` van párrafos `[MM:SS] texto` o
   `[H:MM:SS] texto`, con títulos de capítulo `### …` entre medias. **Sin la transcripción de un video citado, la nota no se aprueba.**
-- `trabajo/<id>/destino`: opcional, `publico` o `privado` ([qué es privado](#qué-es-privado-y-qué-no-se-mezcla)).
+- `trabajo/<id>/texto.md`, `ficha.json` y `documento.json`: lo que deja [`leer.py`](#leer-un-documento-o-una-página).
+- `destinos/<id>`: opcional, `publico` o `privado` ([el destino de una fuente](#el-destino-de-una-fuente)).
 - `verificaciones/<slug>.json`: lo que dejó `verificar.py`: huella SHA-256 del borrador, `borrador` (su ruta real), fecha, URL de
   los documentos, recuento, número de avisos, si había órdenes para una IA y `apartados`: `{URL: [leídos, total]}`, solo de las
   páginas recortadas; sin ninguna, `{}`.
@@ -369,6 +436,8 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
 Las órdenes sobre notas son las mismas para las [privadas](#notas-privadas), y todas necesitan la raíz privada.
 
 ```bash
+uv run scripts/leer.py <archivo o https://…>          # deja el texto con sus lugares en trabajo/<id>/; no lo imprime
+uv run scripts/cerebro.py destino <id> [publico|privado]   # dice o cambia adónde pueden ir las notas de esa fuente
 uv run scripts/destilar.py --rescatar N -- <id>       # borrador con la idea N de la última lista de ese video; no gasta
 uv run scripts/cerebro.py validar <slug>              # revisa un borrador
 uv run scripts/cerebro.py validar                     # revisa todo lo publicado y el índice
