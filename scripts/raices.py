@@ -13,6 +13,8 @@ from typing import NamedTuple
 
 PREPARAR = "ejecuta bash scripts/preparar.sh"
 ID_VIDEO = r"[A-Za-z0-9_-]{11}"
+# El de un documento o una página, como lo compone `leer.py`. Siempre pasa de 11 caracteres: no se confunde con el de un video.
+ID_DOCUMENTO = r"(?:doc|web)-(?:[a-z0-9]+-)+[0-9a-f]{6}"
 # Adónde pueden ir las notas que salen de una fuente.
 PUBLICO, PRIVADO = "publico", "privado"
 
@@ -41,18 +43,38 @@ def ruta_de_destino(fuente):
     return carpeta_de_datos() / "destinos" / fuente
 
 
-def destino_de(fuente):
-    """Lo que dice `destinos/<id>`. Sin ese archivo, un video es público y cualquier otra fuente, privada."""
+def destino_de(fuente, repo=None):
+    """Lo que dice `destinos/<id>`, que manda siempre que esté.
+
+    Sin ese archivo, un video es público; un documento o una página, solo si la ficha que tiene en `repo`, el público, ya
+    se publicó: quien lo clona no trae la carpeta de datos. Cualquier otra fuente es privada.
+    """
     ruta = ruta_de_destino(fuente)
     try:
         texto = ruta.read_bytes().decode("utf-8-sig")
     except FileNotFoundError:
         # Un enlace roto, del archivo o de la carpeta, no es «sin archivo»: alguien quiso decir algo y no se sabe qué.
         roto = ruta.is_symlink() or (ruta.parent.is_symlink() and not ruta.parent.is_dir())
-        return PUBLICO if re.fullmatch(ID_VIDEO, fuente) and not roto else PRIVADO
+        publica = re.fullmatch(ID_VIDEO, fuente) or (re.fullmatch(ID_DOCUMENTO, fuente) and ficha_publicada(repo, fuente))
+        return PUBLICO if publica and not roto else PRIVADO
     except (OSError, UnicodeDecodeError):
         return PRIVADO
     return PUBLICO if texto.strip() == PUBLICO else PRIVADO
+
+
+def ficha_publicada(repo, fuente):
+    """Si la ficha de esa fuente está en algún commit de una rama remota conocida. Si no se puede comprobar, no.
+
+    Uno que todavía no se ha subido no prueba nada: podría ser justo el que la deja salir.
+    """
+    if repo is None:
+        return False
+    try:
+        # Sin `--full-history`, git omite lo que se añadió y se quitó dentro de una rama ya fusionada.
+        opciones = ("--max-count=1", "--full-history", "--remotes")
+        return bool(git(raiz_publica(repo), "rev-list", *opciones, "--", f"fuentes/{fuente}.md"))
+    except Rechazo:
+        return False
 
 
 @functools.cache
@@ -201,7 +223,7 @@ def _reunir(privada):
     # Con punto delante, los temporales de una escritura a medias: no son fuentes.
     decididas = {ruta.name for ruta in destinos.iterdir() if ruta.name[0] != "."} if destinos.exists() else set()
     for fuente in sorted(_carpetas(trabajo) | _carpetas(ideas) | decididas | set(fichas)):
-        if destino_de(fuente) != PRIVADO:
+        if destino_de(fuente, privada.repo) != PRIVADO:
             continue
         nombres.add(fuente)
         textos += fichas.get(fuente, []) + _textos_de_ideas(ideas / fuente)

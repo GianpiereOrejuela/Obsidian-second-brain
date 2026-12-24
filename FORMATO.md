@@ -5,7 +5,8 @@ Una nota es un archivo Markdown en `conocimientos/` que explica **una sola técn
 
 ## Nombre del archivo
 
-El nombre es el *slug*: minúsculas, números y guiones (`[a-z0-9]+(-[a-z0-9]+)*`), más `.md`.
+El nombre es el *slug*: minúsculas, números y guiones (`[a-z0-9]+(-[a-z0-9]+)*`), más `.md`. El de una nota no puede tener la forma
+del [id de un documento](#leer-un-documento-o-una-página): `doc-…` o `web-…` acabado en 6 cifras hexadecimales.
 
 ## Cabecera
 
@@ -23,13 +24,33 @@ Los campos van en este orden. Los enlaces `[[…]]` van siempre entre comillas.
 | `requiere` | lista de `"[[slug]]"`; puede ir vacía |
 | `complementa` | lista de `"[[slug]]"`; puede ir vacía |
 | `alternativa_a` | lista de `"[[slug]]"`; puede ir vacía |
-| `fuentes` | lista de `"[[<id-video>\|MM:SS]]"` o `"[[<id-video>\|H:MM:SS]]"`: enlaza la ficha y muestra el minuto |
+| `fuentes` | lista de citas, de videos, de [documentos o páginas](#citar-un-documento-o-una-página) o de ambos: enlazan la ficha y muestran el minuto o el lugar |
 | `respaldo` | `oficial`, `corroborado` o `solo-fuente` |
 | `contrastado` | una URL `https://` o `solo-fuente` |
 | `aprobado` | fecha; la pone `cerebro.py` |
 | `revisar` | fecha; la pone `cerebro.py` (seis meses después, salvo que el borrador ya traiga una, como la [corta](#qué-se-guarda-de-un-video)) |
 
-No hay más campos. El id de un video son 11 caracteres (`[A-Za-z0-9_-]`) y puede empezar por `-`.
+No hay más campos. El id de un video son 11 caracteres (`[A-Za-z0-9_-]`) y puede empezar por `-`; el de un documento o una página
+es el que da [`leer.py`](#leer-un-documento-o-una-página), siempre más largo. La cita de un video es `"[[<id-video>|MM:SS]]"` o
+`"[[<id-video>|H:MM:SS]]"`.
+
+### Citar un documento o una página
+
+La cita lleva el id y, tras la primera barra, el lugar:
+
+| Cita | Lugar |
+|---|---|
+| `"[[<id>\|p. 12]]"` | la página de un PDF |
+| `"[[<id>\|§ Título]]"` | un apartado; si el título se repite, `§ Título (2)` |
+| `"[[<id>\|párr. 14]]"` | el número de un párrafo |
+
+Un video solo admite minutos y un documento, nunca. El título puede llevar `|`, `#`, paréntesis o acentos: el id acaba en la
+primera barra.
+
+**El lugar tiene que existir:** se escribe tal cual encabeza un párrafo de `trabajo/<id>/texto.md`, de una lectura terminada.
+`validar`, `mostrar`, `aprobar` y `clasificar` rechazan uno que no está, y el motivo dice el lugar y el id, salvo que sean
+privados. Sin ese texto, por ejemplo en otra copia del repo, un borrador no se aprueba; en lo ya publicado, `validar` avisa de
+que no comprobó la copia ni los lugares, sin fallar.
 
 ## Qué respalda una nota
 
@@ -44,13 +65,14 @@ No hay más campos. El id de un video son 11 caracteres (`[A-Za-z0-9_-]`) y pued
 Van juntos: `respaldo: solo-fuente` si y solo si `contrastado: solo-fuente`. Subir la confianza de una nota publicada pide volver a
 pasarla por borrador, comprobación y `aprobar`; `clasificar` no toca ninguno de los dos.
 
-Una nota `solo-fuente` atribuye lo que cuenta: su primer párrafo, la idea, dice «según» y el `canal` de una de las fichas que
-cita, con cuatro palabras en medio como mucho: «según Canal Inventado», «según el canal Canal Inventado», «según explica Canal
+Una nota `solo-fuente` atribuye lo que cuenta: su primer párrafo, la idea, dice «según» y el nombre de una de las fuentes que
+cita, con cuatro palabras en medio como mucho. El nombre de un video es el `canal` de su ficha; el de un documento o una página,
+el `autor` de la suya o, si no lo tiene, su `title`. Por ejemplo: «según Canal Inventado», «según el canal Canal Inventado», «según explica Canal
 Inventado». Entre «según» y el canal no puede haber punto, coma ni otro signo que corte la frase. Si falta, `validar` y `aprobar`
 la rechazan, también al revisar lo publicado.
 
 El nombre va entero y con sus signos, tal como está en la ficha: con `canal: C++` vale «según C++» y no «según C». No importan
-mayúsculas, acentos ni espacios repetidos. Si el canal lleva un lema, basta la forma corta: lo que va antes del primer separador
+mayúsculas, acentos ni espacios repetidos. Si el nombre lleva un lema, basta la forma corta: lo que va antes del primer separador
 con espacios a los lados (` | `, ` - `, ` – `, ` — ` o ` · `), si tiene al menos tres letras o cifras. De «Ana Inventada | Recetas y
 Trucos» vale «según Ana Inventada» y no «según Ana»; un guion sin espacios («Auto-Ayuda») no separa nada.
 
@@ -186,7 +208,35 @@ url: https://example.com/video
 
 Al aprobar, la ficha pasa a `fuentes/<id>.md`. La lista de notas que salieron del video la escribe `cerebro.py`.
 
+## Ficha de un documento o de una página
+
+Va en el mismo sitio y sigue las mismas reglas que la de un video, con otros campos:
+
+| Campo | Valor |
+|---|---|
+| `title` | texto en una línea |
+| `autor` | opcional: quién lo firma, o el sitio |
+| `fecha` | opcional: la del documento |
+| `consultado` | fecha en que se leyó |
+| `url` | solo `web-…`: su dirección `https://` |
+| `archivo` | solo `doc-…`: el nombre del archivo, sin `/` ni `\` |
+
+La forma del id decide la ficha: un `doc-…` lleva `archivo` y un `web-…`, `url`, nunca los dos. Los valores salen de
+`trabajo/<id>/ficha.json`; la ficha del borrador se escribe a mano.
+
+```yaml
+---
+title: Manual inventado de esperas
+autor: Taller Inventado
+consultado: 2026-01-03
+url: https://example.com/manual
+---
+```
+
 ## Cómo se comprueba un borrador
+
+Ante un borrador que cita un documento o una página, `verificar.py` sale con 2 antes de bajar o mandar nada: todavía no se
+comprueba contra un documento. Esa nota se publica [leída](#cómo-se-aprueba).
 
 `verificar.py` hace una o dos consultas, porque mandar entera una página larga cuesta mucho y casi nada de ella toca a la nota:
 
@@ -237,8 +287,8 @@ nombra solo el servidor: la dirección entera puede llevar una firma.
 ## Leer un documento o una página
 
 `leer.py <archivo o https://…>` convierte un documento (PDF, Word `.docx`, Markdown, texto o HTML) o una página web en texto con
-lugares citables, dentro de tus [datos locales](#datos-locales). **Todavía no se estudian ni se citan**: `destilar.py` sale con 2
-ante uno. Nunca imprime lo que dice el documento: da el id, el tipo, cuánto leyó, el destino, por qué y cómo cambiarlo.
+lugares citables, dentro de tus [datos locales](#datos-locales). Una nota puede [citarlos](#citar-un-documento-o-una-página).
+**Todavía no se estudian**: `destilar.py` sale con 2 ante uno. Nunca imprime lo que dice el documento: da el id, el tipo, cuánto leyó, el destino, por qué y cómo cambiarlo.
 
 **Id.** De un archivo, `doc-<nombre>-<6 primeros de la huella SHA-256 del contenido>`; de una página,
 `web-<nombre>-<6 primeros de la huella de la dirección sin lo que va tras #>`. `<nombre>` son como mucho 40 caracteres en
@@ -327,9 +377,11 @@ borrador no puede estar en las dos raíces. Las fichas sí se repiten: cada raí
 ### Qué es privado y qué no se mezcla
 
 `destinos/<id>`, en la carpeta de datos, dice `publico` o `privado`. Está fuera de `trabajo/<id>/` para que borrar lo extraído no
-convierta en público algo privado. Sin ese archivo, un id de video es público y cualquier otro, privado; con otro contenido, o si
-no se puede leer, privado. Una nota pública no puede citar una fuente privada, enlazar una nota privada ni usar una ficha que solo
-está en la raíz privada. Una privada sí puede enlazar notas públicas, y `quitar` una pública que una privada enlaza se niega.
+convierta en público algo privado. Sin ese archivo, un id de video es público; el de un documento o una página, solo si su ficha
+ya se publicó, y cualquier otro, privado. Publicada quiere decir que está en algún commit de una rama remota conocida: así quien
+clona el repo puede validar lo que trae. Un commit que todavía no se ha subido no prueba nada, y si no se puede comprobar, privado.
+Con archivo manda el archivo: con otro contenido, o si no se puede leer, privado. Una nota pública no puede citar una fuente
+privada, enlazar una nota privada ni usar una ficha que solo está en la raíz privada. Una privada sí puede enlazar notas públicas, y `quitar` una pública que una privada enlaza se niega.
 `destilar.py` todavía no estudia fuentes privadas: sale con 2 antes de leerlas.
 
 ### El destino de una fuente
@@ -381,6 +433,8 @@ Mira cada commit que sube, aunque uno posterior lo borre, y sus avisos no repite
 - el nombre de una nota o un borrador privado, o el id de una fuente privada, como palabra entera (con letras, cifras, `_` o `-`
   pegados no cuenta), en contenido, rutas, mensajes, autores, ramas o etiquetas. Cuentan los de hoy y los de todo el historial del
   git privado, aunque la nota ya se haya retirado;
+- la ficha de un documento o una página de destino privado, o una nota que los cita, aunque de ellos no quede nada en la carpeta
+  de datos;
 - un tramo de 8 palabras seguidas de una nota o un borrador privado, de su historial, o del texto de una fuente privada
   (`trabajo/<id>/transcript.md`, `texto.md`, su ficha y cada texto de sus listas `ideas/<id>/*.json`, aunque de ella ya solo quede
   esa carpeta). Se compara el cuerpo y cada texto de la cabecera por separado, sin URL ni nombres de campo: dos notas que citan la
@@ -392,6 +446,10 @@ Mira cada commit que sube, aunque uno posterior lo borre, y sus avisos no repite
 
 De un enlace `[[…]]` solo se ignora el destino, y solo si es el nombre de una nota o el id de una fuente: enlazar la misma nota o
 citar el mismo video no es copiar. Lo que va tras `#` o tras `|`, y cualquier otro destino, es texto y se compara.
+
+El título de un apartado de una página pública tampoco es privado: si una nota privada la cita en `fuentes`, esa cita no cuenta
+como texto privado. Cuenta si el documento es privado, si falta su texto o si el lugar no está en él, y también si la misma cita
+se repite en otro campo o en el cuerpo.
 
 Nombres, claves, correos y tu lista privada se buscan en el archivo tal como está escrito y, además, en cada texto ya interpretado
 de su cabecera YAML, sea nombre de campo o valor, de cualquier tipo y aunque el campo se repita: ahí un escape (`"\x74arifa"`) se lee
@@ -414,8 +472,9 @@ mensaje de commit: así se ve antes de tener un commit que rehacer.
 
 - falta un campo, está vacío (salvo los tres de relación) o su valor no es el permitido, o el YAML no es válido;
 - `respaldo` y `contrastado` no concuerdan, o `CATALOGO.md` falta o no trae áreas;
-- una nota `solo-fuente` no dice en su primer párrafo «según» y el canal de una de sus fichas;
-- el slug, un tema o un id de video están mal formados;
+- una nota `solo-fuente` no dice en su primer párrafo «según» y el nombre de una de sus fuentes;
+- el slug, un tema o el id de una fuente están mal formados, o el nombre de la nota tiene la forma del id de un documento;
+- cita un lugar que no está en el texto de su documento, o falta ese texto y es un borrador;
 - un `[[…]]`, en la cabecera o en el cuerpo, no lleva a una nota aprobada o a una ficha (tampoco vale un borrador). Dentro de un
   bloque de código (entre ```` ``` ```` o `~~~`) o de código en línea no es un enlace, como en Obsidian. El código por sangría no se
   reconoce: un `[[…]]` ahí se rechaza como enlace roto;
@@ -426,7 +485,9 @@ mensaje de commit: así se ve antes de tener un commit que rehacer.
 - contiene un correo, una clave (PEM, AWS, GitHub, OpenAI, Anthropic, Slack, Google, JWT) o una ruta de `/home/` con un nombre
   real (`usuario`, `user`, `username` y `node` sí valen);
 - contiene una palabra de tu lista privada (no importan mayúsculas, acentos ni saltos de línea, tampoco dentro del código);
-- copia 12 o más palabras seguidas de la transcripción de uno de sus videos;
+- copia 12 o más palabras seguidas de la transcripción de uno de sus videos, o del texto de uno de sus documentos o páginas. De
+  este se miran los párrafos, también el que sigue en otra página, sin sus líneas de título: citar en `fuentes` un apartado de
+  título largo no es copiar. Repetir esa cita en otro campo o en el cuerpo, sí;
 - hay un enlace simbólico en `borradores/`, `conocimientos/` o `fuentes/`;
 - nombra algo privado o copia 8 palabras seguidas de algo privado, o cita una fuente privada ([notas privadas](#notas-privadas)).
 
@@ -442,7 +503,8 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
 - `privado/`: la raíz de las [notas privadas](#notas-privadas), con su propio git sin remoto.
 - `trabajo/<id>/transcript.md`: la transcripción del video. Después de la línea `## Transcript` van párrafos `[MM:SS] texto` o
   `[H:MM:SS] texto`, con títulos de capítulo `### …` entre medias. **Sin la transcripción de un video citado, la nota no se aprueba.**
-- `trabajo/<id>/texto.md`, `ficha.json` y `documento.json`: lo que deja [`leer.py`](#leer-un-documento-o-una-página).
+- `trabajo/<id>/texto.md`, `ficha.json` y `documento.json`: lo que deja [`leer.py`](#leer-un-documento-o-una-página). **Sin el
+  texto de un documento citado, la nota no se aprueba.**
 - `destinos/<id>`: opcional, `publico` o `privado` ([el destino de una fuente](#el-destino-de-una-fuente)).
 - `verificaciones/<slug>.json`: lo que dejó `verificar.py`: huella SHA-256 del borrador, `borrador` (su ruta real), fecha, URL de
   los documentos, recuento, número de avisos, si había órdenes para una IA y `apartados`: `{URL: [leídos, total]}`, solo de las

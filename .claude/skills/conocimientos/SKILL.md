@@ -34,9 +34,9 @@ Nada: parte de la tarea que ya tienes. Si la persona pregunta qué sabe de un te
    `requiere`, avisa de que a esa le falta su requisito.
 6. Avisa junto a la cita si la fecha de `revisar` ya pasó (puede estar vencida). Si `respaldo` es `solo-fuente`, di
    «solo lo dice <canal>», con el `canal` de su ficha (basta sin su lema), y no la presentes como un hecho: nadie la comparó
-   con nada.
-7. Aplica lo que sirva y cita cada nota usada: su título, `[[slug]]`, «privada» si lo es y el minuto de la fuente, que está en
-   `fuentes`.
+   con nada. Si es un documento o una página, en lugar del canal va el `autor` de su ficha o, si no lo tiene, su `title`.
+7. Aplica lo que sirva y cita cada nota usada: su título, `[[slug]]`, «privada» si lo es y el minuto, la página o la sección de
+   la fuente, que están en `fuentes`.
 8. Si repartes el trabajo a otro agente, pásale el extracto que aplica con la nota citada, no la carpeta entera.
 
 ## Herramientas
@@ -47,7 +47,7 @@ Solo lectura, siempre dentro de `<RAIZ>`; las notas privadas tienen los mismos a
 |---|---|
 | `INDICE.md` | Cada nota aprobada, por área, con su tipo, sus temas, para qué y cuándo usarla |
 | `conocimientos/<slug>.md` | La nota. Sus campos están en `FORMATO.md` |
-| `fuentes/<id>.md` | De qué video salió |
+| `fuentes/<id>.md` | De qué video, documento o página salió |
 
 ## Salida
 

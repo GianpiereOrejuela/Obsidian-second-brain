@@ -448,6 +448,8 @@ def verificar(slug, docs, tope, entera=False):
     campos = cerebro.leer_cabecera(texto)[0]
     if campos is None or cerebro.revisar_nota(campos, cerebro.Terminos(), borrador=True):
         raise Fallo(f"el borrador no cumple el formato: ejecuta antes cerebro.py validar {slug}")
+    if cerebro.fuentes_citadas(campos) - cerebro.videos_citados(campos):
+        raise Fallo(f"{raiz.prefijo}borradores/{slug}.md: cita un documento: todavía no se comprueba contra un documento")
     if motivos := cerebro.revisar_fuentes(raiz, cerebro.videos_citados(campos)):
         raise Fallo(f"{raiz.prefijo}borradores/{slug}.md: {motivos[0]}")
 
