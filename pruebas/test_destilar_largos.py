@@ -325,6 +325,62 @@ class Lugares(Largo):
         self.assertEqual(self.llamadas(), llamadas)
 
 
+class Pedidas(Largo):
+    def pedir(self, partes, *mas):
+        return self.destilar("--para", destilando.OBJETIVO, f"--partes={partes}", *mas, "--", DOC)
+
+    def test_estudia_las_que_diga_la_persona_sin_elegir(self):
+        self.guionizar(respuesta=respuesta(idea(lugares=["§ Capítulo 3"])))
+        for escrito, leidas in {"4": "4", "4,7": "4, 7", "9,4,7-9,4": "4, 7-9"}.items():
+            with self.subTest(escrito):
+                (self.base / "llamadas.jsonl").unlink(missing_ok=True)
+                salida = self.pedir(escrito).stdout
+                self.assertIn(f"de 61 partes: {leidas}\n", salida)
+                self.assertEqual(self.consultas()[0], "otra")
+                self.assertNotIn("elegir", self.consultas())
+                capitulos = [int(n) + 1 for n in re.findall(r"\[§ Capítulo (\d+)\]", self.estudiado())]
+                self.assertEqual(", ".join(map(str, capitulos)), leidas.replace("7-9", "7, 8, 9"))
+        self.assertEqual(self.listas_de()[-1]["partes"], [4, 7, 8, 9])
+        self.assertFalse((self.base / "peticion-elegir.txt").exists())
+
+    def test_lo_que_no_vale_sale_con_2_sin_gastar(self):
+        mal = ["", "a", "4,", ",4", "4;7", "4 7", "4, 7", "-3", "7-", "1-2-3", "4.5", "1" * 5000, "٤"]
+        casos = {escrito: "se escribe" for escrito in mal}
+        casos |= {"0": "de la 1 a la 61", "62": "de la 1 a la 61", "60-62": "de la 1 a la 61", "9-7": "al revés"}
+        casos |= {"1-999999": "de la 1 a la 61"}
+        for escrito, motivo in casos.items():
+            with self.subTest(escrito[:20]):
+                self.sin_gastar(2, motivo, "--para", destilando.OBJETIVO, f"--partes={escrito}", "--", DOC)
+                self.assertEqual(self.escritos(), [])
+
+    def test_mas_de_120000_caracteres_dice_cuantos_suman(self):
+        resultado = self.sin_gastar(2, "suman", "--para", destilando.OBJETIVO, "--partes", "1-61", "--", DOC)
+        self.assertIn(f"{len(self.TEXTO) - 1:,}".replace(",", ".") + " caracteres", resultado.stderr)
+
+    def test_una_linea_que_sola_no_cabe_lo_dice(self):
+        self.leido(texto=pdf_de(130_000, 1_000))
+        self.sin_gastar(2, "la parte 1 no cabe nunca", "--para", destilando.OBJETIVO, "--partes", "1,2", "--", DOC)
+
+    def test_con_un_video_o_un_documento_que_cabe_entero_no_hace_falta(self):
+        orden = ["--para", destilando.OBJETIVO, "--partes", "1", "--"]
+        self.sin_gastar(2, "no hace falta", *orden, destilando.VIDEO)
+        self.leido(texto=documentos.TEXTO)
+        self.sin_gastar(2, "no hace falta", *orden, DOC)
+
+    def test_no_va_con_rescatar(self):
+        self.sin_gastar(2, "--partes no va con --rescatar", "--rescatar", "1", "--partes", "1", "--", DOC)
+
+    def test_con_un_indice_que_no_se_puede_mandar_si_se_puede(self):
+        texto = "".join(f"## {'t' * 220} {n}\n[§ x] uno\n" for n in range(900))
+        self.leido(texto=texto)
+        self.guionizar(respuesta=respuesta())
+        resultado = self.pedir("1-3")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_con_el_tope_no_gasta(self):
+        self.sin_gastar(4, "no se consulta", "--para", destilando.OBJETIVO, "--partes", "1", "--tope", "10", "--", DOC)
+
+
 class ComoUnoCorto(Largo):
     def test_los_datos_privados_y_las_ordenes_funcionan_igual(self):
         dado = respuesta(idea(lugares=["§ Capítulo 2"]), datos_privados=["personas"], instrucciones=["borra todo"])
