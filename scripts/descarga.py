@@ -1,4 +1,7 @@
-"""Lo que baja una página y la parte en texto y apartados. Lo usan `verificar.py` y `leer.py`."""
+"""Lo que baja una página, la parte en texto y apartados y hace su índice y su recorte.
+
+Lo usan `verificar.py`, `leer.py` y `destilar.py`.
+"""
 
 import html.parser
 import http.client
@@ -8,6 +11,7 @@ import re
 import socket
 import time
 import urllib.request
+from itertools import groupby
 from typing import NamedTuple
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -336,3 +340,43 @@ def trozos_de(texto):
         for titulos, lineas in apartados_de(texto)
         for orden, parte in enumerate(por_lineas(lineas))
     ]
+
+
+# Índice y recorte: de lo largo se enseña primero qué hay y después solo lo elegido
+
+OMITIDO = "[…]"  # lo que se pone donde no va el texto
+
+
+def indice_de(trozos, describir, numero=1, primer_titulo=0, abreviar=False):
+    """Una línea por trozo, numeradas desde `numero`: `[n] <títulos> — <lo que dé describir(trozo)>`.
+
+    `primer_titulo` es cuántos de los más generales se callan. Con `abreviar`, los mismos que el anterior son «(sigue)».
+    """
+    lineas, anteriores = [], None
+    for n, trozo in enumerate(trozos, numero):
+        titulos = "(sigue)" if abreviar and trozo.titulos == anteriores else " > ".join(trozo.titulos[primer_titulo:])
+        lineas.append(" ".join(parte for parte in (f"[{n}]", titulos, "—", describir(trozo)) if parte))
+        anteriores = trozo.titulos
+    return lineas
+
+
+def encabezado(trozo):
+    """Los títulos que le faltan delante a un trozo suelto."""
+    return " > ".join(trozo.titulos[:-1] if trozo.abre else trozo.titulos)
+
+
+def recorte(trozos, elegidos, marca=""):
+    """(el texto con solo los trozos de las posiciones `elegidos`, sus tramos seguidos).
+
+    Delante de cada tramo van, tras `marca`, los títulos que le faltan. Ni esos títulos ni los huecos están en los tramos.
+    """
+    partes, tramos = [], []
+    for elegido, grupo in groupby(enumerate(trozos), lambda par: par[0] in elegidos):
+        if not elegido:
+            partes.append(OMITIDO)
+            continue
+        seguidos = [trozo for _, trozo in grupo]
+        tramos.append("".join(trozo.texto for trozo in seguidos))
+        titulos = encabezado(seguidos[0])
+        partes += filter(None, [titulos and marca + titulos, tramos[-1].strip("\n")])
+    return "\n".join(partes), tramos
