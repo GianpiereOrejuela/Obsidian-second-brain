@@ -20,6 +20,7 @@ from unittest import mock
 from base import CUERPO, VIDEO, Cerebro, ficha, hoy, nota, nota_privada
 
 sys.path.insert(0, str(__import__("base").RAIZ / "scripts"))
+import descarga  # noqa: E402
 import extraer  # noqa: E402
 import verificar  # noqa: E402
 
@@ -50,6 +51,7 @@ CORRER = """import email.message, io, json, sys, urllib.error
 from pathlib import Path
 base = Path({base!r})
 sys.path.insert(0, {scripts!r})
+import descarga
 import verificar
 
 
@@ -60,14 +62,14 @@ class Pagina(io.BytesIO):
         self.headers["Content-Type"] = tipo
 
 
-def abrir(url):
+def abrir(url, saltos):
     paginas = json.loads((base / "paginas.json").read_text(encoding="utf-8"))
     if url not in paginas:
         raise urllib.error.URLError("sin red")
     return Pagina(*paginas[url])
 
 
-verificar.abrir = abrir
+descarga.abrir = abrir
 verificar.main()
 """
 
@@ -422,7 +424,7 @@ class Documentos(Verificar):
         casos = {
             "casi vacía": ("text/html", "<html><body><div id=app></div><script>cargar()</script></body></html>"),
             "no es texto ni HTML": ("application/pdf", TEXTO_DOC),
-            "pesa demasiado": ("text/plain", "palabra " * (verificar.TOPE_DESCARGA // 8 + 1)),
+            "pesa demasiado": ("text/plain", "palabra " * (descarga.TOPE_DESCARGA // 8 + 1)),
         }
         for motivo, pagina in casos.items():
             with self.subTest(motivo):
@@ -739,7 +741,7 @@ class Entera(Largas):
         pagina = f"<html><body><h1>Manual</h1><pre># nada</pre><p>{LARGA}</p></body></html>"
         for tipo, texto, entera in (
             ("text/markdown", LARGA, LARGA),
-            ("text/html", pagina, verificar.a_texto(pagina, titulos=False)),
+            ("text/html", pagina, descarga.a_texto(pagina, titulos=False)),
         ):
             with self.subTest(tipo):
                 self.paginas({DOC: (tipo, texto)})
@@ -853,8 +855,8 @@ class Falta(Verificar):
 
 class SoloHttps(unittest.TestCase):
     def redirigir(self, destino):
-        peticion = verificar.urllib.request.Request(DOC)
-        return verificar.Redireccion().redirect_request(peticion, None, 302, "Found", {}, destino)
+        peticion = urllib.request.Request(DOC)
+        return descarga.Redireccion().redirect_request(peticion, None, 302, "Found", {}, destino)
 
     def test_una_redireccion_fuera_de_https_se_corta(self):
         for destino in ("http://docs.example.com/a", "ftp://docs.example.com/a"):
@@ -865,7 +867,7 @@ class SoloHttps(unittest.TestCase):
         self.assertEqual(self.redirigir(OTRO_DOC).full_url, OTRO_DOC)
 
     def test_el_agente_de_usuario_es_generico(self):
-        self.assertNotIn("@", verificar.AGENTE)
+        self.assertNotIn("@", descarga.AGENTE)
 
 
 class Encargo(unittest.TestCase):
@@ -892,39 +894,40 @@ class Titulos(unittest.TestCase):
     PAGINA = "<h1>Uno</h1><p>texto</p><h2><a href='#d'>Dos</a>\n <code>tres</code></h2><h6><div>Seis</div></h6><p># nada</p>"
 
     def test_los_titulos_de_una_pagina_html_quedan_como_los_de_markdown(self):
-        self.assertEqual(verificar.a_texto(self.PAGINA), "# Uno\ntexto\n## Dos tres\n###### Seis\n# nada")
+        self.assertEqual(descarga.a_texto(self.PAGINA), "# Uno\ntexto\n## Dos tres\n###### Seis\n# nada")
 
     def test_sin_titulos_el_texto_es_el_de_siempre(self):
-        self.assertEqual(verificar.a_texto(self.PAGINA, titulos=False), "Uno\ntexto\nDos\ntres\nSeis\n# nada")
+        self.assertEqual(descarga.a_texto(self.PAGINA, titulos=False), "Uno\ntexto\nDos\ntres\nSeis\n# nada")
 
     def test_un_titulo_sin_cerrar_no_junta_el_resto_de_la_pagina(self):
-        self.assertEqual(verificar.a_texto("<h2>Uno<p>dos</p><p>tres\ncuatro</p>"), "## Uno\ndos\ntres\ncuatro")
+        self.assertEqual(descarga.a_texto("<h2>Uno<p>dos</p><p>tres\ncuatro</p>"), "## Uno\ndos\ntres\ncuatro")
 
     def test_un_ancla_invisible_delante_no_se_queda_con_el_titulo(self):
         pagina = '<h2><div><a href="#d">\u200b</a></div><span>\ufeffDos</span></h2><p>texto</p>'
-        self.assertEqual(verificar.a_texto(pagina), "## Dos\ntexto")
+        self.assertEqual(descarga.a_texto(pagina), "## Dos\ntexto")
 
     def test_un_titulo_con_miles_de_espacios_no_atasca(self):
         linea = "#" + " " * 200_000 + "x" + " " * 200_000 + "y\n"
         inicio = time.monotonic()
-        verificar.trozos_de(linea + "```" + " " * 200_000 + "x" + " " * 200_000 + "y\n")
+        descarga.trozos_de(linea + "```" + " " * 200_000 + "x" + " " * 200_000 + "y\n")
         self.assertLess(time.monotonic() - inicio, 2)
 
     def test_lo_que_va_en_pre_es_un_bloque_de_codigo(self):
-        texto = verificar.a_texto("<h1>Uno</h1><pre># un comentario\nimport algo</pre><h2>Dos</h2>")
+        texto = descarga.a_texto("<h1>Uno</h1><pre># un comentario\nimport algo</pre><h2>Dos</h2>")
         self.assertEqual(texto, "# Uno\n~~~~~\n# un comentario\nimport algo\n~~~~~\n## Dos")
-        self.assertEqual([trozo.titulos for trozo in verificar.trozos_de(texto)], [("Uno",), ("Uno", "Dos")])
+        self.assertEqual([trozo.titulos for trozo in descarga.trozos_de(texto)], [("Uno",), ("Uno", "Dos")])
 
 
 class Partir(unittest.TestCase):
     def partir(self, texto):
-        trozos = verificar.trozos_de(texto)
+        trozos = descarga.trozos_de(texto)
         self.assertEqual("".join(trozo.texto for trozo in trozos), texto, "se perdió o cambió texto")
         return trozos
 
     def test_los_numeros_son_los_medidos(self):
-        nombres = ("PAGINA_LARGA", "TROZO_MAXIMO", "APARTADOS_POR_LINEA", "NOMBRES_POR_APARTADO", "INICIO_APARTADO")
-        self.assertEqual([getattr(verificar, nombre) for nombre in nombres], [15_000, 3_000, 3, 6, 70])
+        nombres = ("PAGINA_LARGA", "APARTADOS_POR_LINEA", "NOMBRES_POR_APARTADO", "INICIO_APARTADO")
+        self.assertEqual([getattr(verificar, nombre) for nombre in nombres], [15_000, 3, 6, 70])
+        self.assertEqual(descarga.TROZO_MAXIMO, 3_000)
 
     def test_cada_trozo_sabe_sus_titulos_del_mas_general_al_suyo(self):
         texto = "antes del primero\n\n# A\nuno\n## B\ndos\n### C\ntres\n## D\ncuatro\n#no es título\n###### E\n# F\n"
@@ -955,11 +958,11 @@ class Partir(unittest.TestCase):
         self.assertGreater(len(trozos), 1)
         for trozo in trozos:
             self.assertEqual(trozo.titulos, ("Tabla",))
-            self.assertLessEqual(len(trozo.texto), verificar.TROZO_MAXIMO)
+            self.assertLessEqual(len(trozo.texto), descarga.TROZO_MAXIMO)
             self.assertTrue(trozo.texto.endswith("\n"), "cortó una línea")
 
     def test_tres_mil_justos_no_se_parten_y_uno_mas_si(self):
-        justo = "# A\n" + "b" * 1_000 + "\n" + "c" * (verificar.TROZO_MAXIMO - 1_005)
+        justo = "# A\n" + "b" * 1_000 + "\n" + "c" * (descarga.TROZO_MAXIMO - 1_005)
         self.assertEqual(len(self.partir(justo)), 1)
         self.assertEqual(len(self.partir(justo + "d")), 2)
 
@@ -1005,10 +1008,12 @@ class Peticion(unittest.TestCase):
             respuesta.msg = ""
             return respuesta
 
+        saltos = [DOC]
         with mock.patch.object(urllib.request.HTTPSHandler, "https_open", https_open):
-            verificar.abrir(DOC).close()
+            descarga.abrir(DOC, saltos).close()
         acepta = "text/markdown, text/plain;q=0.9, text/html;q=0.8, */*;q=0.1"
-        self.assertEqual(pedidas, [(url, acepta, verificar.AGENTE) for url in (DOC, OTRO_DOC)])
+        self.assertEqual(pedidas, [(url, acepta, descarga.AGENTE) for url in (DOC, OTRO_DOC)])
+        self.assertEqual(saltos, [DOC, OTRO_DOC])
 
 
 if __name__ == "__main__":
