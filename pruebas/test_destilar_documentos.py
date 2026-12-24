@@ -533,6 +533,12 @@ class NotasQueYaNoPuedenViajar(ConNotas):
         self.publicar("otra-cosa-publica", "Está en https://www.youtube.com/watch?v=otroVideo_1&t=9.")
         self.assertNotIn("otroVideo_1", self.se_niega())
 
+    def test_tambien_si_la_nota_se_llama_como_un_video_ahora_privado(self):
+        """El índice y las reglas mandan el nombre de cada nota, no solo lo que dice."""
+        (self.datos / "destinos" / "k3f9-x7q2ab").write_text("privado\n", encoding="utf-8")
+        self.publicar("k3f9-x7q2ab", "Cuerpo ajeno.")
+        self.assertNotIn("k3f9-x7q2ab", self.se_niega())
+
     def test_tambien_una_nota_privada_y_no_dice_cual(self):
         self.publicar_en_privada("turno-de-tarde", "Cuerpo privado.")
         self.publicar("otra-cosa-publica", "Se parece a `turno-de-tarde`.")

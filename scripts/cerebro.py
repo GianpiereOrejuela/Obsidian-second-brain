@@ -798,7 +798,7 @@ def exigir_sin_nada_privado(raiz, privada, enviadas):
         # También la cabecera ya interpretada, que es la que va en el índice; y un id desconocido, que no está entre los nombres.
         return nombra(texto, *valores(campos)) or revisar_fuentes(raiz, fuentes_nombradas(texto, campos))
 
-    halladas = [ruta for ruta, texto in sorted(enviadas.items()) if viaja_algo_privado(texto)]
+    halladas = [ruta for ruta, texto in sorted(enviadas.items()) if nombra(ruta.stem) or viaja_algo_privado(texto)]
     if not halladas:
         return
     publicadas = {slug: nota for slug, nota in leer_publicadas(raiz, Terminos())[0].items() if nota[0]}

@@ -343,6 +343,13 @@ class AntesDeGastar(Documentos):
                 self.no_se_manda("borradores/vecina.md")
                 vecina.unlink()
 
+    def test_ni_otro_del_tema_se_llama_como_un_video_ahora_privado(self):
+        self.destino("k3f9-x7q2ab", "privado\n")
+        self.con()
+        self.escribir("borradores/k3f9-x7q2ab.md", nota("Del tema.\n", atribuir=False))
+        self.no_se_manda()
+        self.assertNotIn("k3f9-x7q2ab", self.verificar().stderr)
+
     def test_el_propio_borrador_y_los_demas_salen_en_un_solo_aviso(self):
         self.destino(WEB, "privado\n")
         # Sin su texto extraído: el aviso va antes que «falta el texto», que diría su id.
