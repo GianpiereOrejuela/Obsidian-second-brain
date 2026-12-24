@@ -148,8 +148,8 @@ def revisar_tope(videos, previsto, tope):
     for video, lleva in llevados.items():
         if lleva + previsto > tope:
             raise Fallo(
-                f"no se consulta: el video {video} lleva {miles(lleva)} tokens en 24 horas y esta consulta prevé"
-                f" {miles(previsto)}: pasa del tope de {miles(tope)}. Para hacerla, repite la orden con"
+                f"no se consulta: el {cerebro.clase_de(video).que} {video} lleva {miles(lleva)} tokens en 24 horas y esta"
+                f" consulta prevé {miles(previsto)}: pasa del tope de {miles(tope)}. Para hacerla, repite la orden con"
                 f" --tope {max(llevados.values()) + previsto} o más",
                 SALIDA_TOPE,
             )

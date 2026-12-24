@@ -1359,18 +1359,14 @@ class FuentePrivada(Destilar):
         (self.datos / "destinos").mkdir(exist_ok=True)
         (self.datos / "destinos" / VIDEO).write_text(texto, encoding="utf-8")
 
-    def test_un_documento_todavia_no_se_estudia_sea_cual_sea_su_destino(self):
+    def test_un_documento_privado_todavia_no_se_estudia(self):
         (self.datos / "destinos").mkdir()
         for fuente in ("doc-manual-interno-1a2b3c", "web-guia-de-reintentos-4d5e6f", "doc-a-000000"):
             (self.datos / "trabajo" / fuente).mkdir(parents=True)
-            (self.datos / "trabajo" / fuente / "texto.md").write_text("[p. 1] texto\n", encoding="utf-8")
-            for destino in ("publico", "privado"):
-                (self.datos / "destinos" / fuente).write_text(destino, encoding="utf-8")
-                for args in (("--para", OBJETIVO), ("--rescatar", "1")):
-                    with self.subTest(fuente=fuente, destino=destino, args=args[0]):
-                        resultado = self.destilar(*args, "--", fuente)
-                        self.assertEqual(resultado.returncode, 2, resultado.stdout + resultado.stderr)
-                        self.assertIn("los documentos todavía no se estudian", resultado.stderr)
+            (self.datos / "destinos" / fuente).write_text("privado", encoding="utf-8")
+            for args in (("--para", OBJETIVO), ("--rescatar", "1")):
+                with self.subTest(fuente=fuente, args=args[0]):
+                    self.se_niega(*args, "--", fuente)
         self.assertEqual(self.llamadas(), [])
 
     def test_destilar_una_fuente_privada(self):
