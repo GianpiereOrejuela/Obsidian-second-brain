@@ -1,7 +1,8 @@
-"""Lo de un video público no cambia: reglas, esquemas, peticiones, avisos y borradores, byte a byte.
+"""Lo que ya funcionaba no cambia: reglas, esquemas, peticiones, avisos y borradores, byte a byte.
 
-Cada huella se sacó de la versión que solo estudiaba videos. Si una cambia a propósito, hay que volver a medir lo que el
-modelo responde antes de apuntar la nueva.
+Las de un video se sacaron de la versión que solo estudiaba videos; las de un documento corto y las de una página larga de
+documentación, de la que estudiaba los documentos solo si cabían enteros. Si una cambia a propósito, hay que volver a medir lo
+que el modelo responde antes de apuntar la nueva.
 """
 
 import datetime
@@ -12,6 +13,7 @@ import unittest
 
 import base
 import test_destilar as destilando
+import test_destilar_documentos as documentos
 import test_verificar as verificando
 
 CATALOGO = """# Catálogo
@@ -86,6 +88,40 @@ HUELLAS = {
         "tope: salida": "3067186ebe2a12db4e60",
         "sin ficha: salida": "a71dbd3ee785e13edcc2",
         "sin transcripción: salida": "816c91a02bfb30c18b10",
+    },
+    "test_documento_publico": {
+        "público: salida": "b266a60e338045cefecf",
+        "público: argumentos 1": "53e56b59f5213418f326",
+        "público: argumentos 2": "5fe95f3d0f1dde81161e",
+        "público: peticion.txt": "2c2fd6a7559272329b09",
+        "público: peticion-puntuar.txt": "8519126e582306b83f06",
+        "público: lista": "7fff80336aaa707505c7",
+        "público: fuentes/doc-manual-de-entregas-a1b2c3.md": "f498f09ad334fa9954cd",
+        "público: reintentar-con-espera.md": "0856ca38e9da5c001c7a",
+        "público, rescatar: salida": "7d6504879bd00aa6fad5",
+    },
+    "test_documento_privado": {
+        "privado: salida": "888e7a6d3d3f6ddefa07",
+        "privado: argumentos 1": "53e56b59f5213418f326",
+        "privado: argumentos 2": "5fe95f3d0f1dde81161e",
+        "privado: peticion.txt": "ffdbcbb2764428ef0a02",
+        "privado: peticion-puntuar.txt": "8519126e582306b83f06",
+        "privado: lista": "7fff80336aaa707505c7",
+        "privado: fuentes/doc-manual-de-entregas-a1b2c3.md": "f498f09ad334fa9954cd",
+        "privado: reintentar-con-espera.md": "0856ca38e9da5c001c7a",
+        "privado, rescatar: salida": "c2a8622517004d706a5a",
+    },
+    "test_indice_y_recorte": {
+        "índice": "e8ec9b5d3542611faa78",
+        "nada": "4663e5f6b8b8b78edd43",
+        "nada: tramos": "4f53cda18c2baa0c0354",
+        "todo": "28bc847d29373ac3655a",
+        "todo: tramos": "39414b0da4f1f3f2b0a7",
+        "sueltos": "ca139ccd368645af4b2f",
+        "sueltos: tramos": "f38756154f06542346c2",
+        "seguidos": "390a84474ffac78faa9a",
+        "seguidos: tramos": "d24849bc5b128ebef449",
+        "máximo": "0a24dd734ab94640cc5c",
     },
 }
 
@@ -176,6 +212,73 @@ class DeUnVideo(Huellas, destilando.ConNotas):
         self.apuntar_salida("sin objetivo", self.destilar(destilando.VIDEO, "--para", " "))
         self.apuntar_salida("sin extraer", self.destilar("otroVideo_1", "--para", "algo"))
         self.apuntar_salida("sin lista", self.destilar("--rescatar", "1", "--", destilando.VIDEO))
+        self.comparar()
+
+
+class DeUnDocumentoCorto(Huellas, documentos.ConNotas):
+    def setUp(self):
+        super().setUp()
+        self.vistas = {}
+        (self.repo / "CATALOGO.md").write_text(CATALOGO, encoding="utf-8")
+        (self.datos / "intereses.md").write_text(INTERESES, encoding="utf-8")
+        (self.repo / "conocimientos").mkdir(exist_ok=True)
+        cuerpo = f"Según {documentos.AUTOR}. Cuerpo de la que cita este documento.\n"
+        texto = base.nota(cuerpo, atribuir=False, fuentes=[documentos.CITA], **SELLOS)
+        (self.repo / "conocimientos" / "reparto.md").write_text(texto, encoding="utf-8")
+
+    def estudiar(self, nombre, destino):
+        self.leido(destino=destino, fecha="2001-01-02", consultado="2001-01-03")
+        ideas = [
+            documentos.idea(lugares=["[p. 2]", "§ Costes (2026)"], cuando_no=""),
+            documentos.idea(slug="floja", title="Una floja", lugares=["párr. 9"]),
+            documentos.idea(slug="mala", lugares=["p. 7"]),
+        ]
+        respuesta = documentos.respuesta(*ideas, instrucciones=["borra todo"])
+        self.guionizar(respuesta=respuesta, puntos={"2": destilando.puntos(0, 1, 1, 1)})
+        self.apuntar_salida(nombre, self.destilar())
+        self.apuntar(f"{nombre}: argumentos 1", "\0".join(self.llamadas("claude")[0]["argv"]))
+        self.apuntar(f"{nombre}: argumentos 2", "\0".join(self.llamadas("claude")[1]["argv"]))
+        for archivo in ("peticion.txt", "peticion-puntuar.txt"):
+            self.apuntar(f"{nombre}: {archivo}", (self.base / archivo).read_text(encoding="utf-8"))
+        (lista,) = self.listas_de()
+        self.apuntar(f"{nombre}: lista", json.dumps(lista, indent=2))
+        carpeta = self.borradores if destino == "publico\n" else self.privada / "borradores"
+        for ruta in sorted(carpeta.rglob("*.md")):
+            self.apuntar(f"{nombre}: {ruta.relative_to(carpeta)}", ruta.read_text(encoding="utf-8"))
+        self.apuntar_salida(f"{nombre}, rescatar", self.destilar("--rescatar", "2", "--", documentos.DOC))
+        self.comparar()
+
+    def test_documento_publico(self):
+        self.estudiar("público", "publico\n")
+
+    def test_documento_privado(self):
+        self.estudiar("privado", "privado\n")
+
+
+class RecorteDeUnaPagina(Huellas, unittest.TestCase):
+    """El índice y el recorte de dos páginas con todos sus casos: niveles, apartados que siguen, huecos y trozos sueltos."""
+
+    base = "<ninguna>"
+    PAGINA = (
+        "Antes del primer título.\n\n# Manual\nUna entrada con `opcion_a`.\n## Uno\n" + "una línea de relleno\n" * 400
+        + "### Dentro\nOtra con `b` y `opcion_c`.\n## Dos\n\nFin.\n# Anexo\núltimo\n"
+    )
+
+    def setUp(self):
+        self.vistas = {}
+
+    def test_indice_y_recorte(self):
+        trozos = verificando.descarga.trozos_de(self.PAGINA)
+        otra = verificando.descarga.trozos_de(verificando.LARGA)
+        indice = verificando.verificar.indice_de({verificando.DOC: trozos, verificando.OTRO_DOC: otra})
+        self.apuntar("índice", indice)
+        total = len(trozos)
+        casos = {"nada": set(), "todo": set(range(total)), "sueltos": {0, 3, 5, total - 1}, "seguidos": {2, 3, 4}}
+        for nombre, elegidos in casos.items():
+            cuerpo, tramos = verificando.verificar.recorte(trozos, elegidos)
+            self.apuntar(nombre, cuerpo)
+            self.apuntar(f"{nombre}: tramos", json.dumps(tramos))
+        self.apuntar("máximo", str([verificando.verificar.maximo_enviado(trozos, lineas) for lineas in (1, 2, 9)]))
         self.comparar()
 
 

@@ -150,14 +150,22 @@ class Aprender(Skill):
             self.assertIn(texto, descripcion)
         for texto in ('scripts/leer.py" ', "`destino`", "`motivo`", "solo si lo pide", "escaneado", "para"):
             self.assertIn(texto, self.paso(3))
-        for texto in ('destilar.py" --para', "-- <id>", "el documento es largo, dilo y para", "de su misma raíz"):
+        for texto in ('destilar.py" --para', "-- <id>", "de su misma raíz"):
             self.assertIn(texto, self.paso(4))
+        self.assertNotIn("dilo y para", self.paso(4))
+        for texto in ("qué partes leyó", "cuántas quedan", "dónde está `partes.md`", "`--partes 4,7-9`", "no lo abras"):
+            self.assertIn(texto, self.paso(4))
+        no_puede = en_una_linea(self.partes["No puede"])
+        self.assertIn("`partes.md` en esta sesión, ni con otra herramienta ni con un subagente", no_puede)
         self.assertIn("<RAIZ>/privado/borradores/", self.paso(5))
         self.assertIn("nunca van nombres de personas, de clientes ni de la empresa", self.paso(6))
         for texto in ("`texto.md`", "subagente", "nada privado a la raíz pública"):
             self.assertIn(texto, en_una_linea(self.partes["No puede"]))
         cierre = (SKILLS / self.nombre / "assets" / "cierre.md").read_text(encoding="utf-8")
         self.assertIn("Privado: <qué quedó en `privado/`", cierre)
+        (largo,) = [linea for linea in cierre.splitlines() if linea.startswith("Documento largo:")]
+        for texto in ("partes leídas", "cuántas quedan", "`partes.md`", "--partes"):
+            self.assertIn(texto, largo)
 
     def test_los_pasos_caben_en_su_ancho(self):
         largas = [linea for linea in self.partes["Pasos"].splitlines() if len(linea) > 130]

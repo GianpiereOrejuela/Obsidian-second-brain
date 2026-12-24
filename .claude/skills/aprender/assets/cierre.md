@@ -1,4 +1,5 @@
 Fuente: <título> · <duración, o páginas y apartados> · <subtítulos, audio, archivo o página web> · destino: <público o privado>
+Documento largo: <partes leídas, con sus páginas, y cuántas quedan; su índice está en `partes.md`; con `--partes` se estudian las que digas. Si cabe entero, quita esta línea>
 
 | Nota | Para qué | Estado |
 |---|---|---|

@@ -124,8 +124,6 @@ Los títulos y la nota pueden estar en idiomas distintos."""
 CAMPOS_ELECCION = {"n": {"type": "integer"}, "apartados": {"type": "array", "items": {"type": "integer"}}}
 ESQUEMA_ELEGIR = _objeto({"lineas": {"type": "array", "items": _objeto(CAMPOS_ELECCION)}})
 
-# Lo que se pone en una página larga donde no va su texto.
-OMITIDO = "[…]"
 SIN_APARTADOS = "(De esta página no se eligió ningún apartado: no se envía su texto.)"
 
 # Los campos de la cabecera que afirman algo.
@@ -197,21 +195,13 @@ def descripcion(texto):
 
 def indice_de(largas):
     """El índice de {URL: trozos}. La numeración es una sola para todas las páginas."""
-    lineas, numero = [], 0
+    lineas, numero = [], 1
     for url, trozos in largas.items():
-        lineas.append(f"# {url}")
-        anteriores = None
-        for trozo in trozos:
-            numero += 1
-            titulos = "(sigue)" if trozo.titulos == anteriores else " > ".join(trozo.titulos[1:])
-            lineas.append(" ".join(parte for parte in (f"[{numero}]", titulos, "—", descripcion(trozo.texto)) if parte))
-            anteriores = trozo.titulos
+        # El primer título de una web es el de la página, que ya lo dice su dirección.
+        suyas = descarga.indice_de(trozos, lambda t: descripcion(t.texto), numero, primer_titulo=1, abreviar=True)
+        lineas += [f"# {url}", *suyas]
+        numero += len(trozos)
     return "\n".join(lineas)
-
-
-def encabezado(trozo):
-    """Los títulos que le faltan delante a un trozo suelto."""
-    return " > ".join(trozo.titulos[:-1] if trozo.abre else trozo.titulos)
 
 
 def recorte(trozos, elegidos):
@@ -219,15 +209,8 @@ def recorte(trozos, elegidos):
 
     Una cita se busca en los tramos: ni los títulos añadidos ni los saltos son la página.
     """
-    partes, tramos = [], []
-    for elegido, grupo in groupby(enumerate(trozos), lambda par: par[0] in elegidos):
-        if not elegido:
-            partes.append(OMITIDO)
-            continue
-        seguidos = [trozo for _, trozo in grupo]
-        tramos.append("".join(trozo.texto for trozo in seguidos))
-        partes += filter(None, [encabezado(seguidos[0]), tramos[-1].strip("\n")])
-    return ("\n".join(partes), tramos) if tramos else (SIN_APARTADOS, [])
+    cuerpo, tramos = descarga.recorte(trozos, elegidos)
+    return (cuerpo, tramos) if tramos else (SIN_APARTADOS, [])
 
 
 def maximo_enviado(trozos, lineas):
@@ -236,8 +219,9 @@ def maximo_enviado(trozos, lineas):
     Puede ser más que la página: los títulos se repiten delante de cada tramo suelto.
     """
     # Cada uno puede traer delante sus títulos y un hueco, con sus saltos de línea. Detrás del último, otro hueco.
-    tamanos = sorted((len(t.texto) + len(encabezado(t)) + len(OMITIDO) + 3 for t in trozos), reverse=True)
-    return max(len(SIN_APARTADOS), sum(tamanos[: APARTADOS_POR_LINEA * lineas]) + len(OMITIDO))
+    hueco = len(descarga.OMITIDO)
+    tamanos = sorted((len(t.texto) + len(descarga.encabezado(t)) + hueco + 3 for t in trozos), reverse=True)
+    return max(len(SIN_APARTADOS), sum(tamanos[: APARTADOS_POR_LINEA * lineas]) + hueco)
 
 
 # La nota y lo que la respalda
@@ -340,7 +324,7 @@ def extracto(parrafos, citados):
     partes, tramos = [], []
     for elegido, grupo in groupby(enumerate(parrafos), lambda par: par[0] in elegidos):
         if not elegido:
-            partes.append(OMITIDO)
+            partes.append(descarga.OMITIDO)
             continue
         primero, *resto = [parrafo for _, parrafo in grupo]
         partes += [*primero.titulos, primero.linea]
