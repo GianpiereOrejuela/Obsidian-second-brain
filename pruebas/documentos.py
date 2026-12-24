@@ -117,9 +117,13 @@ def parrafo(texto, estilo=None, nivel=None):
 
 
 def tabla(*filas):
-    """Cada fila, una lista de celdas; cada celda, un texto."""
+    """Cada fila, una lista de celdas; cada celda, un texto o el XML de lo que lleva dentro."""
+
+    def dentro(celda):
+        return celda if celda.startswith("<w:") else parrafo(celda)
+
     cuerpo = "".join(
-        "<w:tr>" + "".join(f"<w:tc>{parrafo(celda)}</w:tc>" for celda in fila) + "</w:tr>" for fila in filas
+        "<w:tr>" + "".join(f"<w:tc>{dentro(celda)}</w:tc>" for celda in fila) + "</w:tr>" for fila in filas
     )
     return f"<w:tbl>{cuerpo}</w:tbl>"
 

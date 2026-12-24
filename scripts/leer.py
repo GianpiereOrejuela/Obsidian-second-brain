@@ -89,6 +89,70 @@ def fecha_de(texto):
         return ""
 
 
+# Tablas
+
+
+class Lectura:
+    """Los bloques de un documento en orden, con cada fila de tabla en una línea.
+
+    Una tabla es una lista de filas; una fila, de celdas; una celda, de bloques y de tablas ya cerradas, que son listas.
+    Las listas no se copian al cerrar ni se recorren con recursión: miles de tablas anidadas no pueden atascar la lectura.
+    """
+
+    def __init__(self):
+        self.leido, self.abiertas = [], []
+
+    def abrir_tabla(self):
+        self.abiertas.append([])
+
+    def abrir_fila(self):
+        if self.abiertas:
+            self.abiertas[-1].append([])
+
+    def abrir_celda(self):
+        if self.abiertas:
+            if not self.abiertas[-1]:
+                self.abrir_fila()
+            self.abiertas[-1][-1].append([])
+
+    def poner(self, bloque):
+        if not self.abiertas:
+            self.leido.append(bloque)
+            return
+        if not (self.abiertas[-1] and self.abiertas[-1][-1]):  # la leyenda, o texto suelto entre filas
+            self.abrir_celda()
+        self.abiertas[-1][-1][-1].append(bloque)
+
+    def cerrar_tabla(self):
+        if self.abiertas and (cerrada := lineas_de_tabla(self.abiertas.pop())):
+            self.poner(cerrada)
+
+    def bloques(self):
+        while self.abiertas:
+            self.cerrar_tabla()
+        planos, pendientes = [], self.leido[::-1]
+        while pendientes:
+            uno = pendientes.pop()
+            if isinstance(uno, list):
+                pendientes.extend(reversed(uno))
+            else:
+                planos.append(uno)
+        return planos
+
+
+def lineas_de_tabla(filas):
+    # Sin dos celdas con texto en ninguna fila no hay nada que emparejar: es maquetación.
+    empareja = any(sum(map(bool, fila)) > 1 for fila in filas)
+    salida = []
+    for fila in filas:
+        dentro = [uno for celda in fila for uno in celda]
+        if empareja and dentro and not any(isinstance(uno, list) or uno.nivel for uno in dentro):
+            celdas = (" ".join(uno.texto for uno in celda) for celda in fila)
+            dentro = [Bloque(0, " ".join(" | ".join(celdas).split()))]
+        salida += dentro
+    return salida
+
+
 # PDF
 
 
@@ -186,15 +250,14 @@ def xml(datos):
     return ElementTree.fromstring(datos)
 
 
-def recorrer(elemento, hasta=()):
-    """El elemento y lo que lleva dentro, en orden de lectura, sin bajar más allá de las etiquetas `hasta`."""
+def recorrer(elemento):
+    """El elemento y lo que lleva dentro, en orden de lectura."""
     pendientes = [elemento]
     while pendientes:
         actual = pendientes.pop()
         if actual.tag != REPETIDO:
             yield actual
-            if actual.tag not in hasta:
-                pendientes.extend(reversed(actual))
+            pendientes.extend(reversed(actual))
 
 
 def valor_de(elemento, nombre):
@@ -238,6 +301,27 @@ def bloque_de_word(parrafo_xml, estilos):
     return Bloque(nivel, linea(texto))
 
 
+def bloques_de_word(documento, estilos):
+    lectura, pendientes = Lectura(), [documento]
+    while pendientes:
+        actual = pendientes.pop()
+        if actual is None:  # lo que quedó puesto detrás de una tabla
+            lectura.cerrar_tabla()
+        elif actual.tag == f"{W}p":
+            if (bloque := bloque_de_word(actual, estilos)).texto:
+                lectura.poner(bloque)
+        elif actual.tag != REPETIDO:
+            if actual.tag == f"{W}tbl":
+                lectura.abrir_tabla()
+                pendientes.append(None)
+            elif actual.tag == f"{W}tr":
+                lectura.abrir_fila()
+            elif actual.tag == f"{W}tc":
+                lectura.abrir_celda()
+            pendientes.extend(reversed(actual))
+    return lectura.bloques()
+
+
 def partes_de_word(datos):
     """{nombre: árbol} de lo que se lee de un .docx."""
     if datos.startswith(b"\xd0\xcf\x11\xe0"):
@@ -264,8 +348,7 @@ def de_word(datos):
         raise ilegible(f"el .docx está roto ({type(error).__name__})") from error
     estilos = partes.get("word/styles.xml")
     estilos = {} if estilos is None else {estilo.get(f"{W}styleId"): estilo for estilo in estilos.iter(f"{W}style")}
-    parrafos = (uno for uno in recorrer(partes["word/document.xml"], hasta=(f"{W}p",)) if uno.tag == f"{W}p")
-    bloques = [bloque_de_word(uno, estilos) for uno in parrafos]
+    bloques = bloques_de_word(partes["word/document.xml"], estilos)
     meta = {hijo.tag.rpartition("}")[2]: hijo.text or "" for hijo in partes.get("docProps/core.xml", [])}
     fecha = fecha_de(meta.get("created", ""))
     return Documento("word", bloques, meta.get("title", ""), meta.get("creator", ""), fecha)
@@ -319,6 +402,9 @@ class Visible(descarga.Texto):
     # Con un carácter que el texto no trae: así una línea de `<pre>` que empiece por «#» no parece un título.
     TITULOS = {f"h{nivel}": f"\x01{nivel}" for nivel in range(1, 7)}
     PRE = ""
+    # Lo que `de_html` hace con cada marca de tabla, que va sola en su línea detrás de un \x02.
+    TABLAS = {"table": Lectura.abrir_tabla, "tr": Lectura.abrir_fila, "td": Lectura.abrir_celda, "th": Lectura.abrir_celda,
+              "/table": Lectura.cerrar_tabla}
     NO_SE_VE = frozenset("head title script style noscript template svg iframe".split())
     SIN_CIERRE = frozenset("area base br col embed hr img input link meta source track wbr".split())
     ESTILO_OCULTO = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.I)
@@ -342,6 +428,7 @@ class Visible(descarga.Texto):
         oculta = tag in self.NO_SE_VE or "hidden" in atributos or self.ESTILO_OCULTO.search(atributos.get("style", ""))
         if not (self.dentro or oculta):
             super().handle_starttag(tag, attrs)
+            self.marcar_tabla(tag)
         elif tag not in self.SIN_CIERRE:
             self.dentro.append(tag)
             self.cuantas[tag] += 1
@@ -350,7 +437,7 @@ class Visible(descarga.Texto):
         if tag == "title":
             self.en_titulo_de_pagina = False
         if not self.dentro:
-            super().handle_endtag(tag)
+            self.cerrar(tag)
         elif self.cuantas[tag]:
             while True:
                 cerrada = self.dentro.pop()
@@ -359,7 +446,15 @@ class Visible(descarga.Texto):
                     break
         elif tag in self.BLOQUES:  # cierra algo abierto antes: lo oculto terminó con ello
             self.destapar()
-            super().handle_endtag(tag)
+            self.cerrar(tag)
+
+    def cerrar(self, tag):
+        super().handle_endtag(tag)
+        self.marcar_tabla(f"/{tag}")
+
+    def marcar_tabla(self, marca):
+        if marca in self.TABLAS:
+            self.trozos.append(f"\n\x02{marca}\n")
 
     def destapar(self):
         self.dentro.clear()
@@ -369,22 +464,21 @@ class Visible(descarga.Texto):
         if self.en_titulo_de_pagina:
             self.titulo += data
         elif not self.dentro:
-            super().handle_data(data.replace("\x01", ""))
+            super().handle_data(data.replace("\x01", "").replace("\x02", ""))
 
 
 def de_html(pagina):
-    recorrido = Visible()
-    bloques = []
+    recorrido, lectura = Visible(), Lectura()
     for una in descarga.a_texto(pagina, recorrido=recorrido).split("\n"):
-        if una.startswith("\x01"):
-            bloques.append(Bloque(int(una[1]), linea(una[3:])))
-        else:
-            bloques.append(parrafo(una))
+        if una.startswith("\x02"):
+            Visible.TABLAS[una[1:]](lectura)
+        elif (bloque := Bloque(int(una[1]), linea(una[3:])) if una.startswith("\x01") else parrafo(una)).texto:
+            lectura.poner(bloque)
     metas = recorrido.metas
     fecha = next(filter(None, (fecha_de(metas.get(clave, "")) for clave in
                                ("article:published_time", "datepublished", "date"))), "")
     titulo = linea(recorrido.titulo) or metas.get("og:title", "")
-    return Documento("web", bloques, titulo, metas.get("author") or metas.get("og:site_name", ""), fecha)
+    return Documento("web", lectura.bloques(), titulo, metas.get("author") or metas.get("og:site_name", ""), fecha)
 
 
 # El original

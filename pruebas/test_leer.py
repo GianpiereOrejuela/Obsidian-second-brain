@@ -188,10 +188,8 @@ class Formatos(Leer):
                 f"[párr. 1] Antes de cualquier título va el {SECRETO}.",
                 "# Plan",
                 "[§ Plan] Uno dos [tres]]",
-                "[§ Plan] celda a",
-                "[§ Plan] celda b",
-                "[§ Plan] celda c",
-                "[§ Plan] celda d",
+                "[§ Plan] celda a | celda b",
+                "[§ Plan] celda c | celda d",
                 "### Con nivel en el estilo",
                 "[§ Con nivel en el estilo] dentro del nivel tres",
                 "### Heredado del estilo",
@@ -243,6 +241,75 @@ class Formatos(Leer):
         ficha = {"title": "Guía de reintentos", "autor": "Equipo Inventado", "fecha": "2026-05-06"}
         self.assertEqual(self.ficha(fuente), ficha | {"consultado": hoy().isoformat(), "url": PAGINA})
         self.assertEqual(self.resumen(fuente)["tipo"], "web")
+
+    # Tablas: {caso: (filas, líneas)}. Una celda es un texto, una lista de párrafos, un título o una tabla (`dict`).
+    TABLAS = {
+        "una fila es una línea": ([["Pieza", "Precio"], ["Filtro", "20 soles"]], ["Pieza | Precio", "Filtro | 20 soles"]),
+        "una celda vacía conserva su sitio": ([["Lunes", "", "14:00"], ["", "9:00", ""]], ["Lunes | | 14:00", "| 9:00 |"]),
+        "varios párrafos en una celda": ([[["Filtro", "de aire"], "20 soles"]], ["Filtro de aire | 20 soles"]),
+        "una sola columna": ([[["uno", "dos"]], ["tres"]], ["uno", "dos", "tres"]),
+        "una sola celda con texto por fila": ([["", ["uno", "dos"]], ["tres", ""]], ["uno", "dos", "tres"]),
+        "una tabla dentro de otra": (
+            [["antes", {"filas": [["Filtro", "20 soles"], ["Aceite", "30 soles"]]}], ["Bujía", "9 soles"]],
+            ["antes", "Filtro | 20 soles", "Aceite | 30 soles", "Bujía | 9 soles"],
+        ),
+        "una maquetación con una tabla dentro": (
+            [[["antes", {"filas": [["Filtro", "20 soles"]]}, "después"]]],
+            ["antes", "Filtro | 20 soles", "después"],
+        ),
+    }
+
+    def en_word(self, celda):
+        if isinstance(celda, dict):
+            return tabla(*[[self.en_word(una) for una in fila] for fila in celda["filas"]])
+        return "".join(map(self.en_word, celda)) if isinstance(celda, list) else parrafo(celda)
+
+    def en_html(self, celda):
+        if isinstance(celda, dict):
+            filas = ("".join(f"<td>{self.en_html(una)}</td>" for una in fila) for fila in celda["filas"])
+            return f"<table><tbody>{''.join(f'<tr>{fila}</tr>' for fila in filas)}</tbody></table>"
+        return "".join(map(self.en_html, celda)) if isinstance(celda, list) else f"<p>{celda}</p>"
+
+    def test_una_fila_de_tabla_es_una_linea(self):
+        for n, (caso, (filas, lineas)) in enumerate(self.TABLAS.items()):
+            esperado = [f"[§ Horarios] {linea}" for linea in lineas] + ["[§ Horarios] fin"]
+            with self.subTest(caso, en="word"):
+                cuerpo = parrafo("Horarios", "Ttulo1") + self.en_word({"filas": filas}) + parrafo("fin")
+                fuente = self.lee(self.archivo(f"tabla-{n}.docx", docx(cuerpo)))
+                self.assertEqual(self.texto(fuente).splitlines()[1:], esperado)
+            with self.subTest(caso, en="html"):
+                cuerpo = "<h1>Horarios</h1>" + self.en_html({"filas": filas}) + "<p>fin</p>"
+                fuente = self.lee(self.archivo(f"tabla-{n}.html", html(cuerpo)))
+                self.assertEqual(self.texto(fuente).splitlines()[1:], esperado)
+
+    def test_una_tabla_html_mal_cerrada_no_pierde_ni_repite_texto(self):
+        casos = {
+            "sin cerrar celdas ni filas": ("<table><tr><td>a<td>b<tr><td>c<td>d</table><p>fin", ["a | b", "c | d", "fin"]),
+            "con leyenda y cabecera": (
+                "<table><caption>Precios</caption><thead><tr><th>a</th><th>b</th></tr></thead></table>",
+                ["Precios", "a | b"],
+            ),
+            "sin cerrar la tabla": ("<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr>", ["a | b", "c"]),
+            "un cierre de más": ("</table><p>a</p></td></tr></table><p>b</p>", ["a", "b"]),
+            "una celda oculta": ("<table><tr><td>a</td><td hidden>no</td><td>b</td></tr></table>", ["a | b"]),
+            "una tabla oculta": ("<div hidden><table><tr><td>no</td></tr></table></div><p>a</p>", ["a"]),
+            "un título en una celda": (
+                "<table><tr><td>menú</td><td><h2>Dos</h2><p>x</p><p>y</p></td></tr></table>",
+                ["menú", "## Dos", "x", "y"],
+            ),
+        }
+        for n, (caso, (cuerpo, lineas)) in enumerate(casos.items()):
+            with self.subTest(caso):
+                fuente = self.lee(self.archivo(f"rota-{n}.html", html(cuerpo)))
+                leidas = [re.sub(r"^\[[^\]]*\] ", "", linea) for linea in self.texto(fuente).splitlines()]
+                self.assertEqual(leidas, lineas)
+
+    def test_miles_de_tablas_anidadas_no_atascan(self):
+        hondo = 20_000
+        cuerpo = "<table><tr><td>" * hondo + "<p>a</p>" * hondo + "</td></tr></table>" * hondo
+        inicio = time.monotonic()
+        self.assertEqual([bloque.texto for bloque in leer.de_html(html(cuerpo)).bloques if bloque.texto], ["a"] * hondo)
+        self.assertLess(time.monotonic() - inicio, 10)
 
     def test_una_direccion_puede_traer_un_pdf_o_markdown_y_sin_datos_el_autor_es_el_sitio(self):
         self.pagina("https://docs.example.com/guia.pdf", pdf([[RELLENO]]), "application/pdf")
