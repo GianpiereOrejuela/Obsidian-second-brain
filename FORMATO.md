@@ -115,6 +115,9 @@ Para juzgar `util` se usa, además del objetivo, `intereses.md`, opcional, en tu
   no se rechaza una nota por parecerse a ellos;
 - los motivos de los puntos pueden hablar de ellos: quedan en `ideas/`, el de `util` sale en pantalla junto a cada idea que no
   llega y ninguno pasa a un borrador;
+- un motivo, o el objetivo, que repita 8 palabras seguidas de ellos no se guarda en `ideas/`, sea la fuente pública o privada: una
+  pública puede dejar de serlo, la lista de una privada cuenta como algo privado y, con la frase dentro, no se podría volver a
+  consultar con tus intereses. En pantalla sale igual;
 - si tienen una palabra de tu lista privada (o una clave, o una ruta de `/home/`), no se hace ninguna consulta.
 
 De un documento o una página se decide igual.
@@ -268,6 +271,10 @@ url: https://example.com/manual
 `(§ Título)`, `(párr. 14)`, o varios en un mismo paréntesis), y hasta 1.500 caracteres vecinos a cada lado, en párrafos enteros,
 con sus títulos a la vista y `[…]` donde falta algo. Una cita del revisor se busca en cada tramo seguido, sin lugares ni títulos:
 vale si cruza de página, y no si une dos tramos separados o si solo está en un título.
+
+**Varias páginas.** En el cuerpo valen también `(p. 4-5)`, `(p. 4–5)`, `(pp. 4-5)`, `(p. 4 y 5)` y `(p. 4, 5)`: cuentan como cada
+una de sus páginas y todas tienen que existir. Un intervalo al revés no vale. Lo que no se entiende, como
+`(p. 2 y siguientes)`, se rechaza diciendo cómo se escribe. En `fuentes`, un lugar por cita.
 
 **Con algún documento**, las reglas y el veredicto dicen «original» donde con videos dicen «video» (`documentacion` ya es la
 documentación oficial), también por código, y una frase dice qué es el original y qué es un lugar. Solo con videos, las de
@@ -432,13 +439,18 @@ privada, enlazar una nota privada ni usar una ficha que solo está en la raíz p
 - Si el nombre propuesto no vale para una privada (una sola palabra, ya está en el repo público o en un borrador público, es el
   de la nota que amplía o ya es el de otra nota privada), se le añade `-privada`. Si así tampoco vale, la idea se rechaza con su
   motivo.
-- Un motivo de los puntos que repita 8 palabras seguidas de `intereses.md` no se guarda en la lista de ideas: esa lista cuenta
-  como algo privado y, con la frase dentro, no se podría volver a consultar con tus intereses.
 
 **Datos privados en una fuente pública.** Si quien lee un documento o una página pública responde con `datos_privados`, o no lo
 dice como se le pide, la fuente pasa a `privado` antes de guardar la lista de ideas o un borrador y sigue por el camino privado.
 Lo dice bien visible, con el tipo de dato y la orden para deshacerlo, y nombra las notas y borradores públicos que ya la citan:
 no validan mientras siga privada.
+
+**Una nota pública que cita una fuente ahora privada** lleva su id, y a veces lo que decía, en lo que se manda. Por eso
+`destilar.py` con una fuente pública, y `verificar.py` con un borrador público, no consultan ni gastan si algo de lo que iban a
+mandar cita una fuente privada, en `fuentes` o con un `[[id]]`. `destilar.py` manda el índice de todas las notas públicas;
+`verificar.py`, las notas y borradores públicos del mismo tema. Salen con 2, nombran esas notas, sin el id privado, y dicen las
+salidas: `cerebro.py quitar <slug>` o borrar el borrador, y `cerebro.py destino <id> publico`. `quitar` se niega mientras otra
+nota pública tenga esa misma fuente en `fuentes`, porque reescribiría su ficha: para esas solo se ofrece la segunda.
 
 El destino se vuelve a mirar justo antes de escribir: si mientras tanto pasó a privado, manda privado. `--rescatar` usa el destino
 de ese momento y las mismas reglas.
