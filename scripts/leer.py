@@ -45,7 +45,7 @@ EXTENSIONES = {".pdf": "pdf", ".docx": "word", ".md": "markdown", ".markdown": "
                ".htm": "web"}
 NOMBRES_DE_TIPO = {"pdf": "PDF", "word": "Word", "markdown": "Markdown", "texto": "texto", "web": "página web"}
 # Cómo sale el proceso que abre un PDF cuando no puede.
-PDF_CIFRADO, PDF_ROTO, PDF_LARGO = 3, 4, 5
+PDF_CIFRADO, PDF_ROTO, PDF_LARGO, SIN_BIBLIOTECA = 3, 4, 5, 6
 ELEMENTO_DE_LISTA = re.compile(r"\s*(?:[-*+]|\d+[.)])\s|\s*\|")
 FIN_DE_FRASE = re.compile(r"[.!?:…][\"'»”)\]]*$")
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -96,7 +96,10 @@ def abrir_pdf(ruta):
     """En un proceso aparte, que se puede matar y no puede crecer sin fin: un PDF ajeno no es de fiar."""
     import resource
 
-    import pypdfium2
+    try:
+        import pypdfium2
+    except ImportError:
+        sys.exit(SIN_BIBLIOTECA)
 
     with contextlib.suppress(ValueError, OSError):
         resource.setrlimit(resource.RLIMIT_AS, (TOPE_MEMORIA_PDF, TOPE_MEMORIA_PDF))
@@ -127,6 +130,8 @@ def leer_pdf(datos):
         except Fallo as fallo:
             raise ilegible(str(fallo)) from fallo
     motivos = {PDF_CIFRADO: "el PDF está cifrado", PDF_LARGO: f"el PDF tiene más de {TOPE_PAGINAS:,} páginas".replace(",", ".")}
+    if codigo == SIN_BIBLIOTECA:
+        raise Fallo("falta la biblioteca pypdfium2, que abre los PDF: usa `uv run scripts/leer.py`, que la trae")
     if codigo:
         raise ilegible(motivos.get(codigo, "el PDF está roto"))
     return json.loads(salida)
@@ -416,8 +421,7 @@ def documento_de_bajada(bajada):
     es_html = descarga.es_html(tipo, texto)
     if not (es_html or tipo.startswith("text/") or tipo == "application/markdown"):
         raise ilegible("de ese tipo no se lee")
-    # Una codificación mal declarada llena el texto de sustitutos: no se sabe qué dice.
-    if "\0" in texto or texto.count("\ufffd") > len(texto) // 200:
+    if not descarga.se_lee(texto):
         raise ilegible("no se puede leer el texto (¿otra codificación?)")
     texto = texto.removeprefix("\ufeff").replace("\r\n", "\n")
     if es_html:
@@ -426,8 +430,11 @@ def documento_de_bajada(bajada):
         documento = de_markdown(texto)
     else:
         documento = de_texto(texto)
-    if sum(len(bloque.texto.split()) for bloque in documento.bloques) < descarga.MINIMO_PALABRAS:
-        raise ilegible("la página queda casi vacía (¿necesita JavaScript?)")
+    halladas = sum(palabra != "|" for bloque in documento.bloques for palabra in bloque.texto.split())
+    if halladas < descarga.MINIMO_PALABRAS:
+        raise ilegible(
+            f"la página queda casi vacía: {halladas} palabras y hacen falta {descarga.MINIMO_PALABRAS} (¿necesita JavaScript?)"
+        )
     return documento
 
 
@@ -519,7 +526,7 @@ def decidir(bajada, ficha, texto, anteriores):
     """(destino, por qué) de lo bajado de una dirección (FORMATO.md). `anteriores`, los ids ya leídos de ella."""
     if any(destino_de(anterior) == PRIVADO for anterior in anteriores):
         return PRIVADO, "esa dirección ya era privada"
-    if motivo := descarga.motivo_privado(bajada.saltos, [*cerebro.corrido(texto), *ficha.values()]):
+    if motivo := descarga.motivo_privado(bajada.saltos, [texto, *ficha.values()]):
         return PRIVADO, motivo
     return PUBLICO, "es de un servidor público, sin firma ni clave, y su texto no trae nada de privadas.txt ni claves"
 

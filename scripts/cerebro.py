@@ -54,6 +54,8 @@ CABECERA_CRUDA = re.compile(r"\A\ufeff?---\r?\n.*?\r?\n(?=---[ \t]*\r?(?:\n|\Z))
 SELLOS = re.compile(r"^(?:aprobado|revisar)[ \t]*:.*\n(?:[ \t]+.*\n)*", re.M)
 LISTA_DE_FICHA = re.compile(rf"\s*(?:## Notas\s*(?:- \[\[{SLUG}\]\]\s*)*)?")
 MARCA_DE_TIEMPO = re.compile(r"\b\d{1,3}(?::\d{2}){1,2}\b")
+# Lo que separa las celdas de una fila de tabla: tampoco es texto.
+BARRA_DE_CELDA = re.compile(r"(?<!\S)\|(?!\S)")
 # El lugar que `leer.py` pone delante de cada párrafo. No es texto: una frase que cruza de página sigue siendo una.
 LUGAR = re.compile(r"^\[(?:p\. \d+|p[aá]rr\. \d+|§ [^\]\n]*)\] ", re.M)
 CORREO = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
@@ -323,9 +325,10 @@ def palabras(texto):
 
 
 def corrido(texto):
-    """El texto de una fuente como se leía en el original: sin lugares ni minutos, y con y sin sus títulos."""
+    """El texto de una fuente como se leía en el original: sin lugares, minutos ni barras, y con y sin sus títulos."""
     sin_lugares = re.sub(r"^\[\d{1,3}(?::\d\d){1,2}\] ", "", LUGAR.sub("", texto), flags=re.M)
-    return [sin_lugares, re.sub(r"^#.*\n?", "", sin_lugares, flags=re.M)]
+    seguido = BARRA_DE_CELDA.sub("", sin_lugares)
+    return [seguido, re.sub(r"^#.*\n?", "", seguido, flags=re.M)]
 
 
 def tramos(texto, largo):
@@ -1371,7 +1374,7 @@ def por_que_no_publicar(fuente):
         except ValueError:
             return ["su ficha.json no se puede leer"]
     terminos = Terminos(tuple(cargar_privadas()), personales=False)
-    partes = [parte for texto in textos for parte in corrido(texto)]
+    partes = [parte for texto in textos for parte in (texto, *corrido(texto))]
     motivos = [motivo for parte in partes for motivo in privado(parte, terminos)]
     if any(CORREO.search(parte) for parte in partes):
         motivos.append("contiene un correo")

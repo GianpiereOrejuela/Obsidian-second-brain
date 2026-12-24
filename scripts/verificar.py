@@ -101,6 +101,7 @@ class Pagina(NamedTuple):
     texto: str  # como se envía entera
     partible: str  # el mismo con los títulos a la vista, que es por donde se parte
     saltos: tuple  # las direcciones por las que se llegó, de la pedida a la final
+    se_lee: bool  # si lo que mandó el servidor es texto de verdad
 
 
 def documento(url):
@@ -111,16 +112,20 @@ def documento(url):
     if descarga.es_html(tipo, texto):
         texto, partible = descarga.a_texto(texto, titulos=False), descarga.a_texto(texto)
     elif not (tipo.startswith("text/") or tipo == "application/markdown"):
-        raise Fallo(f"{url} no es texto ni HTML")
+        raise Fallo(f"la página de {descarga.servidor_de(url)} no es texto ni HTML")
     if len(texto.split()) < descarga.MINIMO_PALABRAS:
-        raise Fallo(f"{url} queda casi vacía (¿necesita JavaScript?): usa otra página o su versión .md")
-    return Pagina(texto, partible, bajada.saltos)
+        servidor = descarga.servidor_de(url)
+        raise Fallo(f"la página de {servidor} queda casi vacía (¿necesita JavaScript?): usa otra página o su versión .md")
+    return Pagina(texto, partible, bajada.saltos, descarga.se_lee(bajada.texto))
 
 
 def exigir_publicas(paginas):
     """A un borrador público no lo acompaña documentación de una dirección que sería privada (FORMATO.md)."""
     for numero, pagina in enumerate(paginas.values(), 1):
-        if motivo := descarga.motivo_privado(pagina.saltos, [pagina.texto]):
+        if not pagina.se_lee:
+            raise Fallo(f"la documentación {numero} no se puede leer (¿otra codificación?): no se manda al modelo")
+        # También la que trae los títulos marcados: así se ve lo que uno de ellos parte.
+        if motivo := descarga.motivo_privado(pagina.saltos, [pagina.texto, pagina.partible]):
             raise Fallo(f"la documentación {numero} sería privada ({motivo}): un borrador público no la manda al modelo")
 
 

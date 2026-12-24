@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,6 +15,7 @@ from base import PRIVADA, Cerebro, hoy
 from documentos import docx, parrafo, pdf, tabla
 
 sys.path.insert(0, str(__import__("base").RAIZ / "scripts"))
+import descarga  # noqa: E402
 import extraer  # noqa: E402
 import leer  # noqa: E402
 
@@ -283,6 +285,7 @@ class NoSeLee(Leer):
         resultado = self.leer_fuente(fuente)
         self.assertEqual(resultado.returncode, codigo, resultado.stdout + resultado.stderr)
         self.assertIn(motivo, resultado.stderr)
+        self.assertNotIn("reservada", resultado.stderr)
         self.nada_guardado()
 
     def test_escaneado_cifrado_roto_vacio_o_de_otro_tipo(self):
@@ -307,6 +310,8 @@ class NoSeLee(Leer):
 
     def test_lo_que_no_existe_o_no_se_puede_bajar(self):
         self.pagina("https://docs.example.com/vacia", html("<div id=app></div>"))
+        # Las barras de una tabla no son palabras.
+        self.pagina("https://docs.example.com/corta", html(f"<table><tr><td>uno</td><td>{'a ' * 48}</td></tr></table>"))
         self.pagina("https://docs.example.com/foto", b"\x89PNG", "image/png")
         self.pagina("https://docs.example.com/rara", "camión ".encode("latin-1") * 40, "text/plain")
         casos = (
@@ -314,13 +319,22 @@ class NoSeLee(Leer):
             (self.originales, "de ese tipo no se lee", 2),
             ("http://docs.example.com/a", "solo se baja por https", 2),
             ("https://docs.example.com/no-hay", "no se pudo bajar", 1),
-            ("https://docs.example.com/vacia", "casi vacía", 2),
+            ("https://docs.example.com/vacia", "casi vacía: 0 palabras", 2),
+            ("https://docs.example.com/corta", "casi vacía: 49 palabras", 2),
+            ("https://docs.example.com/no-hay?sig=reservada", "docs.example.com", 1),
             ("https://docs.example.com/foto", "de ese tipo no se lee", 2),
             ("https://docs.example.com/rara", "no se puede leer el texto", 2),
         )
         for fuente, motivo, codigo in casos:
             with self.subTest(str(fuente)):
                 self.se_niega(fuente, motivo, codigo)
+
+    def test_un_archivo_del_equipo_no_tiene_minimo_de_palabras(self):
+        self.lee(self.archivo("corta.html", html("<p>dos palabras</p>")))
+
+    def test_sin_la_biblioteca_de_pdf_no_dice_que_el_pdf_este_roto(self):
+        (self.repo / "scripts" / "pypdfium2.py").write_text("raise ImportError\n", encoding="utf-8")
+        self.se_niega(self.archivo("bueno.pdf", pdf([[RELLENO]])), "falta la biblioteca pypdfium2", 1)
 
     def test_cada_limite(self):
         enorme = self.originales / "enorme.txt"
@@ -362,6 +376,36 @@ class Destinos(Leer):
         self.assertEqual(self.ficha(fuente)["url"], PAGINA)
         self.assertIn("destino: publico", self.salida)
         self.assertIn(f"destino {fuente} privado", self.salida)
+
+    def test_que_direcciones_son_de_quien_tenga_el_enlace(self):
+        uuid = "0f8fad5b-d9cb-469f-a165-70867728950e"
+        commit = "9fceb02d0ae598e95dc970b74767f19372d61af8"
+        nube = """box.com/s/x app.box.com/s/x mega.nz/x mega.io/x u.pcloud.com/x gist.github.com/ana/x sites.google.com/view/x
+            chatgpt.com/share/x chat.openai.com/share/x claude.ai/share/x gemini.google.com/share/x www.perplexity.ai/search/x
+            airtable.com/x equipo.atlassian.net/wiki/x coda.io/d/x www.evernote.com/x www.loom.com/share/x ana.typeform.com/to/x
+            www.canva.com/design/x www.figma.com/file/x www.figma.com/design/x figma.com/proto/x figma.com/board/x
+            figma.com/slides/x miro.com/app/board/x trello.com/b/x trello.com/c/x www.notion.com/x notion.com
+            www.canva.com/%64esign/x www.canva.com//design/x www.canva.com/a/../design/x www.canva.com/Design/x
+            www.notion.com/help/../x www.notion.com/helpless notion.so/help equipo.notion.com/help""".split()
+        codigo = [f"docs.example.com/{ruta}" for ruta in (
+            uuid, uuid.upper(), f"ver/informe-{uuid}/hoja", "p/a1b2c3d4e5f6a7b8", "p/informe_a1b2c3d4e5f6a7b8.html",
+            "p/informe%2Da1b2c3d4e5f6a7b8", f"ana/repo/commit/{commit}",
+        )]
+        codigo += [f"github.com/ana/repo/blob/{commit}a/x", "github.com/ana/repo/a1b2c3d4e5f6a7b8"]
+        publicas = f"""docs.example.com/como-crear-agentes-en-2026 docs.example.com/p/a1b2c3d4e5f6a7b docs.example.com
+            docs.example.com/internacionalizacion docs.example.com/1234567890123456 docs.example.com/v1.2.3/api_v2~3
+            github.com/ana/repo/commit/{commit} github.com/ana/repo/blob/{commit}/LEEME.md
+            raw.githubusercontent.com/ana/repo/{commit}/LEEME.md www.notion.com/help
+            www.notion.com/help/guides notion.com/integrations
+            www.canva.com/help/design www.canva.com/designers www.figma.com/blog/file help.figma.com/hc/es miro.com/apps
+            trello.com/guide www.box.company.example/x github.com/ana/repo""".split()
+        casos = [(nube, "nube compartida"), (codigo, "un código"), (publicas, None)]
+        with mock.patch.object(descarga, "es_red_publica", return_value=True):
+            for direcciones, motivo in casos:
+                for direccion in direcciones:
+                    with self.subTest(direccion):
+                        hallado = descarga.motivo_de_direccion(f"https://{direccion}")
+                        self.assertIsNone(hallado) if motivo is None else self.assertIn(motivo, hallado or "")
 
     def test_por_duda_es_privada(self):
         opaco = "4f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c"
@@ -409,6 +453,8 @@ class Destinos(Leer):
         casos = {
             "lista": (html(articulo(f"<p>El {PRIVADA} llega.</p>")), "lista privada"),
             "partida": (html(articulo(f"<p>El {nombre}</p><h2>Otro</h2><p>{apellido} llega.</p>")), "lista privada"),
+            "en-dos-celdas": (html(articulo(f"<table><tr><td>{nombre}</td><td>{apellido}</td></tr></table>")), "lista privada"),
+            "con-celda-vacia": (html(articulo(f"<table><tr><td>{nombre}<td><td>{apellido}</table>")), "lista privada"),
             "en-el-titulo": (html(articulo(), titulo=f"Guía de {PRIVADA}"), "lista privada"),
             "clave": (html(articulo(f"<p>{clave}</p>")), "una clave"),
         }
@@ -508,6 +554,8 @@ class CambiarDestino(Leer):
         casos = {
             "lista": ({"texto": f"[p. 1] El {PRIVADA} llega.\n"}, "lista privada"),
             "partida": ({"texto": f"[p. 1] El {nombre}\n## Otro\n[p. 2] {apellido} llega.\n"}, "lista privada"),
+            "en-dos-celdas": ({"texto": f"[§ Turno] {nombre} | | {apellido}\n"}, "lista privada"),
+            "en-dos-filas": ({"texto": f"[§ Turno] 9:00 | {nombre} |\n[§ Turno] | {apellido}\n"}, "lista privada"),
             "clave": ({"texto": f"[p. 1] {clave}\n"}, "una clave"),
             "correo": ({"texto": "[p. 1] escribir a ana@example.com\n"}, "un correo"),
             "en-la-ficha": ({"ficha": {"title": "Acta", "autor": PRIVADA}}, "lista privada"),

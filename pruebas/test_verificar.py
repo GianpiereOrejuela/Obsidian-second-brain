@@ -230,6 +230,11 @@ class DocumentacionPublica(Verificar):
         """{caso: (URL de --doc, página, motivo)}."""
         normal = ("text/markdown", TEXTO_DOC)
         con_lista = ("text/markdown", f"{TEXTO_DOC} El {PRIVADA} llega.")
+        nombre, apellido = PRIVADA.split()
+        partida = f"<p>{TEXTO_DOC}</p><p>El {nombre}</p><h2>Otro</h2><p>{apellido} llega.</p>"
+        en_celdas = f"{TEXTO_DOC}\n\n{nombre} | {apellido}\n"
+        sustitutos = f"{TEXTO_DOC} " + "\ufffd" * 40
+        lugar = f"{TEXTO_DOC}\n\n[§ {PRIVADA}] llega.\n"
         return {
             "nube": ("https://docs.google.com/document/d/abc", normal, "nube compartida"),
             "usuario": ("https://ana@docs.example.com/a.md", normal, "usuario"),
@@ -237,6 +242,17 @@ class DocumentacionPublica(Verificar):
             "red": ("https://intranet.example.com/a.md", normal, "red no pública"),
             "salto": ("https://docs.example.com/salta.md", (*normal, "https://intranet.example.com/a.md"), "red no pública"),
             "texto": ("https://docs.example.com/con-lista.md", con_lista, "lista privada"),
+            "un título en medio": ("https://docs.example.com/a", ("text/html", partida), "lista privada"),
+            "un título en medio, en Markdown": (
+                "https://docs.example.com/b.md",
+                ("text/markdown", f"{TEXTO_DOC}\n\nEl {nombre}\n## Otro\n{apellido} llega.\n"),
+                "lista privada",
+            ),
+            "en dos celdas": ("https://docs.example.com/c.md", ("text/markdown", en_celdas), "lista privada"),
+            "en lo que parece un lugar": ("https://docs.example.com/d.md", ("text/markdown", lugar), "lista privada"),
+            "otra codificación": ("https://docs.example.com/e.md", ("text/markdown", sustitutos), "no se puede leer"),
+            "binario": ("https://docs.example.com/f.md", ("text/markdown", f"{TEXTO_DOC} \0"), "no se puede leer"),
+            "código": ("https://docs.example.com/p/a1b2c3d4e5f6a7b8", normal, "un código"),
         }
 
     def test_en_uno_publico_no_se_manda_nada(self):
@@ -483,6 +499,16 @@ class Documentos(Verificar):
                 self.paginas({DOC: pagina})
                 self.falta(motivo)
         self.assertFalse(self.llamo_al_modelo())
+
+    def test_un_fallo_solo_nombra_el_servidor(self):
+        firmada = "https://docs.example.com/a?sig=reservada"
+        vacia = ("text/html", "<html><body></body></html>")
+        for pagina in (None, ("application/pdf", TEXTO_DOC), vacia, ("text/plain", "a " * descarga.TOPE_DESCARGA)):
+            with self.subTest(pagina and pagina[0]):
+                self.paginas({DOC: ("text/markdown", TEXTO_DOC)} | ({firmada: pagina} if pagina else {}))
+                error = self.sale(2, "reintentos", "--doc", firmada).stderr
+                self.assertIn("docs.example.com", error)
+                self.assertNotIn("reservada", error)
 
     def test_solo_https(self):
         for url in ("http://docs.example.com/a", "file:///etc/hostname"):

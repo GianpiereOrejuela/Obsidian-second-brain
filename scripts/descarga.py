@@ -3,6 +3,7 @@
 import html.parser
 import http.client
 import ipaddress
+import posixpath
 import re
 import socket
 import time
@@ -58,6 +59,14 @@ class Bajada(NamedTuple):
         return self.saltos[-1]
 
 
+def servidor_de(url):
+    """Lo que un aviso dice de una dirección: entera puede llevar una firma."""
+    try:
+        return urlsplit(url).hostname or "esa dirección"
+    except ValueError:
+        return "esa dirección"
+
+
 def bajar(url, tope=TOPE_DESCARGA):
     """La respuesta entera, con tope de tiempo y de tamaño."""
     limite = time.monotonic() + TIEMPO_DESCARGA
@@ -68,14 +77,14 @@ def bajar(url, tope=TOPE_DESCARGA):
             while trozo := respuesta.read1(65536):
                 datos += trozo
                 if len(datos) > tope:
-                    raise Fallo(f"{url} pesa demasiado (más de {tope} bytes)")
+                    raise Fallo(f"la página de {servidor_de(url)} pesa demasiado (más de {tope} bytes)")
                 if time.monotonic() > limite:
-                    raise Fallo(f"{url} tardó demasiado (más de {TIEMPO_DESCARGA} s)")
+                    raise Fallo(f"la página de {servidor_de(url)} tardó demasiado (más de {TIEMPO_DESCARGA} s)")
             tipo = respuesta.headers.get_content_type()
             texto = datos.decode(respuesta.headers.get_content_charset() or "utf-8", errors="replace")
     except (OSError, ValueError, LookupError, http.client.HTTPException) as error:
         codigo = f" {error.code}" if hasattr(error, "code") else ""
-        raise Fallo(f"no se pudo bajar {url} ({type(error).__name__}{codigo})") from error
+        raise Fallo(f"no se pudo bajar la página de {servidor_de(url)} ({type(error).__name__}{codigo})") from error
     return Bajada(tipo, texto, bytes(datos), tuple(saltos))
 
 
@@ -156,12 +165,22 @@ def a_texto(pagina, titulos=True, recorrido=None):
 
 # Qué direcciones son públicas (FORMATO.md). Ante la duda, no: una fuga no tiene arreglo.
 
-# Servicios donde cada cual guarda lo suyo: que un enlace se abra sin sesión no lo hace público.
+# Servicios donde cada cual guarda lo suyo: que un enlace se abra sin sesión no lo hace público. Con ruta, solo lo que
+# empieza por ella: el resto del sitio es del servicio.
 NUBES = tuple(
     "drive.google.com docs.google.com forms.gle googleusercontent.com usercontent.google.com dropbox.com"
     " dropboxusercontent.com db.tt onedrive.com onedrive.live.com 1drv.com 1drv.ms sharepoint.com notion.so notion.site"
-    " notion.com icloud.com wetransfer.com we.tl".split()
+    " notion.com icloud.com wetransfer.com we.tl box.com mega.nz mega.io pcloud.com gist.github.com sites.google.com"
+    " chatgpt.com chat.openai.com claude.ai gemini.google.com perplexity.ai airtable.com atlassian.net coda.io evernote.com"
+    " loom.com typeform.com canva.com/design figma.com/file figma.com/design figma.com/proto figma.com/board"
+    " figma.com/slides miro.com/app trello.com/b trello.com/c".split()
 )
+# Lo que sí es del servicio dentro de una nube entera.
+DOCUMENTACION = ("notion.com/help", "notion.com/integrations")
+UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
+LARGO_DE_CODIGO = 16
+# Aquí 40 cifras hexadecimales son un commit, que es público si lo es el repositorio.
+CON_COMMITS = ("github.com", "www.github.com", "raw.githubusercontent.com")
 NOMBRE_SECRETO = re.compile(r"sig|token|key|auth|secret|pass|pwd|credential|session|ticket|jwt|code|invite|share|hmac|otp", re.I)
 # Largo y con letras y cifras: es más probable un testigo que una palabra.
 VALOR_OPACO = re.compile(r"(?=[^0-9]*[0-9])(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9+/=._~-]{24,}")
@@ -178,6 +197,36 @@ def es_red_publica(host):
     return bool(direcciones) and all(ip.is_global and not ip.is_multicast for ip in direcciones)
 
 
+def empieza_por(ruta, comienzo):
+    return not comienzo or f"{ruta}/".startswith(f"{comienzo}/")
+
+
+def es_nube(host, camino):
+    # Como la entiende el servidor: sin `..` ni barras repetidas.
+    ruta = posixpath.normpath(f"/{camino}").strip("/").lower()
+    entera = f"{host.removeprefix('www.')}/{ruta}"
+    if any(empieza_por(entera, documentacion) for documentacion in DOCUMENTACION):
+        return False
+    for nube in NUBES:
+        servidor, _, comienzo = nube.partition("/")
+        if (host == servidor or host.endswith(f".{servidor}")) and empieza_por(ruta, comienzo):
+            return True
+    return False
+
+
+def lleva_codigo(host, camino):
+    """Si la ruta trae algo imposible de adivinar: la página es de quien tenga el enlace."""
+    if UUID.search(camino):
+        return True
+    return any(
+        len(trozo) >= LARGO_DE_CODIGO
+        and any(map(str.isdigit, trozo))
+        and any(map(str.isalpha, trozo))
+        and not (host in CON_COMMITS and re.fullmatch(r"[0-9a-f]{40}", trozo))
+        for trozo in re.findall(r"[^\W_]+", camino)
+    )
+
+
 def motivo_de_direccion(url):
     """Por qué esa dirección no es pública, o None. El motivo nunca la repite."""
     try:
@@ -190,25 +239,36 @@ def motivo_de_direccion(url):
         return "la dirección no es https"
     if "@" in partes.netloc:
         return "la dirección lleva usuario"
-    if any(host == nube or host.endswith(f".{nube}") for nube in NUBES):
+    camino = unquote(partes.path)
+    if es_nube(host, camino):
         return "es de una nube compartida"
     parametros = parse_qsl(partes.query, keep_blank_values=True) + parse_qsl(partes.fragment)
     if any(NOMBRE_SECRETO.search(nombre) or VALOR_OPACO.fullmatch(valor) for nombre, valor in parametros):
         return "la dirección lleva firma o clave"
+    if lleva_codigo(host, camino):
+        return "la dirección lleva un código que no se puede adivinar"
     if not es_red_publica(host):
         return "resuelve a una red no pública, o no se puede resolver"
     return None
 
 
+def se_lee(texto):
+    """Una codificación mal declarada llena el texto de sustitutos: no se sabe qué dice."""
+    return "\0" not in texto and texto.count("\ufffd") <= len(texto) // 200
+
+
 def motivo_privado(saltos, textos):
-    """Por qué lo bajado por esas direcciones no puede tratarse como público, o None."""
+    """Por qué lo bajado por esas direcciones no puede tratarse como público, o None.
+
+    Cada texto se mira tal cual y como se leía seguido: un título o una celda en medio no esconden un nombre.
+    """
     if motivo := next(filter(None, map(motivo_de_direccion, saltos)), None):
         return motivo
     try:
         terminos = cerebro.Terminos(tuple(cerebro.cargar_privadas()), personales=False)
     except cerebro.Rechazo:
         return "privadas.txt no se puede leer"
-    for texto in (*map(unquote, saltos), *textos):
+    for texto in (*map(unquote, saltos), *(forma for uno in textos for forma in (uno, *cerebro.corrido(uno)))):
         if motivos := cerebro.privado(texto, terminos):
             return f"la dirección o el texto {motivos[0]}"
     return None
