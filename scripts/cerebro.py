@@ -8,6 +8,7 @@ import argparse
 import calendar
 import datetime
 import difflib
+import functools
 import hashlib
 import json
 import re
@@ -612,6 +613,11 @@ def revisar_copia(texto, fuentes, terminos):
     return motivos, sin_texto
 
 
+def tiene_lugar(texto, lugar):
+    """Si ese lugar encabeza algún párrafo del documento."""
+    return lugar in LUGAR.findall(texto)
+
+
 def revisar_lugares(raiz, campos, terminos):
     """Un lugar citado tiene que encabezar un párrafo de su documento. Sin el texto no se mira: lo dice `revisar_copia`."""
     motivos = []
@@ -619,7 +625,7 @@ def revisar_lugares(raiz, campos, terminos):
         if (fuente := cita["documento"]) is None or (texto := lectura_terminada(fuente)) is None:
             continue
         lugar = cita["lugar"]
-        if lugar in LUGAR.findall(texto):
+        if tiene_lugar(texto, lugar):
             continue
         # De una fuente privada, en la raíz pública no se enseña ni el id ni el lugar.
         callar = not raiz.privada and destino_de(fuente, raiz.repo) == PRIVADO
@@ -658,9 +664,16 @@ def terminos_de(raiz, privada):
         return EN_PRIVADA
     lista = tuple(cargar_privadas())
     material = material_privado(privada)
-    privados = {
-        tramo for texto in material.textos for parte in partes_de(texto) for tramo in tramos(parte, TRAMO_PRIVADO)
-    }
+
+    @functools.cache  # el historial privado repite las mismas citas
+    def es_publico(fuente, lugar):
+        """El título de un apartado de una página pública no es privado porque una nota privada lo cite."""
+        if destino_de(fuente, raiz.repo) != PUBLICO:
+            return False
+        return (texto := lectura_terminada(fuente)) is not None and tiene_lugar(texto, lugar)
+
+    textos = [sin_citas(texto, lambda cita: es_publico(cita["documento"], cita["lugar"])) for texto in material.textos]
+    privados = {tramo for texto in textos for parte in partes_de(texto) for tramo in tramos(parte, TRAMO_PRIVADO)}
     return Terminos(
         lista,
         nombres=como_palabra(material.nombres) if material.nombres else None,

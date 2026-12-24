@@ -562,5 +562,57 @@ class Nombre(Citas):
         self.assertIn(f"conocimientos/{WEB}.md: {self.MOTIVO}", errores)
 
 
+class TituloPublico(Citas, ConRemoto):
+    """Una nota privada y otra pública citan el mismo apartado, de título largo, de una página pública."""
+
+    LUGAR = f"§ {TITULO_LARGO}"
+    RESERVADO = "Nadie debe saber que la llave del almacén está bajo la maceta"
+
+    def setUp(self):
+        super().setUp()
+        self.pasa()
+        self.lectura(WEB)
+
+    def privada_que_cita(self, lugar=LUGAR, **cambios):
+        texto = nota_privada(f"Según {AUTOR}. Se apunta cada corte.\n", atribuir=False, fuentes=[cita(lugar, WEB)], **cambios)
+        self.escribir_privado("borradores/reparto-del-norte.md", texto)
+
+    def publicar_la_publica(self):
+        resultado = self.citar(nota_doc(fuentes=[cita(self.LUGAR, WEB)]), WEB)
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.aprobar()
+        self.assertEqual(self.cerebro("validar").returncode, 0)
+        self.pasa()
+
+    def test_con_la_privada_en_borrador(self):
+        self.privada_que_cita()
+        self.publicar_la_publica()
+
+    def test_con_la_privada_publicada(self):
+        self.privada_que_cita()
+        ficha = self.ficha_doc(WEB)
+        self.escribir_privado(f"borradores/fuentes/{WEB}.md", ficha.read_text(encoding="utf-8"))
+        self.aprobar("reparto-del-norte")
+        self.publicar_la_publica()
+
+    def test_lo_que_no_es_el_titulo_de_un_apartado_publico_sigue_contando(self):
+        casos = {
+            "el documento es privado": (TITULO_LARGO, {}, lambda carpeta: self.destino(WEB)),
+            "falta su texto": (TITULO_LARGO, {}, shutil.rmtree),
+            "la lectura no terminó": (TITULO_LARGO, {}, lambda carpeta: (carpeta / "documento.json").unlink()),
+            "el lugar es inventado": (self.RESERVADO, {"lugar": f"§ {self.RESERVADO}"}, lambda carpeta: None),
+            "la cita se repite en otro campo": (TITULO_LARGO, {"para_que": cita(self.LUGAR, WEB)}, lambda carpeta: None),
+        }
+        for nombre, (texto, cambios, preparar) in casos.items():
+            with self.subTest(nombre):
+                preparar(self.lectura(WEB))
+                self.privada_que_cita(**cambios)
+                self.con_archivo("apuntes.md", f"{texto}\n")
+                try:
+                    self.assertNotIn(texto, self.bloquea("apuntes.md: copia 8 o más palabras seguidas de algo privado"))
+                finally:
+                    self.git("reset", "-q", "--hard", "HEAD~1")
+
+
 if __name__ == "__main__":
     unittest.main()
