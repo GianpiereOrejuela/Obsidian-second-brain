@@ -1004,6 +1004,7 @@ def preparar(raiz, slug, terminos):
         "titulo": campos["title"].strip(),
         "borrador": datos,
         "contrastado": campos["contrastado"],
+        "citadas": citados,
     }
 
 
@@ -1510,15 +1511,18 @@ def comprobada(raiz, slug, plan):
     if motivos:
         raise Rechazo(*motivos)
     recuento = registro["recuento"]
-    lineas, video, consejos = sum(recuento.values()), recuento.get("video", 0), recuento.get("consejo", 0)
+    lineas, consejos = sum(recuento.values()), recuento.get("consejo", 0)
+    # Con algún documento el veredicto es «original»; con solo videos, «video».
+    fiel = recuento.get("video", 0) + recuento.get("original", 0)
+    fuentes = " o ".join(sorted({f"el {clase_de(fuente).que}" for fuente in plan["citadas"]}, reverse=True))
     if solo_fuente:
         return (
-            f"Comprobada por un segundo modelo solo contra su fuente: {lineas} líneas, {video} con el video,"
+            f"Comprobada por un segundo modelo solo contra su fuente: {lineas} líneas, {fiel} con {fuentes},"
             f" {recuento.get('ficha', 0)} con la ficha, {consejos} consejos"
         )
     return (
         f"Comprobada por un segundo modelo: {lineas} líneas, {recuento.get('documentacion', 0)} con la documentación,"
-        f" {video} con el video, {consejos} consejos"
+        f" {fiel} con {fuentes}, {consejos} consejos"
     )
 
 

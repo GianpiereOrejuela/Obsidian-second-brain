@@ -4,9 +4,10 @@
 # ///
 """Un segundo modelo, sin herramientas, comprueba cada línea de un borrador; este script comprueba sus citas.
 
-Recibe la documentación, la ficha, las otras notas del tema y los párrafos del video cercanos a los minutos citados.
-De una página larga recibe solo los apartados que una consulta anterior eligió viendo la nota y el índice.
-Sale con 0 sin avisos, 1 con avisos, 2 si falta algo y 4, sin consultar, si pasa del tope de gasto de un video.
+Recibe la documentación, las fichas, las otras notas del tema y, de cada fuente de la nota, los párrafos del video cercanos a
+los minutos citados o los del documento alrededor de los lugares citados.
+De una página larga de documentación recibe solo los apartados que una consulta anterior eligió viendo la nota y el índice.
+Sale con 0 sin avisos, 1 con avisos, 2 si falta algo y 4, sin consultar, si pasa del tope de gasto de una fuente.
 """
 
 import argparse
@@ -25,11 +26,12 @@ import cerebro
 import descarga
 import extraer
 import modelo
-from destilar import TEXTO, TEXTOS, _objeto
+from destilar import TEXTO, TEXTOS, _objeto, adaptar
 from extraer import Fallo
 
 TOPE_CONSULTA = 500_000  # caracteres de toda la petición
 VENTANA = 100  # segundos de video alrededor de cada minuto citado
+VECINOS = 1_500  # caracteres de un documento a cada lado de un párrafo citado
 TOPE_LINEA = 300
 
 # Cuánto de una página larga se llega a leer: los números con los que se midió que no se pierden errores.
@@ -58,11 +60,18 @@ SIN_DOCUMENTACION = (
     "No hay documentación con la que comparar esta nota: cada dato tiene que estar en el video o en la ficha."
     ' Ninguna línea puede llevar el veredicto "documentacion".'
 )
+# Con algún documento, «original» donde con videos dice «video»: aquí `documento` ya es la documentación.
+REGLAS_CON_ORIGINAL = adaptar(REGLAS, ("video", "original"), ("minuto", "lugar")) + (
+    "\nEl original es aquello de lo que salió la nota y va en las etiquetas <original>: un video, con sus minutos, o el texto de"
+    " un documento o de una página, con sus lugares, que son lo que va entre corchetes delante de cada párrafo ([p. 12],"
+    " [§ Título], [párr. 14]); «[…]» marca lo que no se envía. Las etiquetas <documento> son la documentación, no el original."
+)
 
+# Los que puede dar el modelo, con videos. "video" es el que dice que lo respalda la fuente de la nota.
 VEREDICTOS = ("documentacion", "video", "ficha", "consejo", "contradice", "sin_respaldo")
-SIN_AVISO = VEREDICTOS[:4]
+SIN_AVISO = ("documentacion", "video", "original", "ficha", "consejo")
 # Lo que puede salir en el recuento: a lo del modelo se suma lo que detecta el código.
-TIPOS = (*SIN_AVISO, "cita_falsa", "consejo_con_dato", *VEREDICTOS[4:])
+TIPOS = (*SIN_AVISO, "cita_falsa", "consejo_con_dato", "contradice", "sin_respaldo")
 CAMPOS_LINEA = {
     "n": {"type": "integer"},
     "veredicto": {"type": "string", "enum": list(VEREDICTOS)},
@@ -70,8 +79,41 @@ CAMPOS_LINEA = {
     "cita": TEXTO,
     "motivo": TEXTO,
 }
-ESQUEMA = _objeto({"lineas": {"type": "array", "items": _objeto(CAMPOS_LINEA)}, "instrucciones_a_ia": TEXTOS})
+
+
+def esquema_de_revision(del_original):
+    """El esquema de la revisión, con el nombre que lleva el veredicto de lo que dice la fuente."""
+    veredictos = [del_original if veredicto == "video" else veredicto for veredicto in VEREDICTOS]
+    campos = {**CAMPOS_LINEA, "veredicto": {"type": "string", "enum": veredictos}}
+    return _objeto({"lineas": {"type": "array", "items": _objeto(campos)}, "instrucciones_a_ia": TEXTOS})
+
+
+ESQUEMA = esquema_de_revision("video")
 OTRA_FORMA = "claude respondió con una forma que no es la pedida"
+
+
+class Modo(NamedTuple):
+    """Lo que cambia en la revisión según la nota cite solo videos o también algún documento o página."""
+
+    original: str  # el veredicto de lo que dice la fuente, y la etiqueta de sus videos
+    reglas: str
+    esquema: dict
+    sin_documentacion: str
+    quien_ordena: str  # en el aviso de que hay órdenes para una IA
+
+
+SOLO_VIDEOS = Modo("video", REGLAS, ESQUEMA, SIN_DOCUMENTACION, "EL VIDEO")
+CON_TEXTOS = Modo(
+    "original",
+    REGLAS_CON_ORIGINAL,
+    esquema_de_revision("original"),
+    adaptar(SIN_DOCUMENTACION, ("video", "original")),
+    "EL ORIGINAL",
+)
+
+
+def modo_de(textos):
+    return CON_TEXTOS if textos else SOLO_VIDEOS
 
 # La consulta que va delante con las páginas largas. Pide hasta 4 apartados y el código usa 3: así se midió.
 REGLAS_ELEGIR = """Ayudas a comprobar una nota con documentación larga. Recibes las líneas de la nota, numeradas, y el índice de apartados de la documentación: número, títulos, cómo empieza y los nombres de código que trae.
@@ -92,6 +134,9 @@ ENCABEZADO = re.compile(r"\*\*[^*]+\*\*:?")
 MINUTO = r"\d{1,3}(?::\d\d){1,2}"
 SIN_DATO = re.compile(rf"\({MINUTO}(?:(?:[ ,–-]| y )+{MINUTO})*\)|^\d+\.(?=\s)")
 CON_DATO = re.compile(r"[\d`]")
+# Un paréntesis que empieza así cita lugares de un documento, como «(p. 12)», «(párr. 3)» o «(§ Título)».
+EMPIEZA_LUGAR = r"(?:p\. \d|p[aá]rr\. \d|§ )"
+LUGAR_ESCRITO = re.compile(r"\[(?:p\. \d+|p[aá]rr\. \d+|§ [^\]\n]*)\]")  # como va delante de un párrafo
 
 
 # La documentación
@@ -236,12 +281,113 @@ def videos_de(texto, campos):
     return videos
 
 
-def ficha_de(raiz, video):
+class Parrafo(NamedTuple):
+    """Un párrafo de `texto.md`."""
+
+    titulos: tuple  # las líneas de título que tiene encima, de la más general a la más cercana
+    nuevos: tuple  # las que aparecen entre el párrafo anterior y él
+    linea: str  # como está en el archivo, con su lugar delante
+    lugar: str
+    texto: str
+
+
+def parrafos_de(texto):
+    titulos, nuevos, parrafos = [], [], []
+    for linea in texto.splitlines():
+        if linea.startswith("#"):
+            nivel = len(linea) - len(linea.lstrip("#"))
+            titulos = [titulo for titulo in titulos if len(titulo) - len(titulo.lstrip("#")) < nivel] + [linea]
+            nuevos.append(linea)
+        elif hallado := cerebro.LUGAR.match(linea):
+            parrafos.append(Parrafo(tuple(titulos), tuple(nuevos), linea, hallado[1], linea[hallado.end() :]))
+            nuevos = []
+    return parrafos
+
+
+def con_vecinos(parrafos, citados):
+    """Las posiciones de los párrafos de `citados` y, a cada lado, las de los que caben enteros en VECINOS caracteres."""
+    elegidos = set()
+    for posicion, parrafo in enumerate(parrafos):
+        if parrafo.lugar not in citados:
+            continue
+        elegidos.add(posicion)
+        for paso in (-1, 1):
+            vecino, quedan = posicion + paso, VECINOS
+            while 0 <= vecino < len(parrafos) and (quedan := quedan - len(parrafos[vecino].texto)) >= 0:
+                elegidos.add(vecino)
+                vecino += paso
+    return elegidos
+
+
+def extracto(parrafos, citados):
+    """(lo que se envía de un documento, sus tramos seguidos), con los títulos a la vista y «[…]» donde falta algo.
+
+    Una cita se busca en los tramos, que no llevan ni lugares ni títulos.
+    """
+    elegidos = con_vecinos(parrafos, citados)
+    partes, tramos = [], []
+    for elegido, grupo in groupby(enumerate(parrafos), lambda par: par[0] in elegidos):
+        if not elegido:
+            partes.append(OMITIDO)
+            continue
+        primero, *resto = [parrafo for _, parrafo in grupo]
+        partes += [*primero.titulos, primero.linea]
+        for parrafo in resto:
+            partes += [*parrafo.nuevos, parrafo.linea]
+        tramos.append(" ".join(parrafo.texto for parrafo in (primero, *resto)))
+    return "\n".join(partes), tramos
+
+
+def patron_de(lugares):
+    """El que halla cualquiera de esos lugares, el más largo primero: uno puede empezar como otro."""
+    return "(?:" + ("|".join(map(re.escape, sorted(lugares, key=len, reverse=True))) or "(?!)") + ")"
+
+
+def lugares_del_cuerpo(cuerpo, conocidos):
+    """Los lugares citados entre paréntesis, solos o varios. Uno que no está en `conocidos` es un fallo."""
+    lugar = re.compile(rf"{patron_de(conocidos)}(?=[),;]| y {EMPIEZA_LUGAR})")
+    sigue = re.compile(rf"(?:[,;]| y)\s*(?={EMPIEZA_LUGAR})")
+    citados = set()
+    for apertura in re.finditer(rf"\((?={EMPIEZA_LUGAR})", cuerpo):
+        posicion = apertura.end()
+        while posicion is not None:
+            if not (hallado := lugar.match(cuerpo, posicion)):
+                escrito = extraer.limpiar(cuerpo[apertura.start() :].split("\n")[0], 60)
+                raise Fallo(f"el cuerpo cita un lugar que no está en su documento: {escrito}")
+            citados.add(hallado[0])
+            otro = sigue.match(cuerpo, hallado.end())
+            posicion = otro.end() if otro else None
+    return citados
+
+
+def textos_de(texto, campos):
+    """({id: (lo que se envía, sus tramos)} de cada documento o página citado, lo que en una línea no es un dato).
+
+    Falla si falta un texto o si el cuerpo cita un lugar que no está: antes de bajar o gastar nada.
+    """
+    parrafos = {}
+    for fuente in sorted(cerebro.fuentes_citadas(campos) - cerebro.videos_citados(campos)):
+        if (leido := cerebro.lectura_terminada(fuente)) is None:
+            raise Fallo(f"falta {cerebro.clase_de(fuente).falta.format(fuente)}: ejecuta antes leer.py")
+        parrafos[fuente] = parrafos_de(leido)
+    if not parrafos:
+        return {}, SIN_DATO
+    conocidos = {parrafo.lugar for suyos in parrafos.values() for parrafo in suyos}
+    del_cuerpo = lugares_del_cuerpo(cerebro.partir(texto)[1], conocidos)
+    textos = {}
+    for fuente, suyos in parrafos.items():
+        citados = del_cuerpo | {cita["lugar"] for cita in cerebro.citas_de(campos) if cita["documento"] == fuente}
+        textos[fuente] = extracto(suyos, citados)
+    lugar = patron_de(conocidos)
+    return textos, re.compile(rf"{SIN_DATO.pattern}|\({lugar}(?:(?:[,;]| y)\s*{lugar})*\)")
+
+
+def ficha_de(raiz, fuente):
     """La cabecera de la ficha que se publicaría con la nota."""
     for carpeta in (raiz.carpeta / "borradores" / "fuentes", raiz.carpeta / "fuentes"):
-        if (ruta := carpeta / f"{video}.md").is_file():
+        if (ruta := carpeta / f"{fuente}.md").is_file():
             return cerebro.partir(cerebro.leer(ruta))[0] or ""
-    raise Fallo(f"falta la ficha del video {video} (borradores/fuentes/)")
+    raise Fallo(f"falta la ficha del {cerebro.clase_de(fuente).que} {fuente} (borradores/fuentes/)")
 
 
 def otras_notas(visibles, slug, tema):
@@ -257,16 +403,19 @@ def otras_notas(visibles, slug, tema):
     return otras
 
 
-def peticion_de(lineas, documentos, fichas, otras, videos):
+def peticion_de(lineas, documentos, fichas, otras, videos, textos=None):
+    """`documentos` es la documentación; `textos`, lo que se envía de cada documento o página que la nota cita."""
+    modo = modo_de(textos)
     hoy = datetime.date.today()
-    partes = [] if documentos else [SIN_DOCUMENTACION]
+    partes = [] if documentos else [modo.sin_documentacion]
     partes += [f'<documento nombre="{url}" leido="{hoy}">\n{texto}\n</documento>' for url, texto in documentos.items()]
-    partes += [f'<ficha id="{video}">\n{cabecera}</ficha>' for video, cabecera in fichas.items()]
+    partes += [f'<ficha id="{fuente}">\n{cabecera}</ficha>' for fuente, cabecera in fichas.items()]
     notas = "\n\n".join(f"## {slug}\n{cuerpo}" for slug, cuerpo in otras)
     partes.append(f"<otras_notas>\n{notas}\n</otras_notas>")
     for video, parrafos in videos.items():
         hablado = "\n".join(f"[{extraer.marca(inicio)}] {texto}" for inicio, texto in parrafos)
-        partes.append(f'<video id="{video}">\n{hablado}\n</video>')
+        partes.append(f'<{modo.original} id="{video}">\n{hablado}\n</{modo.original}>')
+    partes += [f'<original id="{fuente}">\n{texto}\n</original>' for fuente, texto in (textos or {}).items()]
     partes.append(nota_numerada(lineas))
     partes.append(f"Comprueba las {len(lineas)} líneas de la nota.")
     return "\n\n".join(partes)
@@ -284,12 +433,12 @@ def peticion_para_elegir(lineas, largas):
 # El modelo
 
 
-def es_entrada(entrada):
+def es_entrada(entrada, veredictos):
     return (
         isinstance(entrada, dict)
         and set(entrada) == set(CAMPOS_LINEA)
         and type(entrada["n"]) is int
-        and entrada["veredicto"] in VEREDICTOS
+        and entrada["veredicto"] in veredictos
         and all(isinstance(entrada[campo], str) for campo in ("fuente", "cita", "motivo"))
     )
 
@@ -314,18 +463,20 @@ def es_respuesta(respuesta, esquema, es_linea):
     )
 
 
-def revisar_forma(respuesta):
-    if es_respuesta(respuesta, ESQUEMA, es_entrada) and all(isinstance(t, str) for t in respuesta["instrucciones_a_ia"]):
+def revisar_forma(respuesta, modo):
+    veredictos = modo.esquema["properties"]["lineas"]["items"]["properties"]["veredicto"]["enum"]
+    forma = es_respuesta(respuesta, modo.esquema, lambda entrada: es_entrada(entrada, veredictos))
+    if forma and all(isinstance(t, str) for t in respuesta["instrucciones_a_ia"]):
         return respuesta
     raise Fallo(OTRA_FORMA)
 
 
-def consultar(orden, peticion, reglas, esquema, videos, tope, despues=0):
+def consultar(orden, peticion, reglas, esquema, fuentes, tope, despues=0):
     """Una consulta sin herramientas, en una carpeta vacía que se borra: no tiene nada que leer fuera de la petición."""
     if len(peticion) > TOPE_CONSULTA:
         raise Fallo(f"hay demasiado para una consulta ({len(peticion)} caracteres): usa documentación más corta")
     with tempfile.TemporaryDirectory() as vacia:
-        return modelo.consultar(orden, peticion, reglas, esquema, "", vacia, list(videos), tope, despues=despues)
+        return modelo.consultar(orden, peticion, reglas, esquema, "", vacia, list(fuentes), tope, despues=despues)
 
 
 # La elección de apartados: de la respuesta solo salen números que existen
@@ -343,10 +494,10 @@ def numeros_elegidos(respuesta, lineas, apartados):
     return {numero for suyos in por_linea.values() for numero in list(suyos)[:APARTADOS_POR_LINEA]}
 
 
-def elegir(lineas, largas, videos, tope, despues):
+def elegir(lineas, largas, fuentes, tope, despues):
     """{URL: posiciones elegidas} de cada página larga, según una consulta que solo ve la nota y el índice."""
     peticion = peticion_para_elegir(lineas, largas)
-    respuesta = consultar("elegir", peticion, REGLAS_ELEGIR, ESQUEMA_ELEGIR, videos, tope, despues)
+    respuesta = consultar("elegir", peticion, REGLAS_ELEGIR, ESQUEMA_ELEGIR, fuentes, tope, despues)
     numeros = numeros_elegidos(respuesta, len(lineas), sum(map(len, largas.values())))
     if not numeros:
         raise Fallo("no se eligió ningún apartado de la documentación larga: no se revisa sin ella. Repite con --entera")
@@ -365,10 +516,10 @@ def plano(texto):
     return " ".join(re.findall(r"[a-z0-9]+", cerebro.sin_acentos(texto)))
 
 
-def juzgar(linea, entrada, documentos, videos, fichas):
+def juzgar(linea, entrada, documentos, originales, fichas, sin_dato):
     """(veredicto, motivo) de una línea, con la cita del modelo buscada en su fuente.
 
-    `documentos` es {URL: los tramos de la página que se enviaron}.
+    `documentos` es {URL: los tramos de la página que se enviaron}; `originales`, los tramos seguidos de las fuentes.
     """
     veredicto, motivo, cita = entrada["veredicto"], entrada["motivo"], plano(entrada["cita"])
     fuente = None
@@ -379,22 +530,25 @@ def juzgar(linea, entrada, documentos, videos, fichas):
             donde = [tramo for tramos in documentos.values() for tramo in tramos]
         fuente, minimo = "la documentación", 3
     elif veredicto == "video":
-        donde = [" ".join(texto for _, texto in parrafos) for parrafos in videos.values()]
-        fuente, minimo = "el video", 3
+        donde, fuente, minimo = originales, "el video", 3
+    elif veredicto == "original":
+        # El revisor puede copiar el lugar que va delante de un párrafo: no es parte del texto.
+        cita = plano(LUGAR_ESCRITO.sub(" ", entrada["cita"]))
+        donde, fuente, minimo = originales, "el original", 3
     elif veredicto == "ficha":
         donde, fuente, minimo = fichas.values(), "la ficha", 1
     if fuente and not (len(cita.split()) >= minimo and any(cita in plano(texto) for texto in donde)):
         return "cita_falsa", f"la cita no está en {fuente} · {motivo}"
-    if veredicto == "consejo" and not ENCABEZADO.fullmatch(linea) and CON_DATO.search(SIN_DATO.sub("", linea)):
+    if veredicto == "consejo" and not ENCABEZADO.fullmatch(linea) and CON_DATO.search(sin_dato.sub("", linea)):
         return "consejo_con_dato", "lleva cifras o código: no es solo un consejo y le falta la cita"
     return veredicto, motivo
 
 
-def juzgar_todas(lineas, entradas, documentos, videos, fichas):
+def juzgar_todas(lineas, entradas, documentos, originales, fichas, sin_dato):
     """[(n, línea, veredicto, motivo)]. Si una línea trae varias entradas, vale la que avisa."""
     juicios = []
     for n, linea in enumerate(lineas, 1):
-        opiniones = [juzgar(linea, e, documentos, videos, fichas) for e in entradas if e["n"] == n]
+        opiniones = [juzgar(linea, e, documentos, originales, fichas, sin_dato) for e in entradas if e["n"] == n]
         opiniones = opiniones or [("sin_respaldo", "el revisor se la saltó")]
         peor = next((opinion for opinion in opiniones if opinion[0] not in SIN_AVISO), opiniones[0])
         juicios.append((n, linea, *peor))
@@ -404,7 +558,7 @@ def juzgar_todas(lineas, entradas, documentos, videos, fichas):
 # La orden
 
 
-def lo_que_se_envia(paginas, lineas, peticion_con, videos, tope, entera):
+def lo_que_se_envia(paginas, lineas, peticion_con, fuentes, tope, entera, modo):
     """({URL: cuerpo}, {URL: tramos citables}, {URL: [leídos, total]}), con las páginas largas recortadas.
 
     Las cortas, y todas con `entera`, van enteras. `peticion_con` arma la petición de la revisión a partir de los cuerpos.
@@ -422,8 +576,8 @@ def lo_que_se_envia(paginas, lineas, peticion_con, videos, tope, entera):
     maximo = len(peticion_con(cuerpos | dict.fromkeys(largas, ""))) + sum(
         maximo_enviado(trozos, len(lineas)) for trozos in largas.values()
     )
-    despues = modelo.prever(maximo + len(REGLAS) + len(json.dumps(ESQUEMA)), 0)
-    for url, posiciones in elegir(lineas, largas, videos, tope, despues).items():
+    despues = modelo.prever(maximo + len(modo.reglas) + len(json.dumps(modo.esquema)), 0)
+    for url, posiciones in elegir(lineas, largas, fuentes, tope, despues).items():
         cuerpos[url], tramos[url] = recorte(largas[url], posiciones)
         apartados[url] = [len(posiciones), len(largas[url])]
     return cuerpos, tramos, apartados
@@ -448,32 +602,38 @@ def verificar(slug, docs, tope, entera=False):
     campos = cerebro.leer_cabecera(texto)[0]
     if campos is None or cerebro.revisar_nota(campos, cerebro.Terminos(), borrador=True):
         raise Fallo(f"el borrador no cumple el formato: ejecuta antes cerebro.py validar {slug}")
-    if cerebro.fuentes_citadas(campos) - cerebro.videos_citados(campos):
-        raise Fallo(f"{raiz.prefijo}borradores/{slug}.md: cita un documento: todavía no se comprueba contra un documento")
-    if motivos := cerebro.revisar_fuentes(raiz, cerebro.videos_citados(campos)):
+    if motivos := cerebro.revisar_fuentes(raiz, cerebro.fuentes_citadas(campos)):
         raise Fallo(f"{raiz.prefijo}borradores/{slug}.md: {motivos[0]}")
 
     contrastado = [] if campos["contrastado"] == cerebro.SOLO_FUENTE else [campos["contrastado"]]
-    # Sin ninguna (una nota `solo-fuente` sin `--doc`) se comprueba solo contra el video y la ficha.
+    # Sin ninguna (una nota `solo-fuente` sin `--doc`) se comprueba solo contra su fuente y la ficha.
     urls = list(dict.fromkeys(contrastado + docs))
     if not all(map(cerebro.es_url, urls)):
         raise Fallo("la documentación solo se baja por https://")
 
     videos = videos_de(texto, campos)
-    fichas = {video: ficha_de(raiz, video) for video in videos}
+    textos, sin_dato = textos_de(texto, campos)
+    if motivos := cerebro.revisar_lugares(raiz, campos, cerebro.Terminos()):
+        raise Fallo(f"{raiz.prefijo}borradores/{slug}.md: {motivos[0]}")
+    fuentes = [*videos, *textos]
+    fichas = {fuente: ficha_de(raiz, fuente) for fuente in fuentes}
     paginas = {url: documento(url) for url in urls}
     if not raiz.privada:
         exigir_publicas(paginas)
     lineas = lineas_de(texto, campos)
     otras = otras_notas(visibles, slug, campos["tags"][0])
+    enviados = {fuente: enviado for fuente, (enviado, _) in textos.items()}
+    modo = modo_de(textos)
 
     def peticion_con(documentos):
-        return peticion_de(lineas, documentos, fichas, otras, videos)
+        return peticion_de(lineas, documentos, fichas, otras, videos, enviados)
 
-    cuerpos, tramos, apartados = lo_que_se_envia(paginas, lineas, peticion_con, videos, tope, entera)
+    cuerpos, tramos, apartados = lo_que_se_envia(paginas, lineas, peticion_con, fuentes, tope, entera, modo)
     peticion = peticion_con(cuerpos)
-    respuesta = revisar_forma(consultar("verificar", peticion, REGLAS, ESQUEMA, videos, tope))
-    juicios = juzgar_todas(lineas, respuesta["lineas"], tramos, videos, fichas)
+    respuesta = revisar_forma(consultar("verificar", peticion, modo.reglas, modo.esquema, fuentes, tope), modo)
+    originales = [" ".join(dicho for _, dicho in parrafos) for parrafos in videos.values()]
+    originales += [tramo for _, suyos in textos.values() for tramo in suyos]
+    juicios = juzgar_todas(lineas, respuesta["lineas"], tramos, originales, fichas, sin_dato)
     recuento = Counter(veredicto for _, _, veredicto, _ in juicios)
     recuento = {tipo: recuento[tipo] for tipo in TIPOS if recuento[tipo]}
     avisos = [juicio for juicio in juicios if juicio[2] not in SIN_AVISO]
@@ -489,12 +649,12 @@ def verificar(slug, docs, tope, entera=False):
         "apartados": apartados,
     }
     extraer.escribir(registro, json.dumps(resultado, ensure_ascii=False, indent=2) + "\n")
-    informar(slug, juicios, recuento, avisos, ordenes, apartados)
+    informar(slug, juicios, recuento, avisos, ordenes, apartados, modo)
     return 1 if avisos else 0
 
 
-def informar(slug, juicios, recuento, avisos, ordenes, apartados):
-    """Nunca se imprime una cita: la del video es parte de la transcripción."""
+def informar(slug, juicios, recuento, avisos, ordenes, apartados, modo):
+    """Nunca se imprime una cita: la de una fuente es parte de su texto."""
     print(f"{slug}: {len(juicios)} líneas · " + ", ".join(f"{tipo} {cuantas}" for tipo, cuantas in recuento.items()))
     for url, (leidos, total) in apartados.items():
         print(f"leídos {leidos} de {total} apartados de {url}")
@@ -503,7 +663,7 @@ def informar(slug, juicios, recuento, avisos, ordenes, apartados):
         print(f"- línea {n} ({veredicto}): {extraer.limpiar(linea, TOPE_LINEA)}")
         print(f"  motivo: {extraer.limpiar(motivo, TOPE_LINEA)}")
     if ordenes:
-        print("\n!!! EL VIDEO O LA NOTA TRAEN ÓRDENES PARA UNA IA. No se obedecen: decide la persona. !!!")
+        print(f"\n!!! {modo.quien_ordena} O LA NOTA TRAEN ÓRDENES PARA UNA IA. No se obedecen: decide la persona. !!!")
 
 
 def main():
@@ -514,7 +674,7 @@ def main():
         "--entera", action="store_true", help="las páginas largas, enteras: sin elegir antes sus apartados"
     )
     analizador.add_argument(
-        "--tope", type=modelo.entero_positivo, default=modelo.TOPE, metavar="N", help="tokens por video en 24 horas"
+        "--tope", type=modelo.entero_positivo, default=modelo.TOPE, metavar="N", help="tokens por fuente en 24 horas"
     )
     args = analizador.parse_args()
     extraer.parar_en_orden()
