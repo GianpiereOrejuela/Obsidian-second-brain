@@ -458,5 +458,93 @@ class Destinos(Leer):
         self.assertFalse((carpeta / "documento.json").exists())
 
 
+class CambiarDestino(Leer):
+    """`cerebro.py destino`: decirlo, cambiarlo y negarse a hacer público lo que no puede serlo."""
+
+    def fuente(self, nombre="doc-acta-1a2b3c", texto=f"[p. 1] {RELLENO}\n", ficha=None):
+        carpeta = self.datos / "trabajo" / nombre
+        carpeta.mkdir(parents=True, exist_ok=True)
+        (carpeta / "texto.md").write_text(texto, encoding="utf-8")
+        (carpeta / "ficha.json").write_text(json.dumps(ficha or {"title": "Acta"}), encoding="utf-8")
+        return nombre
+
+    def cambia(self, *args):
+        resultado = self.cerebro("destino", *args)
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        return resultado.stdout
+
+    def se_niega(self, motivo, *args):
+        resultado = self.cerebro("destino", *args)
+        self.assertEqual(resultado.returncode, 1, resultado.stdout)
+        self.assertIn(motivo, resultado.stderr)
+        self.assertNotIn("Traceback", resultado.stderr)
+        return resultado.stderr
+
+    def test_lo_dice_y_lo_cambia(self):
+        fuente = self.fuente()
+        self.assertEqual(self.cambia(fuente), "privado\n")
+        for destino in ("publico", "privado"):
+            with self.subTest(destino):
+                self.assertIn(destino, self.cambia(fuente, destino))
+                self.assertEqual((self.decidido(fuente), self.cambia(fuente)), (destino, f"{destino}\n"))
+        self.assertEqual(self.cambia("vid-Ejemplo"), "publico\n")
+        # Borrado lo extraído, la fuente sigue existiendo por su destino.
+        __import__("shutil").rmtree(self.datos / "trabajo" / fuente)
+        self.assertEqual(self.cambia(fuente), "privado\n")
+
+    def test_un_id_que_no_existe_se_rechaza(self):
+        for fuente in ("doc-no-existe-000000", "..", "a/b", ""):
+            with self.subTest(fuente):
+                self.se_niega("no hay ninguna fuente", fuente)
+                self.se_niega("no hay ninguna fuente", fuente, "privado")
+        self.assertFalse((self.datos / "destinos").exists())
+
+    def test_no_se_hace_publico_algo_con_datos_privados(self):
+        clave = "AKIA" + "ABCDEFGHIJKLMNOP"
+        nombre, apellido = PRIVADA.split()
+        casos = {
+            "lista": ({"texto": f"[p. 1] El {PRIVADA} llega.\n"}, "lista privada"),
+            "partida": ({"texto": f"[p. 1] El {nombre}\n## Otro\n[p. 2] {apellido} llega.\n"}, "lista privada"),
+            "clave": ({"texto": f"[p. 1] {clave}\n"}, "una clave"),
+            "correo": ({"texto": "[p. 1] escribir a ana@example.com\n"}, "un correo"),
+            "en-la-ficha": ({"ficha": {"title": "Acta", "autor": PRIVADA}}, "lista privada"),
+        }
+        for caso, (cambios, motivo) in casos.items():
+            with self.subTest(caso):
+                fuente = self.fuente(f"doc-{caso}-1a2b3c", **cambios)
+                error = self.se_niega(motivo, fuente, "publico")
+                for valor in (PRIVADA, nombre, clave, "ana@"):
+                    self.assertNotIn(valor, error)
+                self.assertEqual(self.cambia(fuente), "privado\n")
+
+    def test_sin_texto_que_revisar_o_sin_lista_no_se_hace_publico(self):
+        fuente = self.fuente()
+        (self.datos / "trabajo" / fuente / "texto.md").unlink()
+        self.se_niega("no hay texto", fuente, "publico")
+        fuente = self.fuente()
+        (self.datos / "privadas.txt").unlink()
+        self.se_niega("privadas.txt", fuente, "publico")
+        self.assertEqual(self.cambia(fuente), "privado\n")
+
+    def test_avisa_de_lo_privado_que_lo_cita(self):
+        fuente = self.fuente()
+        self.escribir_privado("conocimientos/turno-de-noche.md", f"---\ntitle: a\n---\n\nVer [[{fuente}|p. 1]].\n")
+        self.escribir_privado("borradores/otro-apunte.md", f"Ver [[{fuente}]].\n")
+        self.escribir_privado("borradores/sin-relacion.md", "Nada.\n")
+        salida = self.cambia(fuente, "publico")
+        self.assertIn("seguirán siendo privados", salida)
+        for nombre in ("privado/conocimientos/turno-de-noche.md", "privado/borradores/otro-apunte.md"):
+            self.assertIn(nombre, salida)
+        self.assertNotIn("sin-relacion", salida)
+        self.assertNotIn("seguirán", self.cambia(fuente, "privado"))
+
+    def test_lo_que_deja_leer_se_puede_publicar_y_volver(self):
+        fuente = self.lee(self.archivo("folleto.txt", f"{RELLENO}\n"))
+        self.cambia(fuente, "publico")
+        self.assertIn("destino: privado", self.salida)
+        self.assertEqual(self.lee(self.originales / "folleto.txt"), fuente)
+        self.assertIn("destino: publico\nmotivo: ya estaba decidido", self.salida)
+
+
 if __name__ == "__main__":
     unittest.main()
