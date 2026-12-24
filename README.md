@@ -83,8 +83,12 @@ apartado delante de cada párrafo para poder citarlo. No lo imprime. No hay OCR,
 Con ese texto, `uv run scripts/destilar.py --para '<objetivo>' -- <id>` propone notas como con un video, y
 `scripts/verificar.py` las comprueba contra los párrafos que citan; `/aprender` hace las dos cosas. Cada nota
 [cita su fuente](FORMATO.md#citar-un-documento-o-una-página) con la página, el apartado o el párrafo, y `cerebro.py` rechaza un
-lugar que no esté en el texto. De momento solo se estudian documentos de hasta 120.000 caracteres, que caben enteros en una
-consulta.
+lugar que no esté en el texto.
+
+Hasta 120.000 caracteres se estudia entero. Un documento más largo, como un libro, no se lee entero: otra consulta ve su índice y
+su comienzo, elige las partes que sirven a tu objetivo y solo esas se estudian; te dice cuáles, cuántas hay y dónde está el
+índice, `partes.md`. Para estudiar las que tú digas, sin elegir: `--partes 4,7-9`. Cómo se parte y cuánto se toma, en
+[FORMATO.md](FORMATO.md#documentos-largos).
 
 Cada lectura dice si lo que salga de ella podrá ser público y por qué. Un archivo de tu equipo es privado siempre; una página solo
 es pública si su dirección es de un servidor público, sin usuario, firma ni clave, y su texto no trae nada de `privadas.txt` ni

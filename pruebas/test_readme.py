@@ -89,6 +89,12 @@ class Ordenes(unittest.TestCase):
         ):
             self.assertIn(texto, prosa)
 
+    def test_dice_que_un_documento_largo_no_se_lee_entero(self):
+        prosa = " ".join(TEXTO.split("## Leer documentos y páginas web")[1].split("\n## ")[0].split())
+        for texto in ("120.000 caracteres", "no se lee entero", "partes.md", "--partes 4,7-9", "FORMATO.md#documentos-largos"):
+            self.assertIn(texto, prosa)
+        self.assertNotIn("De momento solo se estudian", prosa)
+
     def test_cuenta_como_usarlo_y_lo_que_no_esta_probado(self):
         for texto in ("/aprender", "privadas.txt", "--global", "conocimientos.base", "YT_DLP", "Desinstalar", "MIT", "CC BY 4.0"):
             self.assertIn(texto, TEXTO)
