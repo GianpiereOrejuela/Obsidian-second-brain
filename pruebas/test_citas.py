@@ -185,17 +185,29 @@ class Copia(Citas):
             "como la escribe YAML": valida,
             "entre comillas dobles y con escapes": valida.replace(f"'{cita(lugar)}'", f'"[[{DOC}|\\u00a7 {TITULO_LARGO}]]"'),
             "partida en dos líneas": valida.replace(f"'{cita(lugar)}'", f'"{cita(lugar).replace("mañana ", "mañana" + chr(10) + "    ")}"'),
+            "en un bloque": valida.replace(f"'{cita(lugar)}'", f"|-\n  {cita(lugar)}"),
+            "dos en una sola línea": valida.replace(f"\n- '{cita(lugar)}'", f" ['{cita(lugar)}', '{cita('p. 2')}']"),
         }
         for nombre, texto in formas.items():
             with self.subTest(nombre):
-                self.assertNotIn("copia", self.citar(texto).stderr)
+                errores = self.citar(texto).stderr
+                self.assertNotIn("copia", errores)
+                self.assertNotIn("campo «fuentes»", errores)
+        repetida = nota_doc(lugares=[lugar], para_que=cita(lugar))
         for nombre, texto in {
             "en el cuerpo": nota_doc(f"Según {AUTOR}. {TITULO_LARGO}.\n", [lugar]),
             "en otro campo": nota_doc(lugares=[lugar], para_que=TITULO_LARGO),
             "en un enlace del cuerpo": nota_doc(f"Según {AUTOR}. Ver {cita(lugar)}.\n", [lugar]),
+            "la misma cita en otro campo": repetida,
+            "la misma cita con un alias": repetida.replace("para_que: ", "para_que: &c ").replace(f"- '{cita(lugar)}'", "- *c"),
         }.items():
             with self.subTest(nombre):
                 self.assertIn("copia 12", self.citar(texto).stderr)
+
+    def test_una_ficha_con_la_cabecera_rota_se_rechaza_con_su_motivo(self):
+        self.borrador(texto=nota_doc(), con_ficha=False)
+        self.escribir(f"borradores/fuentes/{DOC}.md", "---\ntitle: [sin cerrar\n---\n")
+        self.rechaza(f"borradores/fuentes/{DOC}.md: YAML inválido")
 
 
 class LugarPublicado(Citas):

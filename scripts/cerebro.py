@@ -559,31 +559,46 @@ def mencion(fuente, terminos):
     return fuente if es_video(fuente) else nombrar(fuente, terminos)
 
 
-def comparable(texto, campos):
-    """Lo de una nota o una ficha que se compara con sus fuentes.
+def sin_citas(texto, vale):
+    """El texto sin las citas a un documento de su campo `fuentes` para las que `vale(cita)`.
+
+    Cuenta el campo y no lo escrito: la misma cita en otro campo o en el cuerpo se queda.
+    """
+    if (partes := PARTES.match(texto)) is None:
+        return texto
+    cabecera = partes[1]
+    try:
+        arbol = yaml.compose(cabecera, Loader=yaml.SafeLoader)
+        con_alias = any(isinstance(token, yaml.AliasToken) for token in yaml.scan(cabecera, Loader=yaml.SafeLoader))
+    except (yaml.YAMLError, ValueError, OverflowError):
+        return texto
+    # Con un alias, lo escrito en `fuentes` puede ser también el valor de otro campo: no se quita nada.
+    if con_alias or not isinstance(arbol, yaml.MappingNode):
+        return texto
+    listas = [valor for clave, valor in arbol.value if clave.value == "fuentes" and isinstance(valor, yaml.SequenceNode)]
+    # De atrás adelante, para no mover las posiciones que dio YAML.
+    for nodo in reversed([nodo for lista in listas for nodo in lista.value if isinstance(nodo, yaml.ScalarNode)]):
+        cita = FUENTE.fullmatch(nodo.value)
+        if cita and cita["documento"] and vale(cita):
+            inicio, fin = nodo.start_mark.index, nodo.end_mark.index
+            # Queda una cadena vacía, para que siga siendo YAML. Un bloque (`|-`) acaba en su salto de línea.
+            salto = "\n" if cabecera[inicio:fin].endswith("\n") else ""
+            cabecera = f"{cabecera[:inicio]}''{salto}{cabecera[fin:]}"
+    return texto[: partes.start(1)] + cabecera + texto[partes.end(1) :]
+
+
+def comparable(texto):
+    """Lo de una nota o una ficha que se compara con sus fuentes: tal como está escrito y cada valor de su cabecera.
 
     El lugar de un documento citado en `fuentes` es un título suyo: escribirlo ahí no es copiar.
     """
-    citas = {cita.string for cita in citas_de(campos) if cita["documento"]}
-    if not citas:
-        return [texto, *valores(campos)]
-    partes = PARTES.match(texto)
-    cabecera = partes[1]
-    # Se quitan de donde YAML las leyó, estén escritas como estén. De atrás adelante, para no mover las posiciones.
-    escritas = [
-        token
-        for token in yaml.scan(cabecera, Loader=yaml.SafeLoader)
-        if isinstance(token, yaml.ScalarToken) and token.value in citas
-    ]
-    for token in reversed(escritas):
-        cabecera = f"{cabecera[: token.start_mark.index]} {cabecera[token.end_mark.index :]}"
-    sin_ellas = texto[: partes.start(1)] + cabecera + texto[partes.end(1) :]
-    return [sin_ellas, *(valor for valor in valores(campos) if valor not in citas)]
+    propio = sin_citas(texto, lambda cita: True)
+    return [propio, *valores(leer_cabecera(propio)[0])]
 
 
-def revisar_copia(texto, campos, fuentes, terminos):
+def revisar_copia(texto, fuentes, terminos):
     """(motivos de copia, fuentes sin texto con el que comparar)."""
-    propios = [tramos(parte, TRAMO_COPIADO) for parte in comparable(texto, campos)]
+    propios = [tramos(parte, TRAMO_COPIADO) for parte in comparable(texto)]
     motivos, sin_texto = [], []
     for fuente in sorted(fuentes):
         original = texto_de_fuente(fuente)
@@ -928,7 +943,7 @@ def preparar(raiz, slug, terminos):
         # Solo la cabecera: la lista de notas de la ficha se genera de nuevo.
         problemas += revisar_enlaces(partir(texto_ficha)[0] or "", campos_ficha, destinos, borradores, terminos)
         if fuente in citados:
-            problemas += revisar_copia(texto_ficha, campos_ficha, [fuente], terminos)[0]
+            problemas += revisar_copia(texto_ficha, [fuente], terminos)[0]
             if autor := nombre_para_segun(fuente, campos_ficha):
                 autores.append(autor)
         fallos += [f"{etiqueta}: {problema}" for problema in problemas]
@@ -936,7 +951,7 @@ def preparar(raiz, slug, terminos):
         if ruta == nueva:
             retirar.append(nueva)
 
-    copiados, sin_texto = revisar_copia(final, campos, citados, terminos)
+    copiados, sin_texto = revisar_copia(final, citados, terminos)
     motivos += revisar_fuentes(raiz, citados)
     motivos += revisar_lugares(raiz, campos, terminos)
     motivos += revisar_largo(final)
@@ -1111,7 +1126,7 @@ def preparar_clasificacion(raiz, archivo, terminos):
             motivos = ["no se puede cambiar esta cabecera sin tocar lo demás: escríbela como en FORMATO.md"]
         else:
             motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, terminos)
-            motivos += revisar_copia(texto, nuevos, fuentes_citadas(nuevos), terminos)[0]
+            motivos += revisar_copia(texto, fuentes_citadas(nuevos), terminos)[0]
             motivos += revisar_fuentes(raiz, fuentes_citadas(nuevos)) + revisar_lugares(raiz, nuevos, terminos)
         fallos += [f"{raiz.prefijo}{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
         archivos[ruta] = datos
@@ -1167,7 +1182,7 @@ def revisar_publicado(raiz, terminos):
         if autor := nombre_para_segun(fuente, campos):
             autores[fuente] = autor
     for ruta, texto, campos, citadas, motivos in revisados:
-        copiados, faltan = revisar_copia(texto, campos, citadas, terminos)
+        copiados, faltan = revisar_copia(texto, citadas, terminos)
         sin_texto |= set(faltan)
         motivos += revisar_fuentes(raiz, citadas) + revisar_lugares(raiz, campos, terminos)
         motivos += revisar_atribucion(texto, campos, [autores[f] for f in sorted(citadas) if f in autores], terminos)
