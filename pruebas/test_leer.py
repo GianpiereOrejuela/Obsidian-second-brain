@@ -58,6 +58,9 @@ def getaddrinfo(host, puerto, *args, **opciones):
 
 urllib.request.HTTPSHandler.https_open = https_open
 socket.getaddrinfo = getaddrinfo
+if guion["memoria"]:  # el tope duro que ya trae el sistema
+    import resource
+    resource.setrlimit(resource.RLIMIT_AS, (guion["memoria"], guion["memoria"]))
 sys.argv = sys.argv[2:]
 sys.path.insert(0, str(Path(sys.argv[0]).parent))
 runpy.run_path(sys.argv[0], run_name="__main__")
@@ -79,7 +82,7 @@ class Leer(Cerebro):
         self.originales = self.base / "documentos"
         self.originales.mkdir()
         (self.base / "correr.py").write_text(CORRER, encoding="utf-8")
-        self.paginas, self.dns = {}, {}
+        self.paginas, self.dns, self.memoria = {}, {}, None
 
     # La red de mentira
 
@@ -100,7 +103,7 @@ class Leer(Cerebro):
         return ruta
 
     def leer_fuente(self, fuente):
-        guion = {"paginas": self.paginas, "dns": self.dns}
+        guion = {"paginas": self.paginas, "dns": self.dns, "memoria": self.memoria}
         (self.base / "red.json").write_text(json.dumps(guion), encoding="utf-8")
         script = str(self.repo / "scripts" / "leer.py")
         resultado = self.correr([sys.executable, str(self.base / "correr.py"), str(self.base), script, str(fuente)])
@@ -402,6 +405,49 @@ class NoSeLee(Leer):
     def test_sin_la_biblioteca_de_pdf_no_dice_que_el_pdf_este_roto(self):
         (self.repo / "scripts" / "pypdfium2.py").write_text("raise ImportError\n", encoding="utf-8")
         self.se_niega(self.archivo("bueno.pdf", pdf([[RELLENO]])), "falta la biblioteca pypdfium2", 1)
+
+    def biblioteca(self, codigo):
+        """Una `pypdfium2` de mentira, que se carga en el proceso que abre el PDF."""
+        (self.repo / "scripts" / "pypdfium2.py").write_text(codigo, encoding="utf-8")
+
+    def test_un_tope_de_memoria_menor_no_impide_leer(self):
+        self.memoria = leer.TOPE_MEMORIA_PDF // 2
+        self.assertIn(RELLENO, self.texto(self.lee(self.archivo("bueno.pdf", pdf([[RELLENO]])))))
+
+    def test_sin_poder_acotar_la_memoria_no_se_abre_el_pdf(self):
+        abierto = self.base / "abierto"
+        for error in ("ValueError", "OSError"):
+            with self.subTest(error):
+                self.biblioteca(f"""import resource
+from pathlib import Path
+def falla(*_):
+    raise {error}("reservada")
+def PdfDocument(ruta):
+    Path({str(abierto)!r}).touch()
+    raise SystemExit(5)
+resource.setrlimit = falla
+""")
+                self.se_niega(self.archivo("bueno.pdf", pdf([[RELLENO]])), "no se pudo acotar la memoria", 1)
+                self.assertFalse(abierto.exists())
+
+    def test_el_pdf_se_abre_con_la_memoria_acotada(self):
+        medida = self.base / "medida.json"
+        self.biblioteca(f"""import json, resource
+def PdfDocument(ruta):
+    try:
+        bytearray({leer.TOPE_MEMORIA_PDF})
+        cabe = True
+    except MemoryError:
+        cabe = False
+    with open({str(medida)!r}, "w") as salida:
+        json.dump([*resource.getrlimit(resource.RLIMIT_AS), cabe], salida)
+    raise SystemExit(5)
+""")
+        for previo in (None, leer.TOPE_MEMORIA_PDF // 2):
+            with self.subTest(previo):
+                self.memoria, tope = previo, previo or leer.TOPE_MEMORIA_PDF
+                self.leer_fuente(self.archivo("bueno.pdf", pdf([[RELLENO]])))
+                self.assertEqual(json.loads(medida.read_text()), [tope, tope, False])
 
     def test_cada_limite(self):
         enorme = self.originales / "enorme.txt"

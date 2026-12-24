@@ -9,7 +9,6 @@ vacío o de otro tipo. Con 1 o 2 no queda ninguna lectura.
 """
 
 import argparse
-import contextlib
 import datetime
 import hashlib
 import io
@@ -45,7 +44,7 @@ EXTENSIONES = {".pdf": "pdf", ".docx": "word", ".md": "markdown", ".markdown": "
                ".htm": "web"}
 NOMBRES_DE_TIPO = {"pdf": "PDF", "word": "Word", "markdown": "Markdown", "texto": "texto", "web": "página web"}
 # Cómo sale el proceso que abre un PDF cuando no puede.
-PDF_CIFRADO, PDF_ROTO, PDF_LARGO, SIN_BIBLIOTECA = 3, 4, 5, 6
+PDF_CIFRADO, PDF_ROTO, PDF_LARGO, SIN_BIBLIOTECA, SIN_LIMITE = 3, 4, 5, 6, 7
 ELEMENTO_DE_LISTA = re.compile(r"\s*(?:[-*+]|\d+[.)])\s|\s*\|")
 FIN_DE_FRASE = re.compile(r"[.!?:…][\"'»”)\]]*$")
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -165,8 +164,13 @@ def abrir_pdf(ruta):
     except ImportError:
         sys.exit(SIN_BIBLIOTECA)
 
-    with contextlib.suppress(ValueError, OSError):
-        resource.setrlimit(resource.RLIMIT_AS, (TOPE_MEMORIA_PDF, TOPE_MEMORIA_PDF))
+    try:
+        # Un tope duro no se puede subir: si ya hay uno menor, vale ese.
+        _, duro = resource.getrlimit(resource.RLIMIT_AS)
+        tope = TOPE_MEMORIA_PDF if duro == resource.RLIM_INFINITY else min(TOPE_MEMORIA_PDF, duro)
+        resource.setrlimit(resource.RLIMIT_AS, (tope, tope))
+    except (ValueError, OSError):
+        sys.exit(SIN_LIMITE)
     try:
         pdf = pypdfium2.PdfDocument(ruta)
     except pypdfium2.PdfiumError as error:
@@ -196,6 +200,8 @@ def leer_pdf(datos):
     motivos = {PDF_CIFRADO: "el PDF está cifrado", PDF_LARGO: f"el PDF tiene más de {TOPE_PAGINAS:,} páginas".replace(",", ".")}
     if codigo == SIN_BIBLIOTECA:
         raise Fallo("falta la biblioteca pypdfium2, que abre los PDF: usa `uv run scripts/leer.py`, que la trae")
+    if codigo == SIN_LIMITE:
+        raise Fallo("no se pudo acotar la memoria del proceso que abre el PDF, y sin ese límite no se abre")
     if codigo:
         raise ilegible(motivos.get(codigo, "el PDF está roto"))
     return json.loads(salida)
