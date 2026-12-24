@@ -490,6 +490,31 @@ class Destinos(Leer):
         self.assertIn("destino: publico", self.salida)
         self.assertIn(f"destino {fuente} privado", self.salida)
 
+    def test_la_documentacion_oficial_de_una_nube_no_es_nube(self):
+        oficial = """developers.notion.com/reference/intro docs.perplexity.ai docs.perplexity.ai/guides developer.box.com/guides
+            support.box.com/hc/en-us help.dropbox.com/share www.dropbox.com/developers/documentation dropbox.com/developers
+            airtable.com/developers/web/api support.airtable.com/docs support.loom.com/hc help.typeform.com/hc
+            www.typeform.com/developers/get-started help.evernote.com/hc coda.io/developers/apis/v1 help.coda.io/en
+            docs.pcloud.com/methods mega.io/developers""".split()
+        ajenas = """docs.google.com/x airtable.com/developersx www.dropbox.com/developers/../s/x
+            www.dropbox.com/developers/%2e%2e/s/x dropbox.com/s/developers help.notion.site/x docs.notion.site
+            ana.typeform.com/developers equipo.box.com/developers x.docs.perplexity.ai""".split()
+        with mock.patch.object(descarga, "es_red_publica", return_value=True):
+            for direccion in oficial:
+                with self.subTest(direccion):
+                    self.assertIsNone(descarga.motivo_de_direccion(f"https://{direccion}"))
+            for direccion in ajenas:
+                with self.subTest(direccion):
+                    self.assertIn("nube compartida", descarga.motivo_de_direccion(f"https://{direccion}") or "")
+            for resto, motivo in (("?sig=x", "firma"), ("p/a1b2c3d4e5f6a7b8", "un código")):
+                with self.subTest(resto):
+                    self.assertIn(motivo, descarga.motivo_de_direccion(f"https://docs.perplexity.ai/{resto}") or "")
+        with mock.patch.object(descarga, "es_red_publica", return_value=False), self.subTest("red"):
+            self.assertIn("red no pública", descarga.motivo_de_direccion("https://docs.perplexity.ai/x") or "")
+        with self.subTest("un servidor que solo empieza igual"):
+            self.assertFalse(descarga.es_documentacion("docs.perplexity.ai.example.com", "x"))
+            self.assertTrue(descarga.es_documentacion("docs.perplexity.ai", "x"))
+
     def test_que_direcciones_son_de_quien_tenga_el_enlace(self):
         uuid = "0f8fad5b-d9cb-469f-a165-70867728950e"
         commit = "9fceb02d0ae598e95dc970b74767f19372d61af8"
@@ -499,7 +524,9 @@ class Destinos(Leer):
             www.canva.com/design/x www.figma.com/file/x www.figma.com/design/x figma.com/proto/x figma.com/board/x
             figma.com/slides/x miro.com/app/board/x trello.com/b/x trello.com/c/x www.notion.com/x notion.com
             www.canva.com/%64esign/x www.canva.com//design/x www.canva.com/a/../design/x www.canva.com/Design/x
-            www.notion.com/help/../x www.notion.com/helpless notion.so/help equipo.notion.com/help""".split()
+            www.notion.com/help/../x www.notion.com/helpless notion.so/help equipo.notion.com/help
+            docsend.com/view/x forms.office.com/r/x forms.microsoft.com/r/x forms.cloud.microsoft/r/x slack-files.com/x
+            zoom.us/rec/share/x us02web.zoom.us/rec/play/x pastebin.com/x hackmd.io/x""".split()
         codigo = [f"docs.example.com/{ruta}" for ruta in (
             uuid, uuid.upper(), f"ver/informe-{uuid}/hoja", "p/a1b2c3d4e5f6a7b8", "p/informe_a1b2c3d4e5f6a7b8.html",
             "p/informe%2Da1b2c3d4e5f6a7b8", f"ana/repo/commit/{commit}",
@@ -511,7 +538,7 @@ class Destinos(Leer):
             raw.githubusercontent.com/ana/repo/{commit}/LEEME.md www.notion.com/help
             www.notion.com/help/guides notion.com/integrations
             www.canva.com/help/design www.canva.com/designers www.figma.com/blog/file help.figma.com/hc/es miro.com/apps
-            trello.com/guide www.box.company.example/x github.com/ana/repo""".split()
+            trello.com/guide zoom.us/recursos support.zoom.us/hc www.box.company.example/x github.com/ana/repo""".split()
         casos = [(nube, "nube compartida"), (codigo, "un código"), (publicas, None)]
         with mock.patch.object(descarga, "es_red_publica", return_value=True):
             for direcciones, motivo in casos:

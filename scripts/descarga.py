@@ -173,10 +173,17 @@ NUBES = tuple(
     " notion.com icloud.com wetransfer.com we.tl box.com mega.nz mega.io pcloud.com gist.github.com sites.google.com"
     " chatgpt.com chat.openai.com claude.ai gemini.google.com perplexity.ai airtable.com atlassian.net coda.io evernote.com"
     " loom.com typeform.com canva.com/design figma.com/file figma.com/design figma.com/proto figma.com/board"
-    " figma.com/slides miro.com/app trello.com/b trello.com/c".split()
+    " figma.com/slides miro.com/app trello.com/b trello.com/c docsend.com forms.office.com forms.microsoft.com"
+    " forms.cloud.microsoft slack-files.com zoom.us/rec pastebin.com hackmd.io".split()
 )
-# Lo que sí es del servicio dentro de una nube entera.
-DOCUMENTACION = ("notion.com/help", "notion.com/integrations")
+# Lo que sí es del servicio dentro de una nube entera. Una lista y no una regla por `docs.` o `help.`: en varias nubes el
+# subdominio lo elige el cliente.
+DOCUMENTACION = tuple(
+    "notion.com/help notion.com/integrations developers.notion.com docs.perplexity.ai developer.box.com support.box.com"
+    " help.dropbox.com dropbox.com/developers airtable.com/developers support.airtable.com support.loom.com"
+    " help.typeform.com typeform.com/developers help.evernote.com coda.io/developers help.coda.io docs.pcloud.com"
+    " mega.io/developers".split()
+)
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 LARGO_DE_CODIGO = 16
 # Aquí 40 cifras hexadecimales son un commit, que es público si lo es el repositorio.
@@ -201,11 +208,15 @@ def empieza_por(ruta, comienzo):
     return not comienzo or f"{ruta}/".startswith(f"{comienzo}/")
 
 
+def es_documentacion(host, ruta):
+    entera = f"{host.removeprefix('www.')}/{ruta}"
+    return any(empieza_por(entera, documentacion) for documentacion in DOCUMENTACION)
+
+
 def es_nube(host, camino):
     # Como la entiende el servidor: sin `..` ni barras repetidas.
     ruta = posixpath.normpath(f"/{camino}").strip("/").lower()
-    entera = f"{host.removeprefix('www.')}/{ruta}"
-    if any(empieza_por(entera, documentacion) for documentacion in DOCUMENTACION):
+    if es_documentacion(host, ruta):
         return False
     for nube in NUBES:
         servidor, _, comienzo = nube.partition("/")
