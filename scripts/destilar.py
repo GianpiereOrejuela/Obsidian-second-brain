@@ -30,6 +30,7 @@ import cerebro
 import extraer
 import modelo
 from extraer import Fallo
+from raices import Raiz
 
 TOPE_LINEA = 300
 TOPE_SLUG = 80
@@ -81,7 +82,6 @@ Puntúa cada idea de 0 a 2, con su motivo en una frase:
 - concreta: 2 pasos, cifras o un error con su arreglo; 1 dice qué hacer; 0 define, opina o enumera, o quien la cuenta no la ha probado.
 - comprobable: 2 se puede mirar en documentación o el video lo mide; 1 experiencia contada con detalle; 0 opinión sin datos.
 - dura: 2 vale años; 1 vale meses; 0 caduca en semanas (precios, botones, límites de una versión)."""
-
 
 
 def adaptar(texto, *cambios):
@@ -349,9 +349,9 @@ class Documento(Fuente):
 class Destino(NamedTuple):
     """Dónde van los borradores de una fuente y con qué notas se comparan."""
 
-    raiz: cerebro.Raiz  # donde se escriben
-    publica: cerebro.Raiz
-    privada: cerebro.Raiz
+    raiz: Raiz  # donde se escriben
+    publica: Raiz
+    privada: Raiz
     publicadas: dict  # las de la pública
     propias: dict  # las de `raiz`, las que se pueden ampliar
 
