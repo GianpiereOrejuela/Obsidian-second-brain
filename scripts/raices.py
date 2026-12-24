@@ -46,8 +46,8 @@ def ruta_de_destino(fuente):
 def destino_de(fuente, repo=None):
     """Lo que dice `destinos/<id>`, que manda siempre que esté.
 
-    Sin ese archivo, un video es público; un documento o una página, solo si `repo`, el público, ya tiene su ficha en el
-    último commit: quien lo clona no trae la carpeta de datos. Cualquier otra fuente es privada.
+    Sin ese archivo, un video es público; un documento o una página, solo si la ficha que tiene en `repo`, el público, ya
+    se publicó: quien lo clona no trae la carpeta de datos. Cualquier otra fuente es privada.
     """
     ruta = ruta_de_destino(fuente)
     try:
@@ -63,11 +63,16 @@ def destino_de(fuente, repo=None):
 
 
 def ficha_publicada(repo, fuente):
-    """Si la ficha de esa fuente está en el último commit del repo público. Si no se puede comprobar, no."""
+    """Si la ficha de esa fuente está en algún commit de una rama remota conocida. Si no se puede comprobar, no.
+
+    Uno que todavía no se ha subido no prueba nada: podría ser justo el que la deja salir.
+    """
     if repo is None:
         return False
     try:
-        return bool(git(raiz_publica(repo), "ls-tree", "--name-only", "HEAD", "--", f"fuentes/{fuente}.md"))
+        # Sin `--full-history`, git omite lo que se añadió y se quitó dentro de una rama ya fusionada.
+        opciones = ("--max-count=1", "--full-history", "--remotes")
+        return bool(git(raiz_publica(repo), "rev-list", *opciones, "--", f"fuentes/{fuente}.md"))
     except Rechazo:
         return False
 

@@ -1281,13 +1281,23 @@ def texto_de_objeto(publica, tipo, sha, terminos):
     return privado("\n".join(cabecera + lineas[corte:]), terminos)
 
 
+def ficha_en(ruta):
+    """El id del documento o la página de esa ficha, o None si la ruta no es la de una."""
+    carpeta, _, nombre = ruta.rpartition("/")
+    fuente = nombre.removesuffix(".md")
+    return fuente if carpeta in ("fuentes", "borradores/fuentes") and re.fullmatch(ID_DOCUMENTO, fuente) else None
+
+
 def revisar_cambios(publica, commit, terminos):
     """Fallos en cada archivo que el commit añade o cambia: su nombre y su contenido."""
     fallos = []
     for modo, sha, accion, ruta in cambios(publica, [commit]):
         if accion == "D":
             continue
-        motivos = privado(ruta, terminos)
+        # De un documento puede no quedar nada en la carpeta de datos: su id no estaría entre los nombres privados.
+        ficha = ficha_en(ruta)
+        de_privada = revisar_fuentes(publica, [ficha] if ficha else [])
+        motivos = privado(ruta, terminos) + de_privada
         if ruta.startswith("borradores/"):
             motivos.append("es un borrador: no se sube")
         if modo == "160000":
@@ -1302,11 +1312,15 @@ def revisar_cambios(publica, commit, terminos):
                 motivos.append("no es texto: no se puede comprobar")
             else:
                 motivos += revisar_textos(texto, terminos, sin_correos=ruta.split("/")[0] in PUBLICADO)
+                if ruta.startswith("conocimientos/"):
+                    citadas = fuentes_citadas(leer_cabecera(texto)[0] or {})
+                    motivos += revisar_fuentes(publica, [fuente for fuente in citadas if not es_video(fuente)])
                 if textos_de_cabecera(texto) is None and "\\" in partir(texto)[0]:  # podría esconder un escape
                     motivos.append("la cabecera no se puede interpretar: no se puede comprobar")
         if modo == "120000":  # hacia dónde apunta puede ser privado, y en otro equipo llevaría a otro sitio
             motivos.append("es un enlace simbólico")
-        fallos += [f"{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
+        dicha = "«oculto»" if de_privada else nombrar(ruta, terminos)
+        fallos += [f"{dicha}: {motivo}" for motivo in motivos]
     return fallos
 
 

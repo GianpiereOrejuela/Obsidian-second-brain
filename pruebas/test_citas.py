@@ -1,13 +1,15 @@
 """Citar en una nota un documento o una página leídos: el lugar, la copia, lo privado, con textos inventados."""
 
 import json
+import shutil
 import sys
 import unittest
 
 import yaml
 
-from base import CUERPO, PRIVADA, VIDEO, Cerebro, hoy, nota
+from base import CUERPO, PRIVADA, VIDEO, Cerebro, hoy, nota, nota_privada
 from falsos import raiz_privada
+from test_pre_push import ConRemoto
 
 DOC = "doc-manual-de-entregas-a1b2c3"
 WEB = "web-guia-de-esperas-0f9e8d"
@@ -387,7 +389,26 @@ class OtraCopia(Citas):
             ruta.symlink_to(self.datos / "no-esta")
             self.rechazada_por_privada()
 
-    def test_una_ficha_que_no_esta_en_el_ultimo_commit_no_hace_publica_la_fuente(self):
+    def test_un_cambio_cualquiera_se_sube(self):
+        for clave, valor in (("user.name", "Otra"), ("user.email", "otra@example.com"), ("core.hooksPath", ".githooks")):
+            self.git("config", clave, valor)
+        self.escribir("apuntes.md", "nada privado\n")
+        self.confirmar("cambio")
+        # A otra rama: git no deja subir a la que el original tiene abierta.
+        resultado = self.correr(["git", "push", "origin", "main:otra"])
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_una_ficha_publicada_y_retirada_despues_sigue_siendo_publica(self):
+        original = str(self.repo.parent / "repo")
+        self.git("-C", original, "rm", "-q", f"fuentes/{WEB}.md")
+        self.git("-C", original, "commit", "-q", "-m", "retirada")
+        self.git("fetch", "-q")
+        self.git("reset", "-q", "--hard", "origin/main")
+        self.assertFalse((self.repo / "fuentes" / f"{WEB}.md").exists())
+        self.lectura(WEB, destino="")
+        self.assertEqual(self.cerebro("destino", WEB).stdout, "publico\n")
+
+    def test_una_ficha_sin_subir_no_hace_publica_la_fuente(self):
         nueva = "web-otra-guia-123abc"
         ficha = self.leer(f"fuentes/{WEB}.md")
         self.escribir(f"fuentes/{nueva}.md", ficha)
@@ -396,6 +417,9 @@ class OtraCopia(Citas):
             self.assertIn("conocimientos/otra-nota.md: cita una fuente privada", self.cerebro("validar").stderr)
         with self.subTest("en el área de preparación"):
             self.git("add", "-A")
+            self.assertIn("conocimientos/otra-nota.md: cita una fuente privada", self.cerebro("validar").stderr)
+        with self.subTest("en un commit sin subir"):
+            self.git("-c", "user.name=Otra", "-c", "user.email=otra@example.com", "commit", "-q", "-m", "a mano")
             self.assertIn("conocimientos/otra-nota.md: cita una fuente privada", self.cerebro("validar").stderr)
         with self.subTest("un borrador con su ficha nueva"):
             self.lectura(nueva, destino="")
@@ -450,6 +474,61 @@ class Privado(Citas):
         self.lectura(destino="")
         self.citar()
         self.rechaza("cita una fuente privada: una nota pública no puede")
+
+
+class SinDestinos(Citas, ConRemoto):
+    """Se pierde `destinos/` y un commit local lleva algo de un documento privado: el push no lo deja salir."""
+
+    FRASE = "El camión pequeño sale antes de que amanezca y vuelve cuando ya no queda ningún pedido pendiente"
+
+    def setUp(self):
+        super().setUp()
+        self.pasa()
+        ficha = self.ficha_doc()
+        self.ficha = ficha.read_text(encoding="utf-8")
+        ficha.unlink()
+
+    def test_el_push_se_detiene_sin_nombrar_el_documento(self):
+        nombra, cita_privada = "nombra una nota o una fuente privada", "cita una fuente privada: una nota pública no puede"
+        suya = nota_doc(aprobado=hoy(), revisar=hoy())
+        ficha = {f"fuentes/{DOC}.md": self.ficha}
+        casos = {
+            "la ficha a mano": (True, ficha, [nombra, cita_privada]),
+            "la ficha y una frase del texto": (True, {**ficha, "apuntes.md": f"{self.FRASE}\n"}, [nombra, "copia 8 o más"]),
+            "la ficha, sin nada en la carpeta de datos": (False, ficha, [cita_privada]),
+            "una nota que lo cita, sin nada en la carpeta de datos": (False, {"conocimientos/reparto.md": suya}, [cita_privada]),
+        }
+        for nombre, (con_texto, archivos, motivos) in casos.items():
+            with self.subTest(nombre):
+                carpeta = self.lectura(destino="privado\n")
+                shutil.rmtree(self.datos / "destinos")
+                if not con_texto:
+                    shutil.rmtree(carpeta)
+                for ruta, texto in archivos.items():
+                    self.escribir(ruta, texto)
+                self.confirmar("a mano")
+                try:
+                    salida = self.bloquea("push detenido")
+                    for motivo in motivos:
+                        self.assertIn(motivo, salida)
+                    for secreto in (DOC, "camión", "Manual inventado"):
+                        self.assertNotIn(secreto, salida)
+                finally:
+                    self.git("reset", "-q", "--hard", "HEAD~1")
+                    # Si se escapó, el caso siguiente parte otra vez de un remoto limpio.
+                    self.git("push", "-q", "--no-verify", "-f", "origin", "main")
+
+    def test_la_de_una_pagina_publica_sube_y_despues_ya_no_hace_falta_su_destino(self):
+        self.lectura(WEB)
+        self.borrador(texto=nota_doc(fuentes=[cita("§ Horarios", WEB)]), con_ficha=False)
+        self.ficha_doc(WEB)
+        self.aprobar()
+        self.pasa()
+        shutil.rmtree(self.datos / "destinos")
+        segunda = nota_doc(fuentes=[cita("p. 2", WEB)], title="Otra nota")
+        self.borrador("otra-nota", segunda, con_ficha=False)
+        self.aprobar("otra-nota")
+        self.pasa()
 
 
 class Nombre(Citas):
