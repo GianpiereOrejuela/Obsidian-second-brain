@@ -252,7 +252,7 @@ class Formatos(Leer):
             "en un elemento de lista": ("<ul>\n<li>uno\ndos</li>\n<li>tres</li>\n</ul>", ["uno dos", "tres"]),
             "en celdas": ("<table><tr><td>uno\ndos</td>\n<td>tres\ncuatro</td></tr></table>", ["uno dos | tres cuatro"]),
             "br y bloques separan": ("<p>uno<br>dos<br/>\ntres</p>\n<div>cuatro</div>cinco", "uno dos tres cuatro cinco".split()),
-            "en pre no se junta": ("<pre>uno\ndos\n<b>tres\ncuatro</b></pre>\n<p>cinco\nseis</p>", "uno dos tres cuatro".split() + ["cinco seis"]),
+            "en pre no se junta": ("<pre>uno\ndos\n<b>tres\n4</b></pre>\n<p>cinco\nseis</p>", ["uno", "dos", "tres", "4", "cinco seis"]),
         }
         for caso, (cuerpo, lineas) in casos.items():
             with self.subTest(caso):
