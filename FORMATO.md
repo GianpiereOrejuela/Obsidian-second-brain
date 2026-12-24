@@ -445,12 +445,18 @@ dice como se le pide, la fuente pasa a `privado` antes de guardar la lista de id
 Lo dice bien visible, con el tipo de dato y la orden para deshacerlo, y nombra las notas y borradores públicos que ya la citan:
 no validan mientras siga privada.
 
-**Una nota pública que cita una fuente ahora privada** lleva su id, y a veces lo que decía, en lo que se manda. Por eso
+**Una nota pública que nombra algo ahora privado** lleva ese nombre, y a veces lo que decía, en lo que se manda. Por eso
 `destilar.py` con una fuente pública, y `verificar.py` con un borrador público, no consultan ni gastan si algo de lo que iban a
-mandar cita una fuente privada, en `fuentes` o con un `[[id]]`. `destilar.py` manda el índice de todas las notas públicas;
-`verificar.py`, las notas y borradores públicos del mismo tema. Salen con 2, nombran esas notas, sin el id privado, y dicen las
-salidas: `cerebro.py quitar <slug>` o borrar el borrador, y `cerebro.py destino <id> publico`. `quitar` se niega mientras otra
-nota pública tenga esa misma fuente en `fuentes`, porque reescribiría su ficha: para esas solo se ofrece la segunda.
+mandar nombra una fuente o una nota privada, esté donde esté: en `fuentes`, en un `[[enlace]]`, suelto en una frase, dentro de una
+dirección o entre comillas de código. `destilar.py` manda el índice de todas las notas públicas; `verificar.py`, el propio borrador
+y las notas y borradores públicos del mismo tema. Salen con 2, nombran esas notas, sin decir qué es lo privado, y dicen las salidas:
+
+- Un borrador: corregirlo o borrarlo.
+- Una nota publicada: `cerebro.py quitar <slug>`.
+- Una nota que no se puede quitar todavía, porque otra pública comparte su fuente privada, o nombra algo privado en su línea del
+  índice, y `quitar` reescribiría la ficha o el índice con ello: `cerebro.py destino <id> publico`, `quitar` cada una y
+  `cerebro.py destino <id> privado`.
+- Si lo privado es una fuente que puede ser pública: `cerebro.py destino <id> publico`.
 
 El destino se vuelve a mirar justo antes de escribir: si mientras tanto pasó a privado, manda privado. `--rescatar` usa el destino
 de ese momento y las mismas reglas.
