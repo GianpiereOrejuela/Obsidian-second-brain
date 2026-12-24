@@ -517,6 +517,7 @@ class Clase(NamedTuple):
     copiada: str  # de dónde salen las palabras copiadas
     falta: str  # lo que no está y un borrador necesita
     sin_comprobar: str  # lo que no se pudo mirar en lo ya publicado
+    titulo_citable: bool = False  # repetir su título entero no es copiar
 
 
 VIDEO = Clase(
@@ -536,6 +537,7 @@ ARCHIVO = Clase(
     "del documento {}",
     "el texto del documento {}",
     "sin el texto del documento {}, no se comprobó la copia ni los lugares",
+    titulo_citable=True,
 )
 PAGINA = ARCHIVO._replace(ficha={**CAMPOS_DE_DOCUMENTO, "url": es_url})
 
@@ -597,6 +599,17 @@ def comparable(texto):
     return [propio, *valores(leer_cabecera(propio)[0])]
 
 
+def tramos_del_titulo(fuente):
+    """Los tramos que caben enteros en el título que `leer.py` sacó del documento: repetirlos no es copiar."""
+    if not clase_de(fuente).titulo_citable:
+        return set()
+    try:
+        titulo = json.loads(leer(carpeta_de_datos() / "trabajo" / fuente / "ficha.json"))["title"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()  # sin saber cuál es, se compara todo
+    return tramos(titulo, TRAMO_COPIADO) if es_linea(titulo) else set()
+
+
 def revisar_copia(texto, fuentes, terminos):
     """(motivos de copia, fuentes sin texto con el que comparar)."""
     propios = [tramos(parte, TRAMO_COPIADO) for parte in comparable(texto)]
@@ -606,7 +619,7 @@ def revisar_copia(texto, fuentes, terminos):
         if original is None:
             sin_texto.append(fuente)
         else:
-            suyos = tramos(original, TRAMO_COPIADO)
+            suyos = tramos(original, TRAMO_COPIADO) - tramos_del_titulo(fuente)
             if any(propio & suyos for propio in propios):
                 copiada = clase_de(fuente).copiada.format(mencion(fuente, terminos))
                 motivos.append(f"copia {TRAMO_COPIADO} o más palabras seguidas {copiada}")
@@ -718,6 +731,11 @@ def exigir_sin_repetir(publica, privada, slugs=None):
         )
 
 
+def raiz_de_fuente(publica, privada, fuente):
+    """La raíz de lo que sale de una fuente, según su destino de ahora. Ante la duda, la privada."""
+    return privada if destino_de(fuente, publica.repo) == PRIVADO else publica
+
+
 def raiz_de(publica, privada, carpeta, slug):
     """La raíz donde está `carpeta/slug.md`. Si no está en ninguna, no se elige una por defecto."""
     if not re.fullmatch(SLUG, slug):
@@ -757,6 +775,66 @@ def revisar_fuentes(raiz, fuentes):
     if raiz.privada or all(destino_de(fuente, raiz.repo) != PRIVADO for fuente in fuentes):
         return []
     return ["cita una fuente privada: una nota pública no puede"]
+
+
+def fuentes_nombradas(texto, campos):
+    """Las de `fuentes` y las que enlaza el cuerpo: lo que se sabe de qué fuentes habla una nota al mandarla."""
+    return {destino for destino in enlazados(texto, campos or {}) if re.fullmatch(rf"{ID_VIDEO}|{ID_DOCUMENTO}", destino)}
+
+
+def exigir_sin_nada_privado(raiz, privada, enviadas):
+    """Que nada de lo que se va a mandar con algo público, `{ruta: texto}`, nombre algo que ahora es privado."""
+    if raiz.privada:
+        return
+    # Bastan los nombres: `terminos_de` leería además todo el historial público.
+    nombres = material_privado(privada).nombres
+    terminos = Terminos(nombres=como_palabra(nombres) if nombres else None)
+
+    def nombra(*textos):
+        return bool(terminos.nombres) and any(terminos.nombres.search(sin_acentos(texto)) for texto in textos)
+
+    def viaja_algo_privado(texto):
+        campos = leer_cabecera(texto)[0] or {}
+        # También la cabecera ya interpretada, que es la que va en el índice; y un id desconocido, que no está entre los nombres.
+        return nombra(texto, *valores(campos)) or revisar_fuentes(raiz, fuentes_nombradas(texto, campos))
+
+    halladas = [ruta for ruta, texto in sorted(enviadas.items()) if nombra(ruta.stem) or viaja_algo_privado(texto)]
+    if not halladas:
+        return
+    publicadas = {slug: nota for slug, nota in leer_publicadas(raiz, Terminos())[0].items() if nota[0]}
+
+    def se_puede_quitar(slug):
+        """`quitar` se niega si lo que reescribe, el índice o la ficha de una fuente que sigue en uso, nombra algo privado."""
+        otras = {otra: nota for otra, nota in publicadas.items() if otra != slug}
+        suyas = fuentes_citadas(publicadas[slug][0]) if slug in publicadas else set()
+        siguen = suyas & {fuente for campos, _ in otras.values() for fuente in fuentes_citadas(campos)}
+        return not (nombra(generar_indice(otras)) or revisar_fuentes(raiz, siguen))
+
+    salidas, retenidas = [], False
+    for ruta in halladas:
+        nombre = nombrar(f"{ruta.parent.name}/{ruta.name}", terminos)
+        if ruta.parent.name == "borradores":
+            salidas.append(f"- {nombre}: corrige o borra ese borrador")
+        elif se_puede_quitar(ruta.stem):
+            salidas.append(f"- {nombre}: uv run scripts/cerebro.py quitar {nombrar(ruta.stem, terminos)}")
+        else:
+            retenidas = True
+            salidas.append(f"- {nombre}: no se puede quitar todavía, porque otra nota pública nombra lo mismo o algo también privado")
+    if retenidas:
+        salidas.append(
+            "Para las que no se pueden quitar todavía, con uv run scripts/cerebro.py: destino <id> publico, quitar <slug>"
+            " cada una y destino <id> privado"
+        )
+    raise Rechazo(
+        "\n".join(
+            [
+                "no se consulta ni se gasta nada: esto es público, nombra algo que ahora es privado (enlaza una nota privada"
+                " o cita una fuente privada, aunque sea sin enlace) y viajaría en la petición:",
+                *salidas,
+                "O, si es una fuente y puede ser pública: uv run scripts/cerebro.py destino <id> publico",
+            ]
+        )
+    )
 
 
 def exigir_sin_enlaces_privados(privada, slug):
@@ -999,6 +1077,7 @@ def preparar(raiz, slug, terminos):
         "titulo": campos["title"].strip(),
         "borrador": datos,
         "contrastado": campos["contrastado"],
+        "citadas": citados,
     }
 
 
@@ -1505,15 +1584,18 @@ def comprobada(raiz, slug, plan):
     if motivos:
         raise Rechazo(*motivos)
     recuento = registro["recuento"]
-    lineas, video, consejos = sum(recuento.values()), recuento.get("video", 0), recuento.get("consejo", 0)
+    lineas, consejos = sum(recuento.values()), recuento.get("consejo", 0)
+    # Con algún documento el veredicto es «original»; con solo videos, «video».
+    fiel = recuento.get("video", 0) + recuento.get("original", 0)
+    fuentes = " o ".join(sorted({f"el {clase_de(fuente).que}" for fuente in plan["citadas"]}, reverse=True))
     if solo_fuente:
         return (
-            f"Comprobada por un segundo modelo solo contra su fuente: {lineas} líneas, {video} con el video,"
+            f"Comprobada por un segundo modelo solo contra su fuente: {lineas} líneas, {fiel} con {fuentes},"
             f" {recuento.get('ficha', 0)} con la ficha, {consejos} consejos"
         )
     return (
         f"Comprobada por un segundo modelo: {lineas} líneas, {recuento.get('documentacion', 0)} con la documentación,"
-        f" {video} con el video, {consejos} consejos"
+        f" {fiel} con {fuentes}, {consejos} consejos"
     )
 
 

@@ -144,6 +144,21 @@ class Aprender(Skill):
         cierre = (SKILLS / self.nombre / "assets" / "cierre.md").read_text(encoding="utf-8")
         self.assertIn("sin puntuar", cierre)
 
+    def test_vale_para_un_archivo_o_una_pagina_y_no_saca_nada_privado(self):
+        descripcion = yaml.safe_load(self.texto.split("---\n")[1])["description"]
+        for texto in ("video", "archivo", "página"):
+            self.assertIn(texto, descripcion)
+        for texto in ('scripts/leer.py" ', "`destino`", "`motivo`", "solo si lo pide", "escaneado", "para"):
+            self.assertIn(texto, self.paso(3))
+        for texto in ('destilar.py" --para', "-- <id>", "el documento es largo, dilo y para", "de su misma raíz"):
+            self.assertIn(texto, self.paso(4))
+        self.assertIn("<RAIZ>/privado/borradores/", self.paso(5))
+        self.assertIn("nunca van nombres de personas, de clientes ni de la empresa", self.paso(6))
+        for texto in ("`texto.md`", "subagente", "nada privado a la raíz pública"):
+            self.assertIn(texto, en_una_linea(self.partes["No puede"]))
+        cierre = (SKILLS / self.nombre / "assets" / "cierre.md").read_text(encoding="utf-8")
+        self.assertIn("Privado: <qué quedó en `privado/`", cierre)
+
     def test_los_pasos_caben_en_su_ancho(self):
         largas = [linea for linea in self.partes["Pasos"].splitlines() if len(linea) > 130]
         self.assertEqual(largas, [])

@@ -22,7 +22,8 @@ class Quitar(Cerebro):
     def de_otro_video(self, cuerpo="Sale de otro video.\n", **cambios):
         self.transcripcion(OTRO_VIDEO)
         self.escribir(f"borradores/fuentes/{OTRO_VIDEO}.md", ficha("Segundo video"))
-        self.borrador("aparte", nota(cuerpo, fuentes=[f"[[{OTRO_VIDEO}|00:10]]"], **cambios), con_ficha=False)
+        campos = {"fuentes": [f"[[{OTRO_VIDEO}|00:10]]"], **cambios}
+        self.borrador("aparte", nota(cuerpo, **campos), con_ficha=False)
         self.aprobar("aparte")
 
     def quitar(self, slug="reintentos"):
@@ -96,6 +97,25 @@ class Quitar(Cerebro):
     def test_un_enlace_dentro_de_un_bloque_de_codigo_no_la_retiene(self):
         self.otra("```\n[[reintentos]]\n```\n")
         self.quitar()
+
+    def test_una_que_cita_una_fuente_ahora_privada_se_quita_si_es_la_unica(self):
+        """`destilar.py` y `verificar.py` ofrecen esta salida, y solo en este caso."""
+        self.de_otro_video(fuentes=[f"[[{VIDEO}|02:15]]", f"[[{OTRO_VIDEO}|00:10]]"])
+        self.destino(OTRO_VIDEO)
+        self.quitar("aparte")
+        self.assertFalse((self.repo / "fuentes" / f"{OTRO_VIDEO}.md").exists())
+        self.otra()
+        self.destino(VIDEO)
+        self.se_niega("nombra una nota o una fuente privada")
+
+    def test_las_que_comparten_una_fuente_ahora_privada_se_quitan_haciendola_publica_un_momento(self):
+        """La otra salida que ofrecen `destilar.py` y `verificar.py`."""
+        self.otra()
+        self.destino(VIDEO)
+        for orden in (("destino", VIDEO, "publico"), ("quitar", "reintentos"), ("quitar", "otra-idea"), ("destino", VIDEO, "privado")):
+            resultado = self.cerebro(*orden)
+            self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertFalse((self.repo / FICHA).exists())
 
     def test_no_existe_o_el_slug_esta_mal(self):
         self.se_niega("no existe", "nada")

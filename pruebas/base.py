@@ -18,6 +18,13 @@ CACHE_UV = subprocess.run(["uv", "cache", "dir"], capture_output=True, text=True
 VIDEO = "vid-Ejemplo"
 PRIVADA = "Zorro Violeta"
 OMITIR = object()
+# Maneras de nombrar algo en una nota sin un enlace de verdad.
+SIN_ENLAZAR = {
+    "entre comillas de código": "Mira `[[{}]]`.".format,
+    "en un bloque de código": "Así:\n\n```\n[[{}]]\n```".format,
+    "suelto en una frase": "Sale de {}, más o menos.".format,
+    "dentro de una dirección": "Está en https://example.com/watch?v={}".format,
+}
 
 CAMPOS = {
     "title": "Reintentar con espera creciente",

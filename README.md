@@ -1,7 +1,7 @@
 # Obsidian Second Brain
 
 Un segundo cerebro en Markdown del que también aprende Claude Code.
-Le pasas un video, Claude propone notas cortas con sus técnicas, un segundo modelo las comprueba y solo te preguntan lo que queda en duda.
+Le pasas un video, un documento o una página, Claude propone notas cortas con sus técnicas, un segundo modelo las comprueba y solo te preguntan lo que queda en duda.
 Después, cuando construyes algo, Claude busca las notas que aplican y te dice cuáles usó.
 
 ## Requisitos
@@ -31,20 +31,21 @@ repo un control antes de cada `git push`.
 Después abre `~/.local/share/aprender/privadas.txt` y escribe las palabras que nunca deben publicarse, una por línea: clientes,
 proyectos, personas, dominios, nombres de tus máquinas. **Con la lista vacía no se publica nada.**
 
-**3. Aprende de un video.** Abre Claude Code en la carpeta del repo y pásale la URL.
+**3. Aprende de un video, un archivo o una página.** Abre Claude Code en la carpeta del repo y pásale la URL o el archivo.
 
 ```bash
 claude
 ```
 
 ```text
-/aprender <URL del video>
+/aprender <URL o archivo>
 ```
 
-Claude te pregunta para qué quieres aprenderlo. Saca la transcripción sin meterla en la conversación, un modelo aislado propone
-borradores en `borradores/` y Claude contrasta cada uno con la documentación oficial. Elegir el video autoriza a guardar lo que
-salga de él: la nota que un segundo modelo comprueba sin avisos pasa a `conocimientos/`, en un commit, sin preguntarte. Lo dudoso
-te lo enseña entero y solo entra con tu «sí». Al final te dice qué publicó y cómo quitarlo. No hace push.
+Claude te pregunta para qué quieres aprenderlo. Saca el texto sin meterlo en la conversación, un modelo aislado propone
+borradores en `borradores/` y Claude contrasta cada uno con la documentación oficial. Elegir la fuente autoriza a guardar lo que
+salga de ella: la nota que un segundo modelo comprueba sin avisos pasa a `conocimientos/`, en un commit, sin preguntarte. Lo
+dudoso te lo enseña entero y solo entra con tu «sí». Al final te dice qué publicó y cómo quitarlo. No hace push. Lo que sale de
+[una fuente privada](#leer-documentos-y-páginas-web) va a `privado/`, nunca al repo.
 
 Aprender de otro video no repite notas: cada idea sale como nueva, como ampliación de una nota que ya tienes o como repetida, y
 lo repetido queda guardado en tu carpeta de datos, sin borrador. Una ampliación parte de la nota publicada, y si al unirla se
@@ -79,9 +80,11 @@ uv run scripts/leer.py <archivo o https://…>
 Deja el texto de un PDF, un Word (`.docx`), un Markdown, un texto o una página web en tu carpeta de datos, con la página o el
 apartado delante de cada párrafo para poder citarlo. No lo imprime. No hay OCR, así que un PDF escaneado no se lee.
 
-Una nota escrita a mano ya puede [citar esas fuentes](FORMATO.md#citar-un-documento-o-una-página): con la página, el apartado o el
-párrafo, y `cerebro.py` rechaza un lugar que no esté en el texto. **Proponer notas desde un documento y comprobarlas con el modelo
-todavía no está**: esas notas se publican leídas, con la huella que enseña `mostrar`.
+Con ese texto, `uv run scripts/destilar.py --para '<objetivo>' -- <id>` propone notas como con un video, y
+`scripts/verificar.py` las comprueba contra los párrafos que citan; `/aprender` hace las dos cosas. Cada nota
+[cita su fuente](FORMATO.md#citar-un-documento-o-una-página) con la página, el apartado o el párrafo, y `cerebro.py` rechaza un
+lugar que no esté en el texto. De momento solo se estudian documentos de hasta 120.000 caracteres, que caben enteros en una
+consulta.
 
 Cada lectura dice si lo que salga de ella podrá ser público y por qué. Un archivo de tu equipo es privado siempre; una página solo
 es pública si su dirección es de un servidor público, sin usuario, firma ni clave, y su texto no trae nada de `privadas.txt` ni
@@ -89,20 +92,24 @@ claves. Ante la duda, privada. Para cambiarlo, `uv run scripts/cerebro.py destin
 privado, una clave o un correo) o `privado`. Los límites y los detalles, en
 [FORMATO.md](FORMATO.md#leer-un-documento-o-una-página).
 
+Los borradores de una fuente privada van a tus [notas privadas](#notas-privadas), nunca al repo. Y si al estudiar una fuente
+pública el modelo ve datos de personas, de clientes o de una empresa, la pasa a privada y te dice cómo deshacerlo. Es un juicio
+de un modelo: puede no verlos.
+
 ## Cómo se comprueba una nota
 
 Antes de publicar sin preguntar, `scripts/verificar.py` le pasa el borrador, línea a línea, a un segundo modelo que no lo
-escribió y que no tiene herramientas ni ve tus ajustes. Recibe la documentación, la ficha del video, las otras notas del mismo
-tema y los párrafos del video cercanos a los minutos citados. El script no se fía de su respuesta: busca cada cita en su fuente,
-y una línea que el modelo se salta, o un «consejo» con cifras o código, cuenta como aviso. Cada comprobación gasta una consulta
-más de tu cuenta. A un borrador público no lo acompaña documentación de una dirección que sería privada (nube compartida, con
+escribió y que no tiene herramientas ni ve tus ajustes. Recibe la documentación, la ficha de la fuente, las otras notas del mismo
+tema y los párrafos cercanos a los minutos citados de un video, o a los lugares citados de un documento o una página. El script no
+se fía de su respuesta: busca cada cita en su fuente, y una línea que el modelo se salta, o un «consejo» con cifras o código,
+cuenta como aviso. Cada comprobación gasta una consulta más de tu cuenta. A un borrador público no lo acompaña documentación de una dirección que sería privada (nube compartida, con
 clave o de tu red): la comprobación se detiene sin mandar nada.
 
 De una página de documentación larga (15.000 caracteres o más) no recibe todo: otra consulta, delante, ve la nota y un índice de
 sus apartados y elige los que tocan, y el script dice cuántos se leyeron. Con una página muy larga las dos consultas gastan
 menos que mandarla entera; con `uv run scripts/verificar.py <slug> --entera` va entera.
 
-Cada video tiene un tope de gasto de 500.000 tokens en 24 horas: cuenta lo que se envía a los modelos y lo que responden, no
+Cada video, documento o página tiene un tope de gasto de 500.000 tokens en 24 horas: cuenta lo que se envía a los modelos y lo que responden, no
 lo que releen de su caché. Una consulta que pasaría del tope no empieza, y con tu «sí» se repite con `--tope N`. Lo gastado
 queda en `~/.local/share/aprender/gastos/`, sin nada del contenido.
 
@@ -110,15 +117,15 @@ La nota se publica sola solo si no hay ningún aviso, no se detectan órdenes pa
 `contrastado` (con ninguna, si es `solo-fuente`) y el borrador no ha cambiado desde la comprobación, que tiene que ser del
 mismo día.
 
-Cuando no hay documentación, la nota se comprueba solo contra el video y la ficha, y se publica igual: empieza diciendo
-«según <canal>», queda `solo-fuente`, y el índice y el commit lo dicen. Esa comprobación asegura que la nota cuenta lo que
-dice el video, no que sea cierto.
+Cuando no hay documentación, la nota se comprueba solo contra su fuente y la ficha, y se publica igual: empieza diciendo
+«según <canal>» (o su autor o su título, si es un documento), queda `solo-fuente`, y el índice y el commit lo dicen. Esa
+comprobación asegura que la nota cuenta lo que dice la fuente, no que sea cierto.
 
 **No es infalible.** Que una cita exista no prueba que diga lo mismo que la línea: eso lo juzga el modelo, y puede equivocarse.
-La página con la que se contrasta la elige Claude y puede estar anticuada o no ser la buena. Del video solo ve lo cercano a los
-minutos citados. Lo publicado así no lo ha leído nadie.
+La página con la que se contrasta la elige Claude y puede estar anticuada o no ser la buena. De la fuente solo ve lo cercano a
+los minutos o lugares citados. Lo publicado así no lo ha leído nadie.
 
-- Para leerlas antes, pídelo al pasar el video («quiero leerlas antes de publicar»): entonces te pregunta por todas.
+- Para leerlas antes, pídelo al pasar la fuente («quiero leerlas antes de publicar»): entonces te pregunta por todas.
 - Para quitar una: `uv run scripts/cerebro.py quitar <slug>`. Es un commit nuevo: la nota sigue en el historial de git y, si ya
   la habías subido, estuvo publicada. Si otra nota la enlaza, o enlaza la ficha de un video que se iría con ella, se niega y dice
   cuál.
@@ -128,7 +135,7 @@ minutos citados. Lo publicado así no lo ha leído nadie.
 
 Cada nota tiene **un área**, **un tipo** (herramienta, técnica, práctica, concepto o advertencia) y varios temas, del asunto
 concreto a la marca. Además dice qué la respalda: `oficial` (una página oficial del producto), `corroborado` (otra fuente
-independiente) o `solo-fuente` (solo lo dice el video). `INDICE.md` agrupa por área y cada línea lleva el tipo y los temas.
+independiente) o `solo-fuente` (solo lo dice la fuente). `INDICE.md` agrupa por área y cada línea lleva el tipo y los temas.
 
 El catálogo, [CATALOGO.md](CATALOGO.md), define las áreas y los tipos. Para ver todo lo que tienes de algo, pregúntalo:
 «¿qué herramientas de Google tengo?». Claude responde con todas las notas del índice que encajan, sin abrirlas, dice cuántas
@@ -207,13 +214,13 @@ Hay un plugin opcional que ayuda a Claude a escribir Markdown y bases de Obsidia
 
 Se protege:
 
-- La transcripción y los fotogramas se quedan en tu carpeta de datos, fuera del repo. La transcripción la lee un modelo de Claude
-  con tu cuenta, encerrado en la carpeta de ese video y que solo puede leer. El que comprueba las notas recibe solo los párrafos
-  cercanos a los minutos citados.
+- La transcripción, los fotogramas y el texto de un documento se quedan en tu carpeta de datos, fuera del repo. Los lee un modelo
+  de Claude con tu cuenta: el de un video, encerrado en su carpeta y sin poder más que leer; el de un documento va entero en la
+  consulta, sin herramientas. El que comprueba las notas recibe solo los párrafos cercanos a lo citado.
 - `borradores/` no entra en git. Una nota se publica sin que la veas solo si pasa la comprobación de
   [arriba](#cómo-se-comprueba-una-nota); las demás, solo con tu «sí».
 - Al aprobar se rechazan las palabras de tu lista, correos, claves conocidas, rutas de `/home/` con un nombre y copias de 12 o más
-  palabras seguidas de la transcripción.
+  palabras seguidas de la transcripción o del documento (repetir el título del documento no cuenta).
 - Antes de cada push se revisa lo que sube: tu lista, claves, rutas de `/home/` y borradores. Se salta con `--no-verify`, y no
   está activo si `preparar.sh` avisó de que no lo activaba.
 
