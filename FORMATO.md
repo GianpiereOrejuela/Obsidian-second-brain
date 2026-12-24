@@ -266,11 +266,12 @@ regla. Las barras tampoco parten una frase al buscar algo privado.
 un PDF parece escaneado: menos de la mitad de sus páginas tienen 40 letras o más (no hay OCR). Una página web con menos de 50
 palabras tampoco se guarda, y el aviso dice cuántas halló: casi siempre la pinta JavaScript y llega casi vacía. En un archivo de
 este equipo no hay mínimo. No se siguen enlaces ni se inicia sesión. Sale con 1 si lo que falla no es el documento: no existe, no se
-pudo bajar o falta la biblioteca que abre los PDF.
+pudo bajar, falta la biblioteca que abre los PDF o no se pudo acotar la memoria para abrirlo.
 
-**Límites.** Un archivo, 50 MB; un PDF, además, 1.000 páginas, y se abre en otro proceso con tiempo y memoria acotados; un
-`.docx`, 50 MB ya descomprimido y sin declaraciones `DTD`, así que sin entidades externas. Una página se baja con 60 segundos y
-5 MB como mucho (50 MB si es un PDF).
+**Límites.** Un archivo, 50 MB; un PDF, además, 1.000 páginas, y se abre en otro proceso con 120 segundos y 2 GiB de memoria como
+mucho, o menos si el sistema ya impone un tope menor; si no se puede fijar ese límite, el PDF no se abre. Un `.docx`, 50 MB ya
+descomprimido y sin declaraciones `DTD`, así que sin entidades externas. Una página se baja con 60 segundos y 5 MB como mucho
+(50 MB si es un PDF).
 
 **Lo que guarda** en `trabajo/<id>/`:
 
@@ -343,9 +344,14 @@ está en la raíz privada. Una privada sí puede enlazar notas públicas, y `qui
 
 **Nube compartida** es un servicio donde cada cual guarda lo suyo; que un enlace se abra sin sesión no lo hace público. La lista
 está en `NUBES`, en `scripts/descarga.py`: Google Drive, Docs y Sites, Dropbox, OneDrive, SharePoint, iCloud, Box, MEGA, pCloud,
-WeTransfer, Notion, Airtable, Atlassian, Coda, Evernote, Loom, Typeform, los gists de GitHub y las conversaciones de ChatGPT,
-Claude, Gemini y Perplexity. De Canva, Figma, Miro y Trello, solo las rutas de diseños y tableros. De `notion.com`, `/help` y
-`/integrations` son documentación.
+WeTransfer, Notion, Airtable, Atlassian, Coda, Evernote, Loom, Typeform, DocSend, los formularios de Microsoft, los archivos de
+Slack, Pastebin, HackMD, los gists de GitHub y las conversaciones de ChatGPT, Claude, Gemini y Perplexity. De Canva, Figma, Miro y
+Trello, solo las rutas de diseños y tableros; de Zoom, solo las grabaciones (`/rec`).
+
+La documentación oficial de esos servicios no es nube compartida. Es otra lista cerrada, `DOCUMENTACION`, en el mismo archivo:
+sitios enteros (`developers.notion.com`, `docs.perplexity.ai`, `support.box.com`) o rutas (`notion.com/help`,
+`airtable.com/developers`). No basta con que el nombre empiece por `docs.` o `help.`: en varias nubes lo elige el cliente. Las
+demás comprobaciones (firma, código, red y texto) le valen igual.
 
 **Un código imposible de adivinar** en la ruta quiere decir que la página es de quien tenga el enlace. Lo es un UUID, o un trozo de
 16 o más letras y cifras seguidas con al menos una de cada; un guion, un punto, `_` o `~` separan trozos, así que un título con
