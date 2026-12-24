@@ -36,14 +36,20 @@ def carpeta_de_datos():
     return Path(os.environ.get("APRENDER_DIR") or "~/.local/share/aprender").expanduser()
 
 
+def ruta_de_destino(fuente):
+    """Fuera de `trabajo/<id>`: borrar lo extraído no puede convertir en público algo privado."""
+    return carpeta_de_datos() / "destinos" / fuente
+
+
 def destino_de(fuente):
-    """Lo que dice `trabajo/<id>/destino`. Sin ese archivo, un video es público y cualquier otra fuente, privada."""
-    ruta = carpeta_de_datos() / "trabajo" / fuente / "destino"
+    """Lo que dice `destinos/<id>`. Sin ese archivo, un video es público y cualquier otra fuente, privada."""
+    ruta = ruta_de_destino(fuente)
     try:
         texto = ruta.read_bytes().decode("utf-8-sig")
     except FileNotFoundError:
-        # Un enlace roto no es «sin archivo»: alguien quiso decir algo y no se sabe qué.
-        return PUBLICO if re.fullmatch(ID_VIDEO, fuente) and not ruta.is_symlink() else PRIVADO
+        # Un enlace roto, del archivo o de la carpeta, no es «sin archivo»: alguien quiso decir algo y no se sabe qué.
+        roto = ruta.is_symlink() or (ruta.parent.is_symlink() and not ruta.parent.is_dir())
+        return PUBLICO if re.fullmatch(ID_VIDEO, fuente) and not roto else PRIVADO
     except (OSError, UnicodeDecodeError):
         return PRIVADO
     return PUBLICO if texto.strip() == PUBLICO else PRIVADO
@@ -191,7 +197,10 @@ def _reunir(privada):
             textos.append(texto)
 
     trabajo, ideas = carpeta_de_datos() / "trabajo", carpeta_de_datos() / "ideas"
-    for fuente in sorted(_carpetas(trabajo) | _carpetas(ideas) | set(fichas)):
+    destinos = carpeta_de_datos() / "destinos"
+    # Con punto delante, los temporales de una escritura a medias: no son fuentes.
+    decididas = {ruta.name for ruta in destinos.iterdir() if ruta.name[0] != "."} if destinos.exists() else set()
+    for fuente in sorted(_carpetas(trabajo) | _carpetas(ideas) | decididas | set(fichas)):
         if destino_de(fuente) != PRIVADO:
             continue
         nombres.add(fuente)

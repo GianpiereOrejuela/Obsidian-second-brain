@@ -17,9 +17,10 @@ import urllib.response
 from pathlib import Path
 from unittest import mock
 
-from base import CUERPO, VIDEO, Cerebro, ficha, hoy, nota, nota_privada
+from base import CUERPO, PRIVADA, VIDEO, Cerebro, ficha, hoy, nota, nota_privada
 
 sys.path.insert(0, str(__import__("base").RAIZ / "scripts"))
+import descarga  # noqa: E402
 import extraer  # noqa: E402
 import verificar  # noqa: E402
 
@@ -46,10 +47,11 @@ sys.exit(guion["codigo"])
 """
 
 # Corre `verificar.py` de verdad, con las páginas del guion en lugar de la red.
-CORRER = """import email.message, io, json, sys, urllib.error
+CORRER = """import email.message, io, json, socket, sys, urllib.error
 from pathlib import Path
 base = Path({base!r})
 sys.path.insert(0, {scripts!r})
+import descarga
 import verificar
 
 
@@ -60,14 +62,22 @@ class Pagina(io.BytesIO):
         self.headers["Content-Type"] = tipo
 
 
-def abrir(url):
+def abrir(url, saltos):
     paginas = json.loads((base / "paginas.json").read_text(encoding="utf-8"))
     if url not in paginas:
         raise urllib.error.URLError("sin red")
-    return Pagina(*paginas[url])
+    tipo, cuerpo, *redirige = paginas[url]
+    saltos += redirige
+    return Pagina(tipo, cuerpo)
 
 
-verificar.abrir = abrir
+def getaddrinfo(host, puerto, *args, **opciones):
+    ip = "10.0.0.7" if host.startswith("intranet") else "93.184.216.34"
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, puerto))]
+
+
+descarga.abrir = abrir
+socket.getaddrinfo = getaddrinfo
 verificar.main()
 """
 
@@ -203,7 +213,7 @@ class Raices(Verificar):
         self.assertIn("la verificación es de otro borrador", aprobacion.stderr)
 
     def test_un_borrador_publico_que_cita_una_fuente_privada_no_se_manda(self):
-        (self.datos / "trabajo" / VIDEO / "destino").write_text("privado\n", encoding="utf-8")
+        self.destino(VIDEO)
         self.falta("cita una fuente privada")
         self.assertFalse(self.llamo_al_modelo())
 
@@ -211,6 +221,66 @@ class Raices(Verificar):
         self.escribir_privado("conocimientos/reintentos.md", nota_privada())
         self.falta("está en las dos raíces")
         self.assertFalse(self.llamo_al_modelo())
+
+
+class DocumentacionPublica(Verificar):
+    """A un borrador público no lo acompaña la documentación de una dirección que sería privada (FORMATO.md)."""
+
+    def casos(self):
+        """{caso: (URL de --doc, página, motivo)}."""
+        normal = ("text/markdown", TEXTO_DOC)
+        con_lista = ("text/markdown", f"{TEXTO_DOC} El {PRIVADA} llega.")
+        nombre, apellido = PRIVADA.split()
+        partida = f"<p>{TEXTO_DOC}</p><p>El {nombre}</p><h2>Otro</h2><p>{apellido} llega.</p>"
+        en_celdas = f"{TEXTO_DOC}\n\n{nombre} | {apellido}\n"
+        sustitutos = f"{TEXTO_DOC} " + "\ufffd" * 40
+        lugar = f"{TEXTO_DOC}\n\n[§ {PRIVADA}] llega.\n"
+        return {
+            "nube": ("https://docs.google.com/document/d/abc", normal, "nube compartida"),
+            "usuario": ("https://ana@docs.example.com/a.md", normal, "usuario"),
+            "firma": ("https://docs.example.com/a.md?sig=abc123", normal, "firma o clave"),
+            "red": ("https://intranet.example.com/a.md", normal, "red no pública"),
+            "salto": ("https://docs.example.com/salta.md", (*normal, "https://intranet.example.com/a.md"), "red no pública"),
+            "texto": ("https://docs.example.com/con-lista.md", con_lista, "lista privada"),
+            "un título en medio": ("https://docs.example.com/a", ("text/html", partida), "lista privada"),
+            "un título en medio, en Markdown": (
+                "https://docs.example.com/b.md",
+                ("text/markdown", f"{TEXTO_DOC}\n\nEl {nombre}\n## Otro\n{apellido} llega.\n"),
+                "lista privada",
+            ),
+            "en dos celdas": ("https://docs.example.com/c.md", ("text/markdown", en_celdas), "lista privada"),
+            "en lo que parece un lugar": ("https://docs.example.com/d.md", ("text/markdown", lugar), "lista privada"),
+            "otra codificación": ("https://docs.example.com/e.md", ("text/markdown", sustitutos), "no se puede leer"),
+            "binario": ("https://docs.example.com/f.md", ("text/markdown", f"{TEXTO_DOC} \0"), "no se puede leer"),
+            "código": ("https://docs.example.com/p/a1b2c3d4e5f6a7b8", normal, "un código"),
+        }
+
+    def test_en_uno_publico_no_se_manda_nada(self):
+        for caso, (url, pagina, motivo) in self.casos().items():
+            with self.subTest(caso):
+                self.paginas({DOC: ("text/markdown", TEXTO_DOC), url: pagina})
+                error = self.sale(2, "reintentos", "--doc", url).stderr
+                self.assertIn(motivo, error)
+                for valor in (url, PRIVADA):
+                    self.assertNotIn(valor, error)
+                self.assertIsNone(self.registro())
+                self.assertFalse(self.llamo_al_modelo())
+
+    def test_tambien_la_de_contrastado(self):
+        url = "https://docs.google.com/document/d/abc"
+        self.paginas({url: ("text/markdown", TEXTO_DOC)})
+        self.borrador(texto=nota(CUERPO_LARGO, contrastado=url))
+        self.falta("nube compartida")
+        self.assertFalse(self.llamo_al_modelo())
+
+    def test_en_uno_privado_vale(self):
+        slug = "apunte-reservado"
+        self.borrador_privado(slug, nota(CUERPO_LARGO, contrastado=DOC))
+        for url, pagina, _ in self.casos().values():
+            with self.subTest(url):
+                self.paginas({DOC: ("text/markdown", TEXTO_DOC), url: pagina})
+                self.sale(0, slug, "--doc", url)
+                self.assertIn(url, self.registro(slug)["documentos"])
 
 
 class Consulta(Verificar):
@@ -422,13 +492,23 @@ class Documentos(Verificar):
         casos = {
             "casi vacía": ("text/html", "<html><body><div id=app></div><script>cargar()</script></body></html>"),
             "no es texto ni HTML": ("application/pdf", TEXTO_DOC),
-            "pesa demasiado": ("text/plain", "palabra " * (verificar.TOPE_DESCARGA // 8 + 1)),
+            "pesa demasiado": ("text/plain", "palabra " * (descarga.TOPE_DESCARGA // 8 + 1)),
         }
         for motivo, pagina in casos.items():
             with self.subTest(motivo):
                 self.paginas({DOC: pagina})
                 self.falta(motivo)
         self.assertFalse(self.llamo_al_modelo())
+
+    def test_un_fallo_solo_nombra_el_servidor(self):
+        firmada = "https://docs.example.com/a?sig=reservada"
+        vacia = ("text/html", "<html><body></body></html>")
+        for pagina in (None, ("application/pdf", TEXTO_DOC), vacia, ("text/plain", "a " * descarga.TOPE_DESCARGA)):
+            with self.subTest(pagina and pagina[0]):
+                self.paginas({DOC: ("text/markdown", TEXTO_DOC)} | ({firmada: pagina} if pagina else {}))
+                error = self.sale(2, "reintentos", "--doc", firmada).stderr
+                self.assertIn("docs.example.com", error)
+                self.assertNotIn("reservada", error)
 
     def test_solo_https(self):
         for url in ("http://docs.example.com/a", "file:///etc/hostname"):
@@ -739,7 +819,7 @@ class Entera(Largas):
         pagina = f"<html><body><h1>Manual</h1><pre># nada</pre><p>{LARGA}</p></body></html>"
         for tipo, texto, entera in (
             ("text/markdown", LARGA, LARGA),
-            ("text/html", pagina, verificar.a_texto(pagina, titulos=False)),
+            ("text/html", pagina, descarga.a_texto(pagina, titulos=False)),
         ):
             with self.subTest(tipo):
                 self.paginas({DOC: (tipo, texto)})
@@ -853,8 +933,8 @@ class Falta(Verificar):
 
 class SoloHttps(unittest.TestCase):
     def redirigir(self, destino):
-        peticion = verificar.urllib.request.Request(DOC)
-        return verificar.Redireccion().redirect_request(peticion, None, 302, "Found", {}, destino)
+        peticion = urllib.request.Request(DOC)
+        return descarga.Redireccion().redirect_request(peticion, None, 302, "Found", {}, destino)
 
     def test_una_redireccion_fuera_de_https_se_corta(self):
         for destino in ("http://docs.example.com/a", "ftp://docs.example.com/a"):
@@ -865,7 +945,7 @@ class SoloHttps(unittest.TestCase):
         self.assertEqual(self.redirigir(OTRO_DOC).full_url, OTRO_DOC)
 
     def test_el_agente_de_usuario_es_generico(self):
-        self.assertNotIn("@", verificar.AGENTE)
+        self.assertNotIn("@", descarga.AGENTE)
 
 
 class Encargo(unittest.TestCase):
@@ -892,39 +972,40 @@ class Titulos(unittest.TestCase):
     PAGINA = "<h1>Uno</h1><p>texto</p><h2><a href='#d'>Dos</a>\n <code>tres</code></h2><h6><div>Seis</div></h6><p># nada</p>"
 
     def test_los_titulos_de_una_pagina_html_quedan_como_los_de_markdown(self):
-        self.assertEqual(verificar.a_texto(self.PAGINA), "# Uno\ntexto\n## Dos tres\n###### Seis\n# nada")
+        self.assertEqual(descarga.a_texto(self.PAGINA), "# Uno\ntexto\n## Dos tres\n###### Seis\n# nada")
 
     def test_sin_titulos_el_texto_es_el_de_siempre(self):
-        self.assertEqual(verificar.a_texto(self.PAGINA, titulos=False), "Uno\ntexto\nDos\ntres\nSeis\n# nada")
+        self.assertEqual(descarga.a_texto(self.PAGINA, titulos=False), "Uno\ntexto\nDos\ntres\nSeis\n# nada")
 
     def test_un_titulo_sin_cerrar_no_junta_el_resto_de_la_pagina(self):
-        self.assertEqual(verificar.a_texto("<h2>Uno<p>dos</p><p>tres\ncuatro</p>"), "## Uno\ndos\ntres\ncuatro")
+        self.assertEqual(descarga.a_texto("<h2>Uno<p>dos</p><p>tres\ncuatro</p>"), "## Uno\ndos\ntres\ncuatro")
 
     def test_un_ancla_invisible_delante_no_se_queda_con_el_titulo(self):
         pagina = '<h2><div><a href="#d">\u200b</a></div><span>\ufeffDos</span></h2><p>texto</p>'
-        self.assertEqual(verificar.a_texto(pagina), "## Dos\ntexto")
+        self.assertEqual(descarga.a_texto(pagina), "## Dos\ntexto")
 
     def test_un_titulo_con_miles_de_espacios_no_atasca(self):
         linea = "#" + " " * 200_000 + "x" + " " * 200_000 + "y\n"
         inicio = time.monotonic()
-        verificar.trozos_de(linea + "```" + " " * 200_000 + "x" + " " * 200_000 + "y\n")
+        descarga.trozos_de(linea + "```" + " " * 200_000 + "x" + " " * 200_000 + "y\n")
         self.assertLess(time.monotonic() - inicio, 2)
 
     def test_lo_que_va_en_pre_es_un_bloque_de_codigo(self):
-        texto = verificar.a_texto("<h1>Uno</h1><pre># un comentario\nimport algo</pre><h2>Dos</h2>")
+        texto = descarga.a_texto("<h1>Uno</h1><pre># un comentario\nimport algo</pre><h2>Dos</h2>")
         self.assertEqual(texto, "# Uno\n~~~~~\n# un comentario\nimport algo\n~~~~~\n## Dos")
-        self.assertEqual([trozo.titulos for trozo in verificar.trozos_de(texto)], [("Uno",), ("Uno", "Dos")])
+        self.assertEqual([trozo.titulos for trozo in descarga.trozos_de(texto)], [("Uno",), ("Uno", "Dos")])
 
 
 class Partir(unittest.TestCase):
     def partir(self, texto):
-        trozos = verificar.trozos_de(texto)
+        trozos = descarga.trozos_de(texto)
         self.assertEqual("".join(trozo.texto for trozo in trozos), texto, "se perdió o cambió texto")
         return trozos
 
     def test_los_numeros_son_los_medidos(self):
-        nombres = ("PAGINA_LARGA", "TROZO_MAXIMO", "APARTADOS_POR_LINEA", "NOMBRES_POR_APARTADO", "INICIO_APARTADO")
-        self.assertEqual([getattr(verificar, nombre) for nombre in nombres], [15_000, 3_000, 3, 6, 70])
+        nombres = ("PAGINA_LARGA", "APARTADOS_POR_LINEA", "NOMBRES_POR_APARTADO", "INICIO_APARTADO")
+        self.assertEqual([getattr(verificar, nombre) for nombre in nombres], [15_000, 3, 6, 70])
+        self.assertEqual(descarga.TROZO_MAXIMO, 3_000)
 
     def test_cada_trozo_sabe_sus_titulos_del_mas_general_al_suyo(self):
         texto = "antes del primero\n\n# A\nuno\n## B\ndos\n### C\ntres\n## D\ncuatro\n#no es título\n###### E\n# F\n"
@@ -955,11 +1036,11 @@ class Partir(unittest.TestCase):
         self.assertGreater(len(trozos), 1)
         for trozo in trozos:
             self.assertEqual(trozo.titulos, ("Tabla",))
-            self.assertLessEqual(len(trozo.texto), verificar.TROZO_MAXIMO)
+            self.assertLessEqual(len(trozo.texto), descarga.TROZO_MAXIMO)
             self.assertTrue(trozo.texto.endswith("\n"), "cortó una línea")
 
     def test_tres_mil_justos_no_se_parten_y_uno_mas_si(self):
-        justo = "# A\n" + "b" * 1_000 + "\n" + "c" * (verificar.TROZO_MAXIMO - 1_005)
+        justo = "# A\n" + "b" * 1_000 + "\n" + "c" * (descarga.TROZO_MAXIMO - 1_005)
         self.assertEqual(len(self.partir(justo)), 1)
         self.assertEqual(len(self.partir(justo + "d")), 2)
 
@@ -1005,10 +1086,12 @@ class Peticion(unittest.TestCase):
             respuesta.msg = ""
             return respuesta
 
+        saltos = [DOC]
         with mock.patch.object(urllib.request.HTTPSHandler, "https_open", https_open):
-            verificar.abrir(DOC).close()
+            descarga.abrir(DOC, saltos).close()
         acepta = "text/markdown, text/plain;q=0.9, text/html;q=0.8, */*;q=0.1"
-        self.assertEqual(pedidas, [(url, acepta, verificar.AGENTE) for url in (DOC, OTRO_DOC)])
+        self.assertEqual(pedidas, [(url, acepta, descarga.AGENTE) for url in (DOC, OTRO_DOC)])
+        self.assertEqual(saltos, [DOC, OTRO_DOC])
 
 
 if __name__ == "__main__":

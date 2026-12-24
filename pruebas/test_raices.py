@@ -308,26 +308,38 @@ class Destino(unittest.TestCase):
         casos = (("publico\n", "publico"), ("  publico  ", "publico"), ("privado", "privado"))
         casos += tuple((texto, "privado") for texto in ("", "Publico", "público", "publico y privado", "otra cosa"))
         with tempfile.TemporaryDirectory() as datos, mock.patch.dict(os.environ, {"APRENDER_DIR": datos}):
-            carpeta = Path(datos) / "trabajo" / VIDEO
-            carpeta.mkdir(parents=True)
+            carpeta = Path(datos) / "destinos"
+            carpeta.mkdir()
             for texto, esperado in casos:
                 with self.subTest(texto=texto):
-                    (carpeta / "destino").write_text(texto, encoding="utf-8")
+                    (carpeta / VIDEO).write_text(texto, encoding="utf-8")
                     self.assertEqual(raices.destino_de(VIDEO), esperado)
-            (carpeta / "destino").unlink()
-            (carpeta / "destino").symlink_to("no-existe")
+            (carpeta / VIDEO).unlink()
+            (carpeta / VIDEO).symlink_to("no-existe")
             self.assertEqual(raices.destino_de(VIDEO), "privado")
-            (carpeta / "destino").unlink()
-            (carpeta / "destino").mkdir()
+            (carpeta / VIDEO).unlink()
+            (carpeta / VIDEO).mkdir()
+            self.assertEqual(raices.destino_de(VIDEO), "privado")
+
+    def test_una_carpeta_de_destinos_que_no_se_puede_leer_es_privada(self):
+        with tempfile.TemporaryDirectory() as datos, mock.patch.dict(os.environ, {"APRENDER_DIR": datos}):
+            carpeta = Path(datos) / "destinos"
+            carpeta.symlink_to("no-existe")
+            self.assertEqual(raices.destino_de(VIDEO), "privado")
+            carpeta.unlink()
+            carpeta.write_text("", encoding="utf-8")
+            self.assertEqual(raices.destino_de(VIDEO), "privado")
+
+    def test_borrar_lo_extraido_no_lo_hace_publico(self):
+        with tempfile.TemporaryDirectory() as datos, mock.patch.dict(os.environ, {"APRENDER_DIR": datos}):
+            (Path(datos) / "destinos").mkdir()
+            (Path(datos) / "destinos" / VIDEO).write_text("privado\n", encoding="utf-8")
+            # Sin `trabajo/<id>`, como queda tras borrarlo.
             self.assertEqual(raices.destino_de(VIDEO), "privado")
 
 
 class Contagio(DosRaices):
     """Lo privado no pasa a lo público; al revés sí se puede enlazar."""
-
-    def destino(self, texto, video=VIDEO):
-        (self.datos / "trabajo" / video).mkdir(parents=True, exist_ok=True)
-        (self.datos / "trabajo" / video / "destino").write_text(texto, encoding="utf-8")
 
     def test_una_publica_que_enlaza_una_privada_no_valida(self):
         self.aprobar_privado()
@@ -359,7 +371,7 @@ class Contagio(DosRaices):
         self.va("quitar", "reintentos")
 
     def test_una_publica_no_puede_citar_una_fuente_privada(self):
-        self.destino("privado")
+        self.destino(VIDEO)
         self.borrador()
         self.falla("cita una fuente privada", "validar", "reintentos")
         self.falla("cita una fuente privada", "mostrar", "reintentos")
@@ -371,7 +383,7 @@ class Contagio(DosRaices):
 
     def test_una_fuente_que_pasa_a_ser_privada_se_ve_en_lo_ya_publicado(self):
         self.publica()
-        self.destino("privado")
+        self.destino(VIDEO)
         error = self.falla("cita una fuente privada", "validar")
         self.assertIn("conocimientos/reintentos.md: cita una fuente privada", error)
         # El id de esa fuente ya es privado: ni el aviso ni la ruta de su ficha lo repiten.

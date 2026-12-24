@@ -70,13 +70,30 @@ revisarlo con `uv run scripts/cerebro.py validar <slug>`, leerlo con `uv run scr
 la huella que enseña: `uv run scripts/cerebro.py aprobar <slug> --huella <huella>`. La nota necesita la transcripción del video
 que cita.
 
+## Leer documentos y páginas web
+
+```bash
+uv run scripts/leer.py <archivo o https://…>
+```
+
+Deja el texto de un PDF, un Word (`.docx`), un Markdown, un texto o una página web en tu carpeta de datos, con la página o el
+apartado delante de cada párrafo para poder citarlo. No lo imprime. **De momento solo lee: estudiar esas fuentes y citarlas en una
+nota todavía no está.** No hay OCR, así que un PDF escaneado no se lee.
+
+Cada lectura dice si lo que salga de ella podrá ser público y por qué. Un archivo de tu equipo es privado siempre; una página solo
+es pública si su dirección es de un servidor público, sin usuario, firma ni clave, y su texto no trae nada de `privadas.txt` ni
+claves. Ante la duda, privada. Para cambiarlo, `uv run scripts/cerebro.py destino <id> publico` (se niega si el texto trae algo
+privado, una clave o un correo) o `privado`. Los límites y los detalles, en
+[FORMATO.md](FORMATO.md#leer-un-documento-o-una-página).
+
 ## Cómo se comprueba una nota
 
 Antes de publicar sin preguntar, `scripts/verificar.py` le pasa el borrador, línea a línea, a un segundo modelo que no lo
 escribió y que no tiene herramientas ni ve tus ajustes. Recibe la documentación, la ficha del video, las otras notas del mismo
 tema y los párrafos del video cercanos a los minutos citados. El script no se fía de su respuesta: busca cada cita en su fuente,
 y una línea que el modelo se salta, o un «consejo» con cifras o código, cuenta como aviso. Cada comprobación gasta una consulta
-más de tu cuenta.
+más de tu cuenta. A un borrador público no lo acompaña documentación de una dirección que sería privada (nube compartida, con
+clave o de tu red): la comprobación se detiene sin mandar nada.
 
 De una página de documentación larga (15.000 caracteres o más) no recibe todo: otra consulta, delante, ve la nota y un índice de
 sus apartados y elige los que tocan, y el script dice cuántos se leyeron. Con una página muy larga las dos consultas gastan
@@ -209,7 +226,7 @@ privada. **La última barrera es que repases lo que subes antes de pedir el push
 **Pruebas**, sin red:
 
 ```bash
-uv run -q --no-project --with pyyaml python -m unittest discover -s pruebas
+uv run -q --no-project --with pyyaml --with pypdfium2 python -m unittest discover -s pruebas
 ```
 
 ## Desinstalar

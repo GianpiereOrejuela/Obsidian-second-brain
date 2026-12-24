@@ -18,8 +18,8 @@ from typing import NamedTuple
 
 import yaml
 
-from raices import ID_VIDEO, PRIVADO, Rechazo, cambios, carpeta_de_datos, destino_de, git, material_privado, objetos
-from raices import raiz_privada, raiz_publica, valores
+from raices import ID_VIDEO, PRIVADO, PUBLICO, Rechazo, cambios, carpeta_de_datos, destino_de, git, material_privado
+from raices import objetos, raiz_privada, raiz_publica, ruta_de_destino, valores
 
 # El código y CATALOGO.md, comunes a las dos raíces. Las notas están donde diga la raíz que se pase.
 RAIZ = Path(__file__).resolve().parent.parent
@@ -54,6 +54,10 @@ CABECERA_CRUDA = re.compile(r"\A\ufeff?---\r?\n.*?\r?\n(?=---[ \t]*\r?(?:\n|\Z))
 SELLOS = re.compile(r"^(?:aprobado|revisar)[ \t]*:.*\n(?:[ \t]+.*\n)*", re.M)
 LISTA_DE_FICHA = re.compile(rf"\s*(?:## Notas\s*(?:- \[\[{SLUG}\]\]\s*)*)?")
 MARCA_DE_TIEMPO = re.compile(r"\b\d{1,3}(?::\d{2}){1,2}\b")
+# Lo que separa las celdas de una fila de tabla: tampoco es texto.
+BARRA_DE_CELDA = re.compile(r"(?<!\S)\|(?!\S)")
+# El lugar que `leer.py` pone delante de cada párrafo. No es texto: una frase que cruza de página sigue siendo una.
+LUGAR = re.compile(r"^\[(?:p\. \d+|p[aá]rr\. \d+|§ [^\]\n]*)\] ", re.M)
 CORREO = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 RUTA_HOME = re.compile(r"(?<![\w.-])/home/(\w[\w.-]*)")
 HOME_GENERICOS = {"usuario", "user", "username", "node"}
@@ -316,8 +320,15 @@ def videos_citados(campos):
 
 
 def palabras(texto):
-    limpio = MARCA_DE_TIEMPO.sub(" ", sin_acentos(texto)).replace("'", "").replace("’", "")
+    limpio = MARCA_DE_TIEMPO.sub(" ", LUGAR.sub("", sin_acentos(texto))).replace("'", "").replace("’", "")
     return re.findall(r"[^\W_]+", limpio)
+
+
+def corrido(texto):
+    """El texto de una fuente como se leía en el original: sin lugares, minutos ni barras, y con y sin sus títulos."""
+    sin_lugares = re.sub(r"^\[\d{1,3}(?::\d\d){1,2}\] ", "", LUGAR.sub("", texto), flags=re.M)
+    seguido = BARRA_DE_CELDA.sub("", sin_lugares)
+    return [seguido, re.sub(r"^#.*\n?", "", seguido, flags=re.M)]
 
 
 def tramos(texto, largo):
@@ -1351,6 +1362,60 @@ def clasificar(archivo):
         print(f"Clasificada: {raiz.prefijo}{ruta}")
 
 
+def por_que_no_publicar(fuente):
+    """Lo que impide hacer pública una fuente, según lo que se extrajo de ella. Los motivos no repiten lo hallado."""
+    carpeta = carpeta_de_datos() / "trabajo" / fuente
+    textos = [leer(ruta) for nombre in ("texto.md", "transcript.md") if (ruta := carpeta / nombre).is_file()]
+    if not textos:
+        return ["no hay texto extraído que revisar"]
+    if (ficha := carpeta / "ficha.json").is_file():
+        try:
+            textos += valores(json.loads(leer(ficha)))
+        except ValueError:
+            return ["su ficha.json no se puede leer"]
+    terminos = Terminos(tuple(cargar_privadas()), personales=False)
+    partes = [parte for texto in textos for parte in (texto, *corrido(texto))]
+    motivos = [motivo for parte in partes for motivo in privado(parte, terminos)]
+    if any(CORREO.search(parte) for parte in partes):
+        motivos.append("contiene un correo")
+    return list(dict.fromkeys(motivos))
+
+
+def la_citan(privada, fuente):
+    """Las notas y los borradores privados que enlazan esa fuente."""
+    halladas = []
+    for carpeta in ("conocimientos", "borradores"):
+        for ruta in sorted((privada.carpeta / carpeta).glob("*.md")):
+            texto = leer(ruta)
+            if fuente in enlazados(texto, leer_cabecera(texto)[0] or {}):
+                halladas.append(f"{privada.prefijo}{carpeta}/{ruta.name}")
+    return halladas
+
+
+def destino(fuente, valor):
+    """Dice adónde pueden ir las notas de una fuente o, con `valor`, lo cambia."""
+    ruta = ruta_de_destino(fuente)
+    extraida = carpeta_de_datos() / "trabajo" / fuente
+    if not (re.fullmatch(r"[A-Za-z0-9_-]+", fuente) and (extraida.is_dir() or ruta.exists() or ruta.is_symlink())):
+        raise Rechazo("no hay ninguna fuente con ese id")
+    if valor is None:
+        print(destino_de(fuente))
+        return
+    siguen = []
+    if valor == PUBLICO:
+        _, privada = las_raices()
+        if motivos := por_que_no_publicar(fuente):
+            raise Rechazo(*(f"{fuente}: no se hace publico: {motivo}" for motivo in motivos))
+        siguen = la_citan(privada, fuente)
+    from extraer import escribir  # `extraer` importa este módulo: arriba cerraría el círculo
+
+    escribir(ruta, f"{valor}\n")
+    print(f"{fuente}: {valor}")
+    if siguen:
+        print("La citan estas notas y borradores privados, que seguirán siendo privados:")
+        print("\n".join(f"- {nombre}" for nombre in siguen))
+
+
 def indice():
     publica, privada = las_raices()
     exigir_sin_repetir(publica, privada)
@@ -1388,6 +1453,9 @@ def main():
     orden_clasificar = orden("clasificar", "cambia área, tipo y temas de notas publicadas", lambda a: clasificar(a.archivo))
     orden_clasificar.add_argument("archivo", help="líneas «slug, área, tipo, temas», separadas por tabuladores")
     orden("indice", "genera INDICE.md", lambda a: indice())
+    orden_destino = orden("destino", "dice o cambia adónde va una fuente", lambda a: destino(a.id, a.valor))
+    orden_destino.add_argument("id", help="el que dio leer.py, o el de un video (con «--» delante si empieza por «-»)")
+    orden_destino.add_argument("valor", nargs="?", choices=(PUBLICO, PRIVADO))
     orden_push = orden("pre-push", "lo usa .githooks/pre-push", lambda a: pre_push(a.remoto))
     orden_push.add_argument("remoto")
     orden_push.add_argument("url", nargs="?")

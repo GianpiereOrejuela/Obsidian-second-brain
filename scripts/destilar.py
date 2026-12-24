@@ -626,6 +626,9 @@ def informar(respuesta, ideas, ruta, fallo, video, duracion):
 def leer_video(video):
     """(carpeta de trabajo, ficha, duración) de un video ya extraído. De una fuente privada no se lee nada."""
     es_id = re.fullmatch(cerebro.ID_VIDEO, video)
+    # Los ids de `leer.py` pasan de 11 caracteres: nunca son el de un video.
+    if not es_id and video.startswith(("doc-", "web-")):
+        raise Fallo("los documentos todavía no se estudian", 2)
     trabajo = cerebro.carpeta_de_datos().resolve() / "trabajo"
     carpeta = trabajo / video
     # Una fuente que no es un video también es privada: se dice eso y no que el id no vale. Solo cuenta lo que está

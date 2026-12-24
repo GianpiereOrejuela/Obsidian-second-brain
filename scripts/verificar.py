@@ -12,46 +12,31 @@ Sale con 0 sin avisos, 1 con avisos, 2 si falta algo y 4, sin consultar, si pasa
 import argparse
 import datetime
 import hashlib
-import html.parser
 import http.client
 import json
 import re
 import sys
 import tempfile
-import time
-import urllib.request
 from collections import Counter
 from itertools import groupby
 from typing import NamedTuple
 
 import cerebro
+import descarga
 import extraer
 import modelo
 from destilar import TEXTO, TEXTOS, _objeto
 from extraer import Fallo
 
-TIEMPO_DESCARGA = 60  # segundos
-TOPE_DESCARGA = 5_000_000  # bytes por documento
 TOPE_CONSULTA = 500_000  # caracteres de toda la petición
-MINIMO_PALABRAS = 50
 VENTANA = 100  # segundos de video alrededor de cada minuto citado
 TOPE_LINEA = 300
-AGENTE = "Mozilla/5.0 (compatible; lector-de-documentacion)"
-# Texto primero: el Markdown de una página de documentación pesa varias veces menos que su HTML.
-ACEPTA = "text/markdown, text/plain;q=0.9, text/html;q=0.8, */*;q=0.1"
 
 # Cuánto de una página larga se llega a leer: los números con los que se midió que no se pierden errores.
 PAGINA_LARGA = 15_000  # caracteres; por debajo va entera
-TROZO_MAXIMO = 3_000  # caracteres de un apartado antes de partirlo por líneas
 APARTADOS_POR_LINEA = 3
 NOMBRES_POR_APARTADO = 6
 INICIO_APARTADO = 70  # caracteres que describen un apartado sin nombres de código
-# Sin nada perezoso detrás: una línea de una página ajena con miles de espacios no puede atascar la búsqueda.
-TITULO = re.compile(r" {0,3}(#{1,6})[ \t](.*)")
-# Las vallas pueden ir sangradas dentro de una lista o de un componente.
-VALLA = re.compile(r"\s*(`{3,}|~{3,})(.*)")
-# Lo que no se ve: las anclas de algunos sitios van delante del título y no son su texto.
-SIN_TINTA = " \t\r\n\u200b\u200c\u200d\u2060\ufeff"
 NOMBRE_CODIGO = re.compile(r"`([^`\n]*)`")
 LARGO_NOMBRE = range(2, 41)  # caracteres de un nombre de código
 
@@ -112,180 +97,39 @@ CON_DATO = re.compile(r"[\d`]")
 # La documentación
 
 
-class Redireccion(urllib.request.HTTPRedirectHandler):
-    """Una redirección tampoco puede sacar la descarga de https."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not cerebro.es_url(newurl):
-            raise Fallo("la documentación redirige fuera de https: no se baja")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def abrir(url):
-    peticion = urllib.request.Request(url, headers={"User-Agent": AGENTE, "Accept": ACEPTA})
-    return urllib.request.build_opener(Redireccion).open(peticion, timeout=TIEMPO_DESCARGA)
-
-
-def bajar(url):
-    """(tipo de contenido, texto), con tope de tiempo y de tamaño."""
-    limite = time.monotonic() + TIEMPO_DESCARGA
-    datos = bytearray()
-    try:
-        with abrir(url) as respuesta:
-            # `timeout` es por espera: un goteo lento solo lo corta el reloj de la descarga entera.
-            while trozo := respuesta.read1(65536):
-                datos += trozo
-                if len(datos) > TOPE_DESCARGA:
-                    raise Fallo(f"{url} pesa demasiado (más de {TOPE_DESCARGA} bytes)")
-                if time.monotonic() > limite:
-                    raise Fallo(f"{url} tardó demasiado (más de {TIEMPO_DESCARGA} s)")
-            tipo = respuesta.headers.get_content_type()
-            texto = datos.decode(respuesta.headers.get_content_charset() or "utf-8", errors="replace")
-    except (OSError, ValueError, LookupError, http.client.HTTPException) as error:
-        codigo = f" {error.code}" if hasattr(error, "code") else ""
-        raise Fallo(f"no se pudo bajar {url} ({type(error).__name__}{codigo})") from error
-    return tipo, texto
-
-
-class Texto(html.parser.HTMLParser):
-    """El texto visible de una página, con un salto de línea en cada bloque.
-
-    Con `titulos`, los `h1` a `h6` salen como `#` a `######` y lo de `<pre>`, entre vallas: es por donde se parte.
-    """
-
-    OCULTAS = ("script", "style")
-    BLOQUES = frozenset(
-        "address article aside blockquote br caption dd div dl dt figcaption footer h1 h2 h3 h4 h5 h6 header hr li"
-        " main nav ol p pre section table td th tr ul".split()
-    )
-    TITULOS = {f"h{nivel}": "#" * nivel for nivel in range(1, 7)}
-    # Las comillas invertidas salen en los ejemplos de una página de documentación; cinco virgulillas, no.
-    PRE = "~~~~~\n"
-
-    def __init__(self, titulos):
-        super().__init__()
-        self.titulos = titulos
-        self.trozos, self.oculta = [], None
-        self.marca, self.en_titulo, self.en_pre = "", False, False
-
-    def saltar(self):
-        self.trozos.append("\n")
-        # Un bloque tras el texto del título lo da por terminado, aunque no se haya cerrado.
-        if not self.marca:
-            self.en_titulo = False
-
-    def handle_starttag(self, tag, attrs):
-        if tag in self.OCULTAS:
-            self.oculta = tag
-        elif tag in self.BLOQUES:
-            self.saltar()
-            if self.titulos and tag in self.TITULOS:
-                self.marca, self.en_titulo = f"{self.TITULOS[tag]} ", True
-            elif self.titulos and tag == "pre" and not self.en_pre:
-                self.trozos.append(self.PRE)
-                self.en_pre = True
-
-    def handle_endtag(self, tag):
-        if tag == self.oculta:
-            self.oculta = None
-        elif tag in self.BLOQUES:
-            if tag in self.TITULOS:
-                self.marca = ""
-            self.saltar()
-            if tag == "pre" and self.en_pre:
-                self.trozos.append(self.PRE)
-                self.en_pre = False
-
-    def handle_data(self, data):
-        if self.oculta:
-            return
-        if self.en_titulo:
-            # Un título va en una sola línea, aunque el HTML lo parta.
-            data = data.replace("\n", " ")
-            if self.marca:
-                if not (visible := data.lstrip(SIN_TINTA)):
-                    return
-                data, self.marca = self.marca + visible, ""
-        self.trozos.append(data)
-
-
-def a_texto(pagina, titulos=True):
-    lector = Texto(titulos)
-    lector.feed(pagina)
-    lector.close()
-    lineas = (" ".join(linea.split()) for linea in "".join(lector.trozos).split("\n"))
-    return "\n".join(linea for linea in lineas if linea)
-
-
 class Pagina(NamedTuple):
     texto: str  # como se envía entera
     partible: str  # el mismo con los títulos a la vista, que es por donde se parte
+    saltos: tuple  # las direcciones por las que se llegó, de la pedida a la final
+    se_lee: bool  # si lo que mandó el servidor es texto de verdad
 
 
 def documento(url):
     """Una página de documentación, o un fallo si no sirve para comprobar nada."""
-    tipo, texto = bajar(url)
+    bajada = descarga.bajar(url)
+    tipo, texto = bajada.tipo, bajada.texto
     partible = texto
-    if "html" in tipo or texto.lstrip()[:100].lower().startswith(("<!doctype html", "<html")):
-        texto, partible = a_texto(texto, titulos=False), a_texto(texto)
+    if descarga.es_html(tipo, texto):
+        texto, partible = descarga.a_texto(texto, titulos=False), descarga.a_texto(texto)
     elif not (tipo.startswith("text/") or tipo == "application/markdown"):
-        raise Fallo(f"{url} no es texto ni HTML")
-    if len(texto.split()) < MINIMO_PALABRAS:
-        raise Fallo(f"{url} queda casi vacía (¿necesita JavaScript?): usa otra página o su versión .md")
-    return Pagina(texto, partible)
+        raise Fallo(f"la página de {descarga.servidor_de(url)} no es texto ni HTML")
+    if len(texto.split()) < descarga.MINIMO_PALABRAS:
+        servidor = descarga.servidor_de(url)
+        raise Fallo(f"la página de {servidor} queda casi vacía (¿necesita JavaScript?): usa otra página o su versión .md")
+    return Pagina(texto, partible, bajada.saltos, descarga.se_lee(bajada.texto))
+
+
+def exigir_publicas(paginas):
+    """A un borrador público no lo acompaña documentación de una dirección que sería privada (FORMATO.md)."""
+    for numero, pagina in enumerate(paginas.values(), 1):
+        if not pagina.se_lee:
+            raise Fallo(f"la documentación {numero} no se puede leer (¿otra codificación?): no se manda al modelo")
+        # También la que trae los títulos marcados: así se ve lo que uno de ellos parte.
+        if motivo := descarga.motivo_privado(pagina.saltos, [pagina.texto, pagina.partible]):
+            raise Fallo(f"la documentación {numero} sería privada ({motivo}): un borrador público no la manda al modelo")
 
 
 # Los apartados de una página larga
-
-
-class Trozo(NamedTuple):
-    titulos: tuple  # del más general al suyo
-    texto: str
-    abre: bool  # es el primero de su apartado: trae su propia línea de título
-
-
-def apartados_de(texto):
-    """[(títulos, líneas)]: lo que va bajo cada título, también lo que va antes del primero."""
-    apartados, abiertos, valla = [((), [])], {}, ""
-    for linea in texto.splitlines(keepends=True):
-        marca = VALLA.match(linea)
-        if valla:
-            # La cierra la misma marca, igual de larga o más y sin nada detrás.
-            if marca and marca[1].startswith(valla) and not marca[2].strip():
-                valla = ""
-        elif marca and not (marca[1][0] == "`" and "`" in marca[2]):
-            valla = marca[1]
-        elif titulo := TITULO.match(linea):
-            nivel = len(titulo[1])
-            abiertos = {otro: nombre for otro, nombre in abiertos.items() if otro < nivel} | {nivel: titulo[2].strip()}
-            # Unas líneas en blanco sueltas no son un apartado: se van con el que empieza aquí.
-            if "".join(apartados[-1][1]).strip():
-                apartados.append((tuple(abiertos.values()), []))
-            else:
-                apartados[-1] = (tuple(abiertos.values()), apartados[-1][1])
-        apartados[-1][1].append(linea)
-    return apartados
-
-
-def por_lineas(lineas):
-    """Junta líneas enteras sin pasar de TROZO_MAXIMO, salvo que una sola ya lo pase."""
-    trozo = ""
-    for linea in lineas:
-        if trozo.strip() and len(trozo) + len(linea) > TROZO_MAXIMO:
-            yield trozo
-            trozo = ""
-        trozo += linea
-    if trozo:
-        yield trozo
-
-
-def trozos_de(texto):
-    """La página en trozos que, juntos, dan su texto."""
-    return [
-        Trozo(titulos, parte, orden == 0)
-        for titulos, lineas in apartados_de(texto)
-        for orden, parte in enumerate(por_lineas(lineas))
-    ]
 
 
 def descripcion(texto):
@@ -568,7 +412,7 @@ def lo_que_se_envia(paginas, lineas, peticion_con, videos, tope, entera):
     cuerpos = {url: pagina.texto for url, pagina in paginas.items()}
     tramos = {url: [pagina.texto] for url, pagina in paginas.items()}
     largas = {
-        url: trozos_de(pagina.partible)
+        url: descarga.trozos_de(pagina.partible)
         for url, pagina in paginas.items()
         if not entera and len(pagina.texto) >= PAGINA_LARGA
     }
@@ -616,6 +460,8 @@ def verificar(slug, docs, tope, entera=False):
     videos = videos_de(texto, campos)
     fichas = {video: ficha_de(raiz, video) for video in videos}
     paginas = {url: documento(url) for url in urls}
+    if not raiz.privada:
+        exigir_publicas(paginas)
     lineas = lineas_de(texto, campos)
     otras = otras_notas(visibles, slug, campos["tags"][0])
 

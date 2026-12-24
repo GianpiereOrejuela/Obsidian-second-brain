@@ -40,7 +40,7 @@ class ConSecretos(ConRemoto):
     def fuente_privada(self, video=ID_PRIVADO, texto=None):
         carpeta = self.datos / "trabajo" / video
         carpeta.mkdir(parents=True, exist_ok=True)
-        (carpeta / "destino").write_text("privado\n", encoding="utf-8")
+        self.destino(video)
         texto = texto or f"# Reunión\n\n## Transcript\n\n[00:00] {HABLADO}\n"
         (carpeta / "transcript.md").write_text(texto, encoding="utf-8")
 
@@ -275,6 +275,26 @@ class Tramos(ConSecretos):
         (self.datos / "trabajo" / ID_PRIVADO / "texto.md").write_text(f"{documento}\n", encoding="utf-8")
         self.con_archivo("apuntes.md", f"{documento}\n")
         self.bloquea("copia 8 o más palabras")
+
+    def test_un_lugar_de_un_documento_no_parte_una_frase(self):
+        antes, despues = "el plazo del contrato de la bodega", "termina sin aviso el último viernes de marzo"
+        texto = self.datos / "trabajo" / ID_PRIVADO / "texto.md"
+        casos = {
+            "otra página": f"[p. 1] {antes}\n[p. 2] {despues}\n",
+            "con un título en medio": f"[p. 1] {antes}\n## Anexo\n[p. 2] {despues}\n",
+            "otro apartado": f"[§ Plazos] {antes}\n[§ Plazos (2)] {despues}\n",
+            "sin títulos": f"[párr. 1] {antes}\n[párr. 2] {despues}\n",
+        }
+        self.con_archivo("apuntes.md", f"{antes} {despues}\n")
+        for nombre, contenido in casos.items():
+            with self.subTest(nombre):
+                texto.write_text(contenido, encoding="utf-8")
+                self.fuga("copia 8 o más palabras")
+
+    def test_de_una_fuente_que_ya_solo_tiene_destino_se_vigila_el_nombre(self):
+        self.destino("doc-acta-interna-1a2b3c")
+        self.con_archivo("apuntes.md", "Ver doc-acta-interna-1a2b3c.\n")
+        self.bloquea("push detenido")
 
     def test_citar_la_misma_pagina_o_el_mismo_video_no_es_copiar(self):
         direccion = "https://docs.example.com/guia/de/reintentos/con/espera/creciente/y/tope"
