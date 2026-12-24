@@ -449,7 +449,7 @@ def componer(bloques):
             numero += 1
             donde = f"[p. {bloque.pagina}]" if bloque.pagina else lugar or f"[párr. {numero}]"
             lineas.append(f"{donde} {bloque.texto}")
-    if not any(letra.isalnum() for una in lineas for letra in una.partition("] ")[2]):
+    if not any(letra.isalnum() for bloque in bloques for letra in bloque.texto):
         raise ilegible("está vacío")
     return "".join(f"{una}\n" for una in lineas), sum(veces.values())
 

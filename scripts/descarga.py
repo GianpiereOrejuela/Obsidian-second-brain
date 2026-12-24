@@ -182,8 +182,9 @@ def motivo_de_direccion(url):
     """Por qué esa dirección no es pública, o None. El motivo nunca la repite."""
     try:
         partes = urlsplit(url)
-        host = (partes.hostname or "").rstrip(".")
-    except ValueError:
+        # Como lo lee quien conecta: `urllib` descifra los `%XX` e IDNA toma los puntos anchos por puntos.
+        host = unquote(partes.hostname or "").encode("idna").decode("ascii").lower().rstrip(".")
+    except ValueError:  # también un nombre que IDNA no admite
         return "la dirección no se entiende"
     if partes.scheme != "https" or not host:
         return "la dirección no es https"

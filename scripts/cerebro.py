@@ -323,8 +323,8 @@ def palabras(texto):
 
 
 def corrido(texto):
-    """El texto de una fuente como se leía en el original: sin los lugares, y con y sin sus títulos."""
-    sin_lugares = LUGAR.sub("", texto)
+    """El texto de una fuente como se leía en el original: sin lugares ni minutos, y con y sin sus títulos."""
+    sin_lugares = re.sub(r"^\[\d{1,3}(?::\d\d){1,2}\] ", "", LUGAR.sub("", texto), flags=re.M)
     return [sin_lugares, re.sub(r"^#.*\n?", "", sin_lugares, flags=re.M)]
 
 
@@ -1404,9 +1404,9 @@ def destino(fuente, valor):
         if motivos := por_que_no_publicar(fuente):
             raise Rechazo(*(f"{fuente}: no se hace publico: {motivo}" for motivo in motivos))
         siguen = la_citan(privada, fuente)
-    ruta.parent.mkdir(parents=True, exist_ok=True)
-    ruta.unlink(missing_ok=True)  # si fuera un enlace, escribir seguiría hasta otro archivo
-    ruta.write_text(f"{valor}\n", encoding="utf-8")  # a medias no dice «publico»: queda privado
+    from extraer import escribir  # `extraer` importa este módulo: arriba cerraría el círculo
+
+    escribir(ruta, f"{valor}\n")
     print(f"{fuente}: {valor}")
     if siguen:
         print("La citan estas notas y borradores privados, que seguirán siendo privados:")

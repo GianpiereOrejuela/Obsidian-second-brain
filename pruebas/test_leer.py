@@ -371,6 +371,9 @@ class Destinos(Leer):
             "https://empresa.sharepoint.com/sites/x": "nube compartida",
             "https://www.dropbox.com/s/abc/x.txt": "nube compartida",
             "https://equipo.notion.site/pagina": "nube compartida",
+            # `urllib` se conecta a docs.google.com escrito de cualquiera de estas formas.
+            "https://docs%2Egoogle%2Ecom/a": "nube compartida",
+            "https://docs\u3002google\uff0ecom/a": "nube compartida",
             "https://ana@docs.example.com/a": "usuario",
             "https://docs.example.com/a?access_token=abc": "firma o clave",
             "https://docs.example.com/a?X-Amz-Signature=abc": "firma o clave",
@@ -516,6 +519,11 @@ class CambiarDestino(Leer):
                 for valor in (PRIVADA, nombre, clave, "ana@"):
                     self.assertNotIn(valor, error)
                 self.assertEqual(self.cambia(fuente), "privado\n")
+
+    def test_en_un_video_el_minuto_no_parte_una_palabra_privada(self):
+        nombre, apellido = PRIVADA.split()
+        self.transcripcion("vid-Ejemplo", f"## Transcript\n\n[00:00] llega el {nombre}\n[00:09] {apellido} al turno\n")
+        self.se_niega("lista privada", "vid-Ejemplo", "publico")
 
     def test_sin_texto_que_revisar_o_sin_lista_no_se_hace_publico(self):
         fuente = self.fuente()
