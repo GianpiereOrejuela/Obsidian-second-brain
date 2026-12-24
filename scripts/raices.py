@@ -13,6 +13,8 @@ from typing import NamedTuple
 
 PREPARAR = "ejecuta bash scripts/preparar.sh"
 ID_VIDEO = r"[A-Za-z0-9_-]{11}"
+# El de un documento o una página, como lo compone `leer.py`. Siempre pasa de 11 caracteres: no se confunde con el de un video.
+ID_DOCUMENTO = r"(?:doc|web)-(?:[a-z0-9]+-)+[0-9a-f]{6}"
 # Adónde pueden ir las notas que salen de una fuente.
 PUBLICO, PRIVADO = "publico", "privado"
 

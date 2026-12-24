@@ -912,6 +912,16 @@ class Falta(Verificar):
         (self.datos / "trabajo" / VIDEO / "transcript.md").unlink()
         self.falta("transcripción")
 
+    def test_contra_un_documento_todavia_no_se_comprueba(self):
+        # Sin páginas en el guion: si intentara bajar alguna, el motivo sería otro.
+        self.paginas({})
+        for fuentes in (["[[doc-manual-a1b2c3|p. 2]]"], [f"[[{VIDEO}|02:15]]", "[[web-guia-a1b2c3|§ Uso]]"]):
+            with self.subTest(fuentes):
+                self.borrador(texto=nota(CUERPO_LARGO, contrastado=DOC, fuentes=fuentes))
+                self.falta("todavía no se comprueba contra un documento")
+                self.assertFalse(self.llamo_al_modelo())
+                self.assertFalse((self.datos / "gastos").exists())
+
     def test_un_modelo_que_falla_o_responde_mal(self):
         casos = {
             "código": dict(codigo=1),

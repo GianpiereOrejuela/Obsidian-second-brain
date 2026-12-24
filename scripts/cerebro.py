@@ -18,8 +18,8 @@ from typing import NamedTuple
 
 import yaml
 
-from raices import ID_VIDEO, PRIVADO, PUBLICO, Rechazo, cambios, carpeta_de_datos, destino_de, git, material_privado
-from raices import objetos, raiz_privada, raiz_publica, ruta_de_destino, valores
+from raices import ID_DOCUMENTO, ID_VIDEO, PRIVADO, PUBLICO, Rechazo, cambios, carpeta_de_datos, destino_de, git
+from raices import material_privado, objetos, raiz_privada, raiz_publica, ruta_de_destino, valores
 
 # El código y CATALOGO.md, comunes a las dos raíces. Las notas están donde diga la raíz que se pase.
 RAIZ = Path(__file__).resolve().parent.parent
@@ -43,7 +43,10 @@ POR_UNIR = re.compile(rf"^ {{0,3}}#{{1,6}}[ \t]+{TITULO_POR_UNIR}[ \t]*#*[ \t]*$
 
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 ENTRADA_DE_CATALOGO = re.compile(rf"^- `({SLUG})`:", re.M)
-FUENTE = re.compile(rf"\[\[({ID_VIDEO})\|(?:\d{{2}}|\d{{1,2}}:[0-5]\d):[0-5]\d\]\]")
+# Una cita de `fuentes` lleva el minuto de un video o, de un documento, el lugar que `leer.py` pone delante de sus párrafos.
+MINUTO = r"(?:\d{2}|\d{1,2}:[0-5]\d):[0-5]\d"
+APARTADO = r"p\. \d+|párr\. \d+|§ [^\[\]\n]+"
+FUENTE = re.compile(rf"\[\[(?:(?P<video>{ID_VIDEO})\|{MINUTO}|(?P<documento>{ID_DOCUMENTO})\|(?P<lugar>{APARTADO}))\]\]")
 ENLACE = re.compile(r"\[\[(.*?)\]\]")
 # Un bloque de código puede ir en una cita o en una lista. El código en línea se mira línea a línea: ante la duda, es un enlace.
 ABRE_BLOQUE = re.compile(r"[ \t]*((?:>[ \t]*)*)(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}(?=[^`]*$)|~{3,})")
@@ -57,7 +60,7 @@ MARCA_DE_TIEMPO = re.compile(r"\b\d{1,3}(?::\d{2}){1,2}\b")
 # Lo que separa las celdas de una fila de tabla: tampoco es texto.
 BARRA_DE_CELDA = re.compile(r"(?<!\S)\|(?!\S)")
 # El lugar que `leer.py` pone delante de cada párrafo. No es texto: una frase que cruza de página sigue siendo una.
-LUGAR = re.compile(r"^\[(?:p\. \d+|p[aá]rr\. \d+|§ [^\]\n]*)\] ", re.M)
+LUGAR = re.compile(r"^\[(p\. \d+|p[aá]rr\. \d+|§ [^\]\n]*)\] ", re.M)
 CORREO = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 RUTA_HOME = re.compile(r"(?<![\w.-])/home/(\w[\w.-]*)")
 HOME_GENERICOS = {"usuario", "user", "username", "node"}
@@ -310,10 +313,30 @@ def revisar_atribucion(texto, campos, canales, terminos):
     return [f"la nota es {SOLO_FUENTE}: su primer párrafo tiene que decir {quien}"]
 
 
-def videos_citados(campos):
+def citas_de(campos):
+    """La coincidencia de cada cita bien escrita de `fuentes`."""
     fuentes = campos.get("fuentes")
     coincidencias = [FUENTE.fullmatch(str(fuente)) for fuente in fuentes] if isinstance(fuentes, list) else []
-    return {coincidencia.group(1) for coincidencia in coincidencias if coincidencia}
+    return [coincidencia for coincidencia in coincidencias if coincidencia]
+
+
+def fuentes_citadas(campos):
+    return {cita["video"] or cita["documento"] for cita in citas_de(campos)}
+
+
+def videos_citados(campos):
+    return {cita["video"] for cita in citas_de(campos) if cita["video"]}
+
+
+def es_video(fuente):
+    return bool(re.fullmatch(ID_VIDEO, fuente))
+
+
+def revisar_slug(slug):
+    """Con esa forma, un [[…]] no diría si lleva a una nota o a un documento."""
+    if re.fullmatch(ID_DOCUMENTO, slug):
+        return ["el nombre de una nota no puede tener la forma del id de un documento (doc-… o web-…)"]
+    return []
 
 
 # Contenido: privacidad, enlaces y copia
@@ -452,20 +475,110 @@ def revisar_enlaces(texto, campos, destinos, borradores, terminos):
     return list(dict.fromkeys(motivos))
 
 
-def revisar_copia(texto, campos, videos):
-    """(videos copiados, videos sin transcripción con la que comparar)."""
-    propios = [tramos(parte, TRAMO_COPIADO) for parte in [texto, *valores(campos)]]
-    copiados, sin_transcripcion = [], []
-    for video in sorted(videos):
-        hablado = transcripcion(video)
-        if hablado is None:
-            sin_transcripcion.append(video)
+def lectura_terminada(fuente):
+    """El `texto.md` de una lectura de `leer.py` que terminó, o None."""
+    carpeta = carpeta_de_datos() / "trabajo" / fuente
+    try:
+        if json.loads(leer(carpeta / "documento.json"))["terminado"] is not True:
+            return None
+        return leer(carpeta / "texto.md")
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def texto_de_fuente(fuente):
+    """Con lo que se compara la copia: lo hablado de un video o los párrafos de un documento. None si no está."""
+    if es_video(fuente):
+        return transcripcion(fuente)
+    if (texto := lectura_terminada(fuente)) is None:
+        return None
+    # Los títulos, antes que los lugares: un párrafo puede empezar por «#» y, ya sin su lugar, parecería uno.
+    sin_titulos = re.sub(r"^#.*\n?", "", texto, flags=re.M)
+    return BARRA_DE_CELDA.sub("", LUGAR.sub("", sin_titulos))
+
+
+class Clase(NamedTuple):
+    """Lo que se dice de un video y lo que se dice de un documento o una página. `{}` es su id."""
+
+    copiada: str  # de dónde salen las palabras copiadas
+    falta: str  # lo que no está y un borrador necesita
+    sin_comprobar: str  # lo que no se pudo mirar en lo ya publicado
+
+
+VIDEO = Clase(
+    "de la transcripción del video {}",
+    "la transcripción del video {}",
+    "sin transcripción del video {}, no se comprobó la copia",
+)
+DOCUMENTO = Clase(
+    "del documento {}",
+    "el texto del documento {}",
+    "sin el texto del documento {}, no se comprobó la copia ni los lugares",
+)
+
+
+def clase_de(fuente):
+    return VIDEO if es_video(fuente) else DOCUMENTO
+
+
+def mencion(fuente, terminos):
+    """El id de una fuente en un aviso: el de un documento lleva el nombre de su archivo o su título."""
+    return fuente if es_video(fuente) else nombrar(fuente, terminos)
+
+
+def comparable(texto, campos):
+    """Lo de una nota o una ficha que se compara con sus fuentes.
+
+    El lugar de un documento citado en `fuentes` es un título suyo: escribirlo ahí no es copiar.
+    """
+    citas = {cita.string for cita in citas_de(campos) if cita["documento"]}
+    if not citas:
+        return [texto, *valores(campos)]
+    partes = PARTES.match(texto)
+    cabecera = partes[1]
+    # Se quitan de donde YAML las leyó, estén escritas como estén. De atrás adelante, para no mover las posiciones.
+    escritas = [
+        token
+        for token in yaml.scan(cabecera, Loader=yaml.SafeLoader)
+        if isinstance(token, yaml.ScalarToken) and token.value in citas
+    ]
+    for token in reversed(escritas):
+        cabecera = f"{cabecera[: token.start_mark.index]} {cabecera[token.end_mark.index :]}"
+    sin_ellas = texto[: partes.start(1)] + cabecera + texto[partes.end(1) :]
+    return [sin_ellas, *(valor for valor in valores(campos) if valor not in citas)]
+
+
+def revisar_copia(texto, campos, fuentes, terminos):
+    """(motivos de copia, fuentes sin texto con el que comparar)."""
+    propios = [tramos(parte, TRAMO_COPIADO) for parte in comparable(texto, campos)]
+    motivos, sin_texto = [], []
+    for fuente in sorted(fuentes):
+        original = texto_de_fuente(fuente)
+        if original is None:
+            sin_texto.append(fuente)
         else:
-            del_video = tramos(hablado, TRAMO_COPIADO)
-            if any(propio & del_video for propio in propios):
-                copiados.append(video)
-    motivos = [f"copia {TRAMO_COPIADO} o más palabras seguidas de la transcripción del video {video}" for video in copiados]
-    return motivos, sin_transcripcion
+            suyos = tramos(original, TRAMO_COPIADO)
+            if any(propio & suyos for propio in propios):
+                copiada = clase_de(fuente).copiada.format(mencion(fuente, terminos))
+                motivos.append(f"copia {TRAMO_COPIADO} o más palabras seguidas {copiada}")
+    return motivos, sin_texto
+
+
+def revisar_lugares(raiz, campos, terminos):
+    """Un lugar citado tiene que encabezar un párrafo de su documento. Sin el texto no se mira: lo dice `revisar_copia`."""
+    motivos = []
+    for cita in citas_de(campos):
+        if (fuente := cita["documento"]) is None or (texto := lectura_terminada(fuente)) is None:
+            continue
+        lugar = cita["lugar"]
+        if lugar in LUGAR.findall(texto):
+            continue
+        # De una fuente privada, en la raíz pública no se enseña ni el id ni el lugar.
+        callar = not raiz.privada and destino_de(fuente) == PRIVADO
+        dicho = "«oculto»" if callar or nombrar(lugar, terminos) != lugar else f"«{lugar}»"
+        quien = "«oculto»" if callar else nombrar(fuente, terminos)
+        motivos.append(f"el lugar {dicho} no está en el documento {quien}")
+    return motivos
 
 
 def revisar_largo(texto):
@@ -644,7 +757,7 @@ def leer_publicadas(raiz, terminos):
             continue
         campos, motivo = leer_cabecera(texto)
         motivos = [motivo] if campos is None else revisar_nota(campos, terminos)
-        fallos += [f"{etiqueta}: {motivo}" for motivo in motivos]
+        fallos += [f"{etiqueta}: {motivo}" for motivo in revisar_slug(slug) + motivos]
         notas[slug] = (None if motivos else campos, texto)
     return notas, fallos
 
@@ -665,7 +778,7 @@ def generar_indice(notas):
 
 def generar_ficha(cabecera, video, notas):
     """La ficha de un video con la lista de las notas que lo citan."""
-    lista = "".join(f"- [[{nota}]]\n" for nota, (datos, _) in sorted(notas.items()) if video in videos_citados(datos))
+    lista = "".join(f"- [[{nota}]]\n" for nota, (datos, _) in sorted(notas.items()) if video in fuentes_citadas(datos))
     return f"---\n{cabecera}---\n\n## Notas\n\n{lista}".encode()
 
 
@@ -746,7 +859,7 @@ def avisos_de_reemplazo(perdidas, ausentes):
 def preparar(raiz, slug, terminos):
     """Valida un borrador y devuelve todo lo que publicaría `aprobar`: los bytes exactos de cada archivo."""
     datos, texto, campos = leer_borrador(raiz, slug, terminos)
-    motivos = revisar_nota(campos, terminos, borrador=True)
+    motivos = revisar_slug(slug) + revisar_nota(campos, terminos, borrador=True)
     if raiz.privada:
         motivos += revisar_nombre_privado(raiz, slug)
     if POR_UNIR.search(partir(texto)[1]):
@@ -760,14 +873,14 @@ def preparar(raiz, slug, terminos):
 
     publicadas, fallos = leer_publicadas(raiz, terminos)
     anterior = publicadas.get(slug, (None, None))[0]
-    citados = videos_citados(campos)
+    citados = fuentes_citadas(campos)
     nuevas, propias = raiz.carpeta / "borradores" / "fuentes", raiz.carpeta / "fuentes"
     con_ficha_nueva = {video for video in citados if (nuevas / f"{video}.md").is_file()}
     destinos = set(publicadas) | {slug} | con_ficha_nueva | {ruta.stem for ruta in propias.glob("*.md")}
     destinos |= enlazables_de_fuera(raiz)
     borradores = {ruta.stem for ruta in (raiz.carpeta / "borradores").glob("*.md")}
     fichas, retirar, canales = {}, [raiz.carpeta / "borradores" / f"{slug}.md"], []
-    for video in sorted(citados | videos_citados(anterior or {})):
+    for video in sorted(citados | fuentes_citadas(anterior or {})):
         nueva = nuevas / f"{video}.md"
         ruta = nueva if video in con_ficha_nueva else propias / f"{video}.md"
         etiqueta = raiz.prefijo + nombrar(str(ruta.relative_to(raiz.carpeta)), terminos)
@@ -781,7 +894,7 @@ def preparar(raiz, slug, terminos):
         # Solo la cabecera: la lista de notas de la ficha se genera de nuevo.
         problemas += revisar_enlaces(partir(texto_ficha)[0] or "", campos_ficha, destinos, borradores, terminos)
         if video in citados:
-            problemas += revisar_copia(texto_ficha, campos_ficha, [video])[0]
+            problemas += revisar_copia(texto_ficha, campos_ficha, [video], terminos)[0]
             if campos_ficha and es_linea(campos_ficha.get("canal")):
                 canales.append(campos_ficha["canal"].strip())
         fallos += [f"{etiqueta}: {problema}" for problema in problemas]
@@ -789,13 +902,15 @@ def preparar(raiz, slug, terminos):
         if ruta == nueva:
             retirar.append(nueva)
 
-    copiados, sin_transcripcion = revisar_copia(final, campos, citados)
+    copiados, sin_texto = revisar_copia(final, campos, citados, terminos)
     motivos += revisar_fuentes(raiz, citados)
+    motivos += revisar_lugares(raiz, campos, terminos)
     motivos += revisar_largo(final)
     motivos += revisar_atribucion(final, campos, canales, terminos)
     motivos += revisar_contenido(f"{slug}.md", final, terminos, original=texto)
     motivos += revisar_enlaces(final, campos, destinos, borradores, terminos)
-    motivos += copiados + [f"falta la transcripción del video {video}: no se puede aprobar" for video in sin_transcripcion]
+    motivos += copiados
+    motivos += [f"falta {clase_de(f).falta.format(mencion(f, terminos))}: no se puede aprobar" for f in sin_texto]
     motivos += privado(f"nota: {campos.get('title')}", terminos)  # el mensaje de su commit, antes de que exista
     etiqueta = raiz.prefijo + nombrar(f"borradores/{slug}.md", terminos)
     fallos = [f"{etiqueta}: {motivo}" for motivo in dict.fromkeys(motivos)] + fallos
@@ -851,11 +966,11 @@ def preparar_retirada(raiz, slug, terminos):
     campos = notas.pop(slug)[0]
 
     archivos = {f"conocimientos/{slug}.md": None}
-    for video in sorted(videos_citados(campos)):
+    for video in sorted(fuentes_citadas(campos)):
         ruta = raiz.carpeta / "fuentes" / f"{video}.md"
         if not ruta.is_file():
             continue
-        if not any(video in videos_citados(datos) for datos, _ in notas.values()):
+        if not any(video in fuentes_citadas(datos) for datos, _ in notas.values()):
             archivos[f"fuentes/{video}.md"] = None
         elif (cabecera := partir(leer(ruta))[0]) is not None:
             archivos[f"fuentes/{video}.md"] = generar_ficha(cabecera, video, notas)
@@ -961,8 +1076,8 @@ def preparar_clasificacion(raiz, archivo, terminos):
             motivos = ["no se puede cambiar esta cabecera sin tocar lo demás: escríbela como en FORMATO.md"]
         else:
             motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, terminos)
-            motivos += revisar_copia(texto, nuevos, videos_citados(nuevos))[0]
-            motivos += revisar_fuentes(raiz, videos_citados(nuevos))
+            motivos += revisar_copia(texto, nuevos, fuentes_citadas(nuevos), terminos)[0]
+            motivos += revisar_fuentes(raiz, fuentes_citadas(nuevos)) + revisar_lugares(raiz, nuevos, terminos)
         fallos += [f"{raiz.prefijo}{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
         archivos[ruta] = datos
         notas[slug] = (nuevos, texto)
@@ -999,12 +1114,12 @@ def revisar_publicado(raiz, terminos):
     fallos += mas_fallos
     destinos = set(notas) | {video for video, _ in fichas} | enlazables_de_fuera(raiz)
     borradores = {ruta.stem for ruta in (raiz.carpeta / "borradores").glob("*.md")}
-    revisados, sin_transcripcion, canales = [], set(), {}
+    revisados, sin_texto, canales = [], set(), {}
     for slug, (campos, texto) in notas.items():
         motivos = revisar_largo(texto) + revisar_contenido(f"{slug}.md", texto, terminos)
         if raiz.privada:
             motivos += revisar_nombre_privado(raiz, slug)
-        revisados.append((f"conocimientos/{slug}.md", texto, campos or {}, videos_citados(campos or {}), motivos))
+        revisados.append((f"conocimientos/{slug}.md", texto, campos or {}, fuentes_citadas(campos or {}), motivos))
     for video, ruta in fichas:
         try:
             texto = leer(ruta)
@@ -1017,9 +1132,9 @@ def revisar_publicado(raiz, terminos):
         if campos and es_linea(campos.get("canal")):
             canales[video] = campos["canal"].strip()
     for ruta, texto, campos, videos, motivos in revisados:
-        copiados, faltan = revisar_copia(texto, campos, videos)
-        sin_transcripcion |= set(faltan)
-        motivos += revisar_fuentes(raiz, videos)
+        copiados, faltan = revisar_copia(texto, campos, videos, terminos)
+        sin_texto |= set(faltan)
+        motivos += revisar_fuentes(raiz, videos) + revisar_lugares(raiz, campos, terminos)
         motivos += revisar_atribucion(texto, campos, [canales[v] for v in sorted(videos) if v in canales], terminos)
         motivos += revisar_enlaces(texto, campos, destinos, borradores, terminos) + copiados
         fallos += [f"{raiz.prefijo}{nombrar(ruta, terminos)}: {motivo}" for motivo in motivos]
@@ -1031,7 +1146,7 @@ def revisar_publicado(raiz, terminos):
         fallos += [f"{etiqueta}: {motivo}" for motivo in privado((indice or b"").decode(errors="replace"), terminos)]
     if fallos:
         raise Rechazo(*fallos)
-    return [f"aviso: sin transcripción del video {video}, no se comprobó la copia" for video in sorted(sin_transcripcion)]
+    return [f"aviso: {clase_de(f).sin_comprobar.format(mencion(f, terminos))}" for f in sorted(sin_texto)]
 
 
 def huella(raiz, archivos):
