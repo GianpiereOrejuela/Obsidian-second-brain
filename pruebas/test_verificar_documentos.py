@@ -266,6 +266,31 @@ class AntesDeGastar(Documentos):
         self.con()
         self.destino(DOC, "privado\n")
         self.sin_gastar("cita una fuente privada")
+        self.con(f"{CUERPO}\n\nSale de [[{WEB}]].")
+        self.destino(DOC, "publico\n")
+        self.destino(WEB, "privado\n")
+        self.sin_gastar("cita una fuente privada")
+
+    def test_tampoco_la_acompana_una_nota_o_un_borrador_que_la_cita(self):
+        self.con()
+        self.destino(WEB, "privado\n")
+        cita = f"[[{WEB}|p. 1]]"
+        sellos = {"aprobado": datetime.date(2026, 1, 3), "revisar": datetime.date(2026, 7, 3)}
+        self.escribir("borradores/vecina.md", nota("Otro borrador del tema.\n", atribuir=False, fuentes=[cita]))
+        self.escribir("conocimientos/cercana.md", nota("Del tema.\n", atribuir=False, fuentes=[cita], **sellos))
+        self.sin_gastar("conocimientos/cercana.md")
+        dicho = self.verificar().stderr
+        self.assertNotIn(WEB, dicho)
+        for texto in ("cerebro.py quitar cercana", "borradores/vecina.md: borra", "cerebro.py destino <id> publico"):
+            self.assertIn(texto, dicho)
+        self.assertNotIn("quitar vecina", dicho)
+
+    def test_las_de_otro_tema_no_viajan_y_no_estorban(self):
+        self.destino(WEB, "privado\n")
+        lejana = nota("De otro tema.\n", atribuir=False, tags=["webs"], fuentes=[f"[[{WEB}|p. 1]]"])
+        self.escribir("borradores/lejana.md", lejana)
+        self.borrador_de()
+        self.sale(0)
 
 
 class Privada(Documentos):

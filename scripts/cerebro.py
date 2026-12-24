@@ -777,6 +777,43 @@ def revisar_fuentes(raiz, fuentes):
     return ["cita una fuente privada: una nota pública no puede"]
 
 
+def fuentes_nombradas(texto, campos):
+    """Las de `fuentes` y las que enlaza el cuerpo: lo que se sabe de qué fuentes habla una nota al mandarla."""
+    return {destino for destino in enlazados(texto, campos or {}) if re.fullmatch(rf"{ID_VIDEO}|{ID_DOCUMENTO}", destino)}
+
+
+def exigir_sin_fuentes_privadas(raiz, enviadas):
+    """Que nada de lo que se va a mandar con algo público, `{ruta: texto}`, cite una fuente que ahora es privada."""
+    citan = [
+        ruta
+        for ruta, texto in sorted(enviadas.items())
+        if revisar_fuentes(raiz, fuentes_nombradas(texto, leer_cabecera(texto)[0]))
+    ]
+    if not citan:
+        return
+    publicadas = {slug: fuentes_citadas(campos or {}) for slug, (campos, _) in leer_publicadas(raiz, Terminos())[0].items()}
+    salidas = []
+    for ruta in citan:
+        nombre = nombrar(f"{ruta.parent.name}/{ruta.name}", Terminos())
+        suyas = publicadas.get(ruta.stem, set())
+        if ruta.parent.name == "borradores":
+            salidas.append(f"- {nombre}: borra ese borrador")
+        # `quitar` reescribiría la ficha de la fuente privada, que sigue en uso, y se niega.
+        elif any(revisar_fuentes(raiz, suyas & otras) for slug, otras in publicadas.items() if slug != ruta.stem):
+            salidas.append(f"- {nombre}: no se puede quitar, porque otra nota pública cita la misma fuente privada")
+        else:
+            salidas.append(f"- {nombre}: uv run scripts/cerebro.py quitar {ruta.stem}")
+    raise Rechazo(
+        "\n".join(
+            [
+                "no se consulta ni se gasta nada: esto es público, cita una fuente ahora privada y viajaría en la petición:",
+                *salidas,
+                "O, si esa fuente puede ser pública: uv run scripts/cerebro.py destino <id> publico",
+            ]
+        )
+    )
+
+
 def exigir_sin_enlaces_privados(privada, slug):
     """Quitar una nota pública que una privada enlaza dejaría la privada con el enlace roto."""
     for ruta in sorted((privada.carpeta / "conocimientos").glob("*.md")):

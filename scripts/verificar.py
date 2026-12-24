@@ -392,15 +392,15 @@ def ficha_de(raiz, fuente):
 
 
 def otras_notas(visibles, slug, tema):
-    """[(slug, cuerpo)] de las notas y borradores del mismo primer tema en las raíces que puede ver el borrador."""
-    otras = []
+    """{ruta: texto} de las notas y borradores del mismo primer tema en las raíces que puede ver el borrador."""
+    otras = {}
     for raiz in visibles:
         for carpeta in ("conocimientos", "borradores"):
             for ruta in sorted((raiz.carpeta / carpeta).glob("*.md")):
                 texto = cerebro.leer(ruta)
                 campos = cerebro.leer_cabecera(texto)[0] or {}
                 if ruta.stem != slug and isinstance(temas := campos.get("tags"), list) and temas[:1] == [tema]:
-                    otras.append((ruta.stem, cerebro.partir(texto)[1].strip()))
+                    otras[ruta] = texto
     return otras
 
 
@@ -603,7 +603,7 @@ def verificar(slug, docs, tope, entera=False):
     campos = cerebro.leer_cabecera(texto)[0]
     if campos is None or cerebro.revisar_nota(campos, cerebro.Terminos(), borrador=True):
         raise Fallo(f"el borrador no cumple el formato: ejecuta antes cerebro.py validar {slug}")
-    if motivos := cerebro.revisar_fuentes(raiz, cerebro.fuentes_citadas(campos)):
+    if motivos := cerebro.revisar_fuentes(raiz, cerebro.fuentes_nombradas(texto, campos)):
         raise Fallo(f"{raiz.prefijo}borradores/{slug}.md: {motivos[0]}")
 
     contrastado = [] if campos["contrastado"] == cerebro.SOLO_FUENTE else [campos["contrastado"]]
@@ -618,11 +618,13 @@ def verificar(slug, docs, tope, entera=False):
         raise Fallo(f"{raiz.prefijo}borradores/{slug}.md: {motivos[0]}")
     fuentes = [*videos, *textos]
     fichas = {fuente: ficha_de(raiz, fuente) for fuente in fuentes}
+    acompanan = otras_notas(visibles, slug, campos["tags"][0])
+    cerebro.exigir_sin_fuentes_privadas(raiz, acompanan)
+    otras = [(ruta.stem, cerebro.partir(suyo)[1].strip()) for ruta, suyo in acompanan.items()]
     paginas = {url: documento(url) for url in urls}
     if not raiz.privada:
         exigir_publicas(paginas)
     lineas = lineas_de(texto, campos)
-    otras = otras_notas(visibles, slug, campos["tags"][0])
     enviados = {fuente: enviado for fuente, (enviado, _) in textos.items()}
     modo = modo_de(textos)
 

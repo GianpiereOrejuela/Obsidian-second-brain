@@ -480,6 +480,64 @@ class FuentePrivada(ConNotas):
         self.assertIn("No llegan", self.bien())
 
 
+class NotasQueYaNoPuedenViajar(ConNotas):
+    """Notas públicas que citan una fuente que después pasó a privada, y una fuente pública por estudiar."""
+
+    PRIVADA = "doc-plan-interno-d4e5f6"
+
+    def setUp(self):
+        super().setUp()
+        self.leido(self.PRIVADA, destino="privado\n")
+
+    def cita_las_dos(self, slug="horarios-de-reparto", publica=CITA):
+        texto = nota(f"Según {AUTOR}. Uno.\n", atribuir=False, fuentes=[publica, f"[[{self.PRIVADA}|p. 2]]"], **SELLOS)
+        ruta = self.repo / "conocimientos" / f"{slug}.md"
+        ruta.parent.mkdir(exist_ok=True)
+        ruta.write_text(texto, encoding="utf-8")
+
+    def se_niega(self, *args):
+        resultado = self.destilar(*args)
+        self.assertEqual(resultado.returncode, 2, resultado.stdout + resultado.stderr)
+        self.assertNotIn("Traceback", resultado.stderr)
+        self.assertNotIn(self.PRIVADA, resultado.stdout + resultado.stderr)
+        self.assertEqual(self.llamadas("claude"), [])
+        self.assertFalse((self.datos / "gastos").exists())
+        self.assertIn("cerebro.py destino <id> publico", resultado.stderr)
+        return resultado.stderr
+
+    def test_no_se_consulta_y_se_nombran_con_sus_salidas(self):
+        casos = {
+            "un documento": (CITA, ()),
+            "un video": (f"[[{destilando.VIDEO}|00:15]]", ("--para", destilando.OBJETIVO, "--", destilando.VIDEO)),
+        }
+        for nombre, (cita, orden) in casos.items():
+            with self.subTest(nombre):
+                self.cita_las_dos(publica=cita)
+                dicho = self.se_niega(*orden)
+                self.assertIn("conocimientos/horarios-de-reparto.md", dicho)
+                self.assertIn("cerebro.py quitar horarios-de-reparto", dicho)
+
+    def test_tambien_si_solo_la_enlaza_en_el_cuerpo(self):
+        self.publicar("otra-cosa-publica", f"Sale de [[{self.PRIVADA}]].")
+        self.assertIn("cerebro.py quitar otra-cosa-publica", self.se_niega())
+
+    def test_no_ofrece_quitar_las_que_comparten_la_fuente_privada(self):
+        self.cita_las_dos()
+        self.cita_las_dos("turnos-de-sabado")
+        self.publicar("otra-cosa-publica", f"Sale de [[{self.PRIVADA}]].")
+        dicho = self.se_niega()
+        for slug in ("horarios-de-reparto", "turnos-de-sabado"):
+            self.assertIn(f"conocimientos/{slug}.md", dicho)
+            self.assertNotIn(f"quitar {slug}", dicho)
+        self.assertIn("cerebro.py quitar otra-cosa-publica", dicho)
+
+    def test_una_fuente_privada_las_recibe_como_siempre(self):
+        self.cita_las_dos()
+        self.leido(destino="privado\n")
+        self.bien()
+        self.assertIn(self.PRIVADA, self.peticion())
+
+
 class DatosPrivados(ConNotas):
     """Una fuente pública que resulta traer datos privados."""
 

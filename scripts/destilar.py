@@ -964,6 +964,10 @@ def destilar(id, para, tope):
     areas = cerebro.leer_catalogo("Áreas")
     catalogo = cerebro.leer(cerebro.RAIZ / "CATALOGO.md")
     destino = mirar_destino(publica, privada, fuente, leer_notas(publica))
+    # Todas, porque de todas va su línea del índice.
+    conocimientos = publica.carpeta / "conocimientos"
+    enviadas = {conocimientos / f"{slug}.md": texto for slug, (_, texto) in destino.publicadas.items()}
+    cerebro.exigir_sin_fuentes_privadas(destino.raiz, enviadas)
     if intereses := leer_intereses():
         revisar_intereses(publica, privada, intereses)
     else:
