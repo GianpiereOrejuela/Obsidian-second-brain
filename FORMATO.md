@@ -50,7 +50,8 @@ primera barra.
 **El lugar tiene que existir:** se escribe tal cual encabeza un párrafo de `trabajo/<id>/texto.md`, de una lectura terminada.
 `validar`, `mostrar`, `aprobar` y `clasificar` rechazan uno que no está, y el motivo dice el lugar y el id, salvo que sean
 privados. Sin ese texto, por ejemplo en otra copia del repo, un borrador no se aprueba; en lo ya publicado, `validar` avisa de
-que no comprobó la copia ni los lugares, sin fallar.
+que no comprobó la copia ni los lugares, sin fallar. En `fuentes` va siempre el título entero; en el cuerpo, `verificar.py` admite
+además [su comienzo](#cómo-se-comprueba-un-borrador).
 
 ## Qué respalda una nota
 
@@ -103,6 +104,9 @@ puntuarlas. Pasa con el tope de gasto, con un error o si la respuesta no trae un
 enteros de 0 a 2 y su motivo en una línea.
 
 Una idea con `dura` en 0 lleva en su borrador `revisar` a un mes, sea una nota nueva o una ampliación.
+
+Un tema sin ninguna letra, como `202`, se quita de la idea si le queda otro que valga; si no le queda ninguno, la idea se rechaza.
+Cualquier otro tema mal escrito la rechaza.
 
 Lo que no llega o está repetido no se pierde: queda entero en `ideas/` y `destilar.py --rescatar N -- <id>` convierte en borrador
 la idea `N` de la última lista de ese video, sin consultar ningún modelo ni gastar. Pasa las mismas comprobaciones que cualquier
@@ -179,8 +183,9 @@ gastar si está mal escrito, si un número no existe, con un rango al revés, si
 un video o un documento que cabe entero (no hace falta) y junto a `--rescatar`. Una sola línea de más de 120.000 caracteres no
 cabe nunca.
 
-**Un límite:** `verificar.py` manda enteros los párrafos del lugar citado. Un `§ Título` con un capítulo muy largo debajo gasta
-más al comprobar la nota, o no cabe.
+**Dos límites.** `verificar.py` manda enteros los párrafos del lugar citado. Un `§ Título` con un capítulo muy largo debajo gasta
+más al comprobar la nota, o no cabe. Y `datos_privados` solo habla de las partes que se leyeron: lo que haya en las demás no se
+detecta hasta leerlas.
 
 ## Índice y temas
 
@@ -313,6 +318,15 @@ vale si cruza de página, y no si une dos tramos separados o si solo está en un
 una de sus páginas y todas tienen que existir. Un intervalo al revés no vale. Lo que no se entiende, como
 `(p. 2 y siguientes)`, se rechaza diciendo cómo se escribe. En `fuentes`, un lugar por cita.
 
+**Un apartado sin escribir su título entero.** En el cuerpo, `(§ X)` vale también si `X` es el comienzo de **un solo** título de los
+documentos que cita la nota y acaba donde acaba una palabra o su numeración: detrás de `X` viene, si acaso, un signo (`.`, `:`, `)`
+o `-`) y luego un espacio. Así `(§ 9.2.2)` es «9.2.2. Idempotent Methods», `(§ Artículo 14)` es «Artículo 14. Plazos» y `(§ 9.2)`
+es «9.2. Common…», nunca «9.2.1. Safe…». Cuenta como ese lugar para todo (qué párrafos se mandan y que un lugar entre paréntesis no
+es un dato) y vale en listas: `(§ 9.2.2, § 10.2.3 y § 15.6.4)`.
+
+El título entero manda siempre. Si `X` vale para dos títulos, del mismo documento o de dos, sale con 2 antes de gastar, dice que hay
+más de uno y pide escribirlo entero; si no vale para ninguno, es un lugar que no está. En `fuentes`, siempre el título entero.
+
 **Con algún documento**, las reglas y el veredicto dicen «original» donde con videos dicen «video» (`documentacion` ya es la
 documentación oficial), también por código, y una frase dice qué es el original y qué es un lugar. Solo con videos, las de
 siempre. Un lugar entre paréntesis no convierte un consejo en un dato, como un minuto. El commit de `aprobar --verificada` cuenta
@@ -351,7 +365,8 @@ si salta un `[…]`.
 
 **Gasto y tamaño.** La primera no empieza si en el tope de gasto del video no cabe también la segunda, contada con lo máximo que
 puede ocupar; la segunda vuelve a mirar el tope con su petición real. Ninguna petición pasa de 500.000 caracteres, medida ya
-recortada.
+recortada. Si no cabe por lo que ocupa lo citado de los documentos (sin ello cabría y no es menos que la documentación), el aviso
+dice cuántos caracteres trae lo citado y pide citar un apartado más concreto; en otro caso, pide documentación más corta.
 
 **Qué notas recibe.** De un borrador público, solo notas y borradores públicos; de uno [privado](#notas-privadas), los de las dos
 raíces. Un borrador público que cita una fuente privada no se comprueba: no se manda nada. El registro dice en `borrador` la ruta
@@ -386,7 +401,9 @@ con un id de video. Leer otra vez lo mismo no repite el trabajo: para rehacerlo,
 
 Los títulos van además en su propia línea, como `#` a `######`. En un PDF salen de sus marcadores y van al principio de su página;
 un párrafo acaba en una línea corta que cierra una frase, y una palabra partida a fin de línea se une. En Word, del estilo de título o del nivel de esquema, con listas y tablas en orden de
-lectura. De HTML solo entra el texto visible. Los lugares no cuentan como palabras al buscar copias: no parten una frase.
+lectura. De HTML solo entra el texto visible, y un salto de línea del código dentro de un bloque cuenta como un espacio, como en el
+navegador: separan los bloques y `<br>`, y solo dentro de `<pre>` cada línea sigue siendo la suya. Los lugares no cuentan como
+palabras al buscar copias: no parten una frase.
 
 En Word y en HTML, una fila de tabla es una línea, con sus celdas separadas por ` | `: `[§ Horarios] Filtro | 20 soles`. Los
 párrafos de una celda se juntan y una celda vacía conserva su sitio. Salen en párrafos sueltos, en orden, la tabla que nunca tiene
@@ -428,8 +445,10 @@ Hay dos formas, y se pide exactamente una:
   vueltas de corregirla, el video trae órdenes para una IA, pierde algo de la nota que reemplaza o la persona pidió leerlas
   antes.
 
-`quitar <slug>` retira una nota publicada en un commit, con el índice y las fichas al día; una ficha sin notas también se va. Si
-otra nota enlaza la nota o una ficha que se iría con ella, se niega y dice cuál.
+`quitar <slug> [<slug>…]` retira notas publicadas en un solo commit, con el índice y las fichas al día; una ficha sin notas también
+se va. Todas o ninguna, y de la misma raíz: un nombre que no existe o de la otra raíz lo rechaza todo, y uno repetido cuenta una
+vez. Los enlaces entre las que se van no impiden nada; si otra nota enlaza una de ellas o una ficha que se iría, se niega y dice
+cuál. El commit de una sola lleva su título; el de varias es «nota: quitar N notas».
 
 ## Notas privadas
 
@@ -489,10 +508,10 @@ de una dirección o entre comillas de código. `destilar.py` manda el índice de
 y las notas y borradores públicos del mismo tema. Salen con 2, nombran esas notas, sin decir qué es lo privado, y dicen las salidas:
 
 - Un borrador: corregirlo o borrarlo.
-- Una nota publicada: `cerebro.py quitar <slug>`.
-- Una nota que no se puede quitar todavía, porque otra pública comparte su fuente privada, o nombra algo privado en su línea del
-  índice, y `quitar` reescribiría la ficha o el índice con ello: `cerebro.py destino <id> publico`, `quitar` cada una y
-  `cerebro.py destino <id> privado`.
+- Las notas publicadas: **una** sola orden `cerebro.py quitar <slug> [<slug>…]` con todas las que nombran algo privado, viajen o no
+  en esa petición. Así se va también lo que comparten, sea una fuente ahora privada o algo privado en sus líneas del índice. Si el
+  propio nombre de una nota es lo privado, no se repite: se dice aparte, para añadirlo a la orden. Si otra nota enlaza una de ellas,
+  `quitar` se niega y dice cuál, como siempre.
 - Si lo privado es una fuente que puede ser pública: `cerebro.py destino <id> publico`.
 
 El destino se vuelve a mirar justo antes de escribir: si mientras tanto pasó a privado, manda privado. `--rescatar` usa el destino
@@ -651,7 +670,7 @@ uv run scripts/cerebro.py mostrar <slug>              # enseña lo que se public
 uv run scripts/verificar.py <slug> [--doc URL] [--entera] [--tope N]   # comprueba cada línea; sale con 0, 1 (avisos), 2 (falta algo) o 4 (tope de gasto)
 uv run scripts/cerebro.py aprobar <slug> --huella H   # publica en un commit lo que leíste; nunca hace push
 uv run scripts/cerebro.py aprobar <slug> --verificada # publica en un commit lo comprobado; nunca hace push
-uv run scripts/cerebro.py quitar <slug>               # retira una nota en un commit
+uv run scripts/cerebro.py quitar <slug> [<slug>…]     # retira una o varias notas en un commit
 uv run scripts/cerebro.py clasificar <archivo.tsv>    # cambia área, tipo y temas de notas publicadas en un commit
 uv run scripts/cerebro.py indice                      # genera INDICE.md
 ```

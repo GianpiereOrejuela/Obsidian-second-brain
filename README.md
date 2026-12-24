@@ -130,9 +130,9 @@ La página con la que se contrasta la elige Claude y puede estar anticuada o no 
 los minutos o lugares citados. Lo publicado así no lo ha leído nadie.
 
 - Para leerlas antes, pídelo al pasar la fuente («quiero leerlas antes de publicar»): entonces te pregunta por todas.
-- Para quitar una: `uv run scripts/cerebro.py quitar <slug>`. Es un commit nuevo: la nota sigue en el historial de git y, si ya
-  la habías subido, estuvo publicada. Si otra nota la enlaza, o enlaza la ficha de un video que se iría con ella, se niega y dice
-  cuál.
+- Para quitar una: `uv run scripts/cerebro.py quitar <slug>`; con varios nombres (`quitar <slug> <slug>…`), todas o ninguna. Es un
+  commit nuevo: la nota sigue en el historial de git y, si ya la habías subido, estuvo publicada. Si otra nota la enlaza, o enlaza
+  la ficha de un video que se iría con ella, se niega y dice cuál.
 - El push sigue siendo solo si lo pides. Es el momento de repasar lo que se va a hacer público: `git log -p @{u}..`.
 
 ## Cómo se ordenan las notas

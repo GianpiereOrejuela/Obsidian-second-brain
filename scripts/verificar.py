@@ -135,6 +135,8 @@ SIN_DATO = re.compile(rf"\({MINUTO}(?:(?:[ ,–-]| y )+{MINUTO})*\)|^\d+\.(?=\s)
 CON_DATO = re.compile(r"[\d`]")
 # Un paréntesis que empieza así cita lugares de un documento, como «(p. 12)», «(párr. 3)» o «(§ Título)».
 EMPIEZA_LUGAR = r"(?:pp?\. \d|p[aá]rr\. \d|§ )"
+# Donde puede acabar el comienzo de un título: antes de un espacio, o de un signo y un espacio.
+CORTE = re.compile(r"(?=[.:)\-]? )")
 
 
 def lista_de_paginas(numero):
@@ -351,28 +353,68 @@ def paginas_de(escrito, conocidos):
     return lugares if lugares <= conocidos else set()
 
 
-def lugares_del_cuerpo(cuerpo, conocidos):
-    """Los lugares citados entre paréntesis, solos o varios. Uno que no está en `conocidos` es un fallo."""
-    fin = rf"(?:[),;]| y {EMPIEZA_LUGAR})"
-    uno = re.compile(rf"{patron_de(conocidos)}(?={fin})")
-    # El fin de unas páginas se mira aparte: junto, «p. 4, 5 y siguientes» se daría por bueno leyendo solo «p. 4».
-    termina = re.compile(fin)
+def comienzos_de(parrafos):
+    """{«§ X»: el lugar cuyo título empieza por X} de {id: sus párrafos}, con None si empiezan así dos títulos o más,
+    sean de un documento o de dos. X acaba donde acaba una palabra o su numeración (FORMATO.md).
+    """
+    titulos = {
+        (fuente, parrafo.lugar) for fuente, suyos in parrafos.items() for parrafo in suyos if parrafo.lugar.startswith("§ ")
+    }
+    comienzos = {}
+    for _, lugar in titulos:
+        for corte in CORTE.finditer(lugar, len("§ X")):
+            comienzo = lugar[: corte.start()]
+            comienzos[comienzo] = None if comienzo in comienzos else lugar
+    return comienzos
+
+
+def lugares_del_cuerpo(cuerpo, conocidos, comienzos):
+    """(los lugares citados entre paréntesis, solos o varios; los comienzos de título con que se escribieron algunos).
+
+    Uno que no está en `conocidos` ni en `comienzos` es un fallo, y uno que vale para más de un título, también.
+    """
+    termina = re.compile(rf"(?:[),;]| y {EMPIEZA_LUGAR})")
     sigue = re.compile(rf"(?:[,;]| y)\s*(?={EMPIEZA_LUGAR})")
-    citados = set()
+    # El título entero manda siempre sobre lo que empieza otro.
+    escribibles = comienzos | {lugar: lugar for lugar in conocidos}
+    largo = max(map(len, escribibles), default=0)
+
+    def mas_largo(posicion):
+        """(lo escrito desde `posicion` que se puede citar, dónde acaba), lo más largo primero, o None.
+
+        Se corta el cuerpo y se busca: un patrón con miles de comienzos se atasca.
+        """
+        for final in range(min(len(cuerpo), posicion + largo), posicion, -1):
+            if (escrito := cuerpo[posicion:final]) in escribibles and termina.match(cuerpo, final):
+                return escrito, final
+        return None
+
+    citados, abreviados = set(), set()
     for apertura in re.finditer(rf"\((?={EMPIEZA_LUGAR})", cuerpo):
         posicion = apertura.end()
         while posicion is not None:
-            if hallado := PAGINAS.match(cuerpo, posicion):
-                lugares = paginas_de(hallado[0], conocidos)
-            else:
-                lugares = {hallado[0]} if (hallado := uno.match(cuerpo, posicion)) else set()
-            if not lugares or not termina.match(cuerpo, hallado.end()):
+            lugares, final = set(), posicion
+            if paginas := PAGINAS.match(cuerpo, posicion):
+                # El fin se mira aparte: junto, «p. 4, 5 y siguientes» se daría por bueno leyendo solo «p. 4».
+                if termina.match(cuerpo, paginas.end()):
+                    lugares, final = paginas_de(paginas[0], conocidos), paginas.end()
+            elif hallado := mas_largo(posicion):
+                escrito, final = hallado
+                if (lugar := escribibles[escrito]) is None:
+                    raise Fallo(
+                        f"el cuerpo cita un lugar que vale para más de un título: ({extraer.limpiar(escrito, 60)})\n"
+                        "escríbelo entero, como está en el texto"
+                    )
+                lugares = {lugar}
+                if escrito != lugar:
+                    abreviados.add(escrito)
+            if not lugares:
                 escrito = extraer.limpiar(cuerpo[apertura.start() :].split("\n")[0], 60)
                 raise Fallo(f"el cuerpo cita un lugar que no está en su documento: {escrito}\n{COMO_SE_CITA}")
             citados |= lugares
-            otro = sigue.match(cuerpo, hallado.end())
+            otro = sigue.match(cuerpo, final)
             posicion = otro.end() if otro else None
-    return citados
+    return citados, abreviados
 
 
 def textos_de(texto, campos):
@@ -388,7 +430,7 @@ def textos_de(texto, campos):
     if not parrafos:
         return {}, SIN_DATO
     conocidos = {parrafo.lugar for suyos in parrafos.values() for parrafo in suyos}
-    del_cuerpo = lugares_del_cuerpo(cerebro.partir(texto)[1], conocidos)
+    del_cuerpo, abreviados = lugares_del_cuerpo(cerebro.partir(texto)[1], conocidos, comienzos_de(parrafos))
     textos = {}
     for fuente, suyos in parrafos.items():
         citados = del_cuerpo | {cita["lugar"] for cita in cerebro.citas_de(campos) if cita["documento"] == fuente}
@@ -396,7 +438,10 @@ def textos_de(texto, campos):
     # Las páginas, solo en su lista: con dos maneras de leer la misma, el patrón se dispararía al no encajar.
     hojas = {lugar for lugar in conocidos if PAGINAS.fullmatch(lugar)}
     numero = patron_de({lugar.removeprefix("p. ") for lugar in hojas}) + r"(?!\d)"
-    lugar = f"(?:{lista_de_paginas(numero)}|{patron_de(conocidos - hojas)})"
+    # Solo los que la nota escribe: los demás no pueden salir en sus líneas, y un patrón con miles tarda segundos.
+    escrito = "\n".join([texto, *cerebro.valores(campos)])
+    escritos = {titulo for titulo in conocidos - hojas if titulo in escrito} | abreviados
+    lugar = f"(?:{lista_de_paginas(numero)}|{patron_de(escritos)})"
     return textos, re.compile(rf"{SIN_DATO.pattern}|\({lugar}(?:(?:[,;]| y)\s*{lugar})*\)")
 
 
@@ -487,6 +532,15 @@ def revisar_forma(respuesta, modo):
     if forma and all(isinstance(t, str) for t in respuesta["instrucciones_a_ia"]):
         return respuesta
     raise Fallo(OTRA_FORMA)
+
+
+def exigir_que_no_sobre_lo_citado(peticion, citado, documentacion):
+    """Si no cabe por lo que ocupa lo citado, se dice: acortar la documentación no lo arreglaría."""
+    if len(peticion) > TOPE_CONSULTA >= len(peticion) - citado and citado >= documentacion:
+        raise Fallo(
+            f"hay demasiado para una consulta ({len(peticion)} caracteres): lo citado de los documentos trae {citado}"
+            " caracteres; cita un apartado más concreto"
+        )
 
 
 def consultar(orden, peticion, reglas, esquema, fuentes, tope, despues=0):
@@ -649,7 +703,8 @@ def verificar(slug, docs, tope, entera=False):
 
     cuerpos, tramos, apartados = lo_que_se_envia(paginas, lineas, peticion_con, fuentes, tope, entera, modo)
     peticion = peticion_con(cuerpos)
-    respuesta = revisar_forma(consultar("verificar", peticion, modo.reglas, modo.esquema, fuentes, tope), modo)
+    exigir_que_no_sobre_lo_citado(peticion, sum(map(len, enviados.values())), sum(map(len, cuerpos.values())))
+    respuesta =revisar_forma(consultar("verificar", peticion, modo.reglas, modo.esquema, fuentes, tope), modo)
     originales = [" ".join(dicho for _, dicho in parrafos) for parrafos in videos.values()]
     originales += [tramo for _, suyos in textos.values() for tramo in suyos]
     juicios = juzgar_todas(lineas, respuesta["lineas"], tramos, originales, fichas, sin_dato)

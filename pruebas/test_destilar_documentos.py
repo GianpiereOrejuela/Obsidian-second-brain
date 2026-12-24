@@ -234,6 +234,11 @@ class Respuesta(Documento):
                 self.assertEqual(self.cabecera("reintentar-con-espera.md")["fuentes"], [f"[[{DOC}|{lugar}]]"])
                 self.assertEqual(self.listas_de()[0]["ideas"][0]["idea"]["lugares"], [recibido])
 
+    def test_un_tema_que_es_solo_un_numero_tambien_se_quita(self):
+        self.guionizar(respuesta=respuesta(idea(tags=["202", "reparto"])))
+        self.bien()
+        self.assertEqual(self.cabecera("reintentar-con-espera.md")["tags"], ["reparto"])
+
     def test_un_lugar_que_no_encabeza_ningun_parrafo_rechaza_la_idea(self):
         malos = ["§ horarios", "§ Horario", "§ Manual inventado de entregas", "p. 7", "pág. 2", "p.2", "[p. 2", "00:15", "", 2]
         for malo in malos:
@@ -562,26 +567,60 @@ class NotasQueYaNoPuedenViajar(ConNotas):
         self.publicar("otra-cosa-publica", "Mira [[caja-fuerte]] y `caja-fuerte`.")
         self.bien()
 
-    def test_no_ofrece_quitar_las_que_comparten_la_fuente_privada(self):
+    ORDEN = r"uv run scripts/cerebro\.py (quitar [a-z0-9 -]+)$"
+
+    def cumplir(self, *orden):
+        """La orden del aviso, con el repo como lo deja `cerebro.py`: todo en un commit."""
+        for args in (("config", "user.name", "Persona de Prueba"), ("config", "user.email", "persona@example.com"),
+                     ("add", "-A"), ("commit", "-q", "--allow-empty", "-m", "notas")):
+            self.assertEqual(self.correr(["git", *args]).returncode, 0)
+        resultado = self.script("cerebro.py", *orden)
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def la_orden(self, dicho):
+        """La única orden `quitar` del aviso, como se copiaría."""
+        (orden,) = re.findall(self.ORDEN, dicho, re.M)
+        for rodeo in ("no se puede quitar todavía", "destino <id> privado"):
+            self.assertNotIn(rodeo, dicho)
+        return orden.split()
+
+    def test_una_sola_orden_quita_todas_las_que_nombran_algo_privado(self):
         self.cita_las_dos()
         self.cita_las_dos("turnos-de-sabado")
         self.publicar("otra-cosa-publica", f"Sale de [[{self.PRIVADA}]].")
-        dicho = self.se_niega()
-        for slug in ("horarios-de-reparto", "turnos-de-sabado"):
-            self.assertIn(f"conocimientos/{slug}.md", dicho)
-            self.assertNotIn(f"quitar {slug}", dicho)
-        self.assertIn("cerebro.py quitar otra-cosa-publica", dicho)
-        self.assertRegex(dicho, r"(?s)destino <id> publico.*quitar <slug>.*destino <id> privado")
+        self.publicar("caja-fuerte", "Cuerpo público.")
+        orden = self.la_orden(self.se_niega())
+        self.assertEqual(orden, ["quitar", "horarios-de-reparto", "otra-cosa-publica", "turnos-de-sabado"])
+        self.cumplir(*orden)
+        self.bien()
 
-    def test_no_ofrece_quitar_si_el_indice_seguiria_nombrandola(self):
-        for slug in ("horarios-de-reparto", "turnos-de-sabado"):
-            ruta = self.publicar(slug, "Cuerpo ajeno.")
-            texto = re.sub(r"^para_que: .*$", f"para_que: Leer {self.PRIVADA}", ruta.read_text("utf-8"), flags=re.M)
-            ruta.write_text(texto, encoding="utf-8")
+    def test_tambien_si_lo_privado_esta_en_sus_lineas_del_indice(self):
+        self.publicar_en_privada("plan-de-noche", "Cuerpo privado.")
+        for nombre, privado in (("una fuente", self.PRIVADA), ("una nota", "plan-de-noche")):
+            with self.subTest(nombre):
+                for slug in ("horarios-de-reparto", "turnos-de-sabado"):
+                    ruta = self.publicar(slug, "Cuerpo ajeno.")
+                    texto = re.sub(r"^para_que: .*$", f"para_que: Leer {privado}", ruta.read_text("utf-8"), flags=re.M)
+                    ruta.write_text(texto, encoding="utf-8")
+                dicho = self.se_niega()
+                self.assertNotIn("plan-de-noche", dicho)
+                self.cumplir(*self.la_orden(dicho))
+
+    def test_la_que_se_llama_como_algo_privado_se_dice_aparte_sin_repetirlo(self):
+        secreto = "k3f9-x7q2ab"
+        (self.datos / "destinos" / secreto).write_text("privado\n", encoding="utf-8")
+        self.publicar(secreto, "Cuerpo ajeno.")
         dicho = self.se_niega()
-        for slug in ("horarios-de-reparto", "turnos-de-sabado"):
-            self.assertIn(f"conocimientos/{slug}.md", dicho)
-            self.assertNotIn(f"quitar {slug}", dicho)
+        self.assertNotIn(secreto, dicho)
+        self.assertEqual(re.findall(self.ORDEN, dicho, re.M), [])
+        self.assertIn("cuyo nombre es algo privado", dicho)
+        self.publicar("otra-cosa-publica", f"Sale de [[{self.PRIVADA}]].")
+        dicho = self.se_niega()
+        self.assertNotIn(secreto, dicho)
+        self.assertIn("añade su nombre a esa orden", dicho)
+        orden = self.la_orden(dicho)
+        self.assertEqual(orden, ["quitar", "otra-cosa-publica"])
+        self.cumplir(*orden, secreto)
 
     def test_una_fuente_privada_las_recibe_como_siempre(self):
         self.cita_las_dos()

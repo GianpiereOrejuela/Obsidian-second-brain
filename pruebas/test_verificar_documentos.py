@@ -3,7 +3,9 @@
 import datetime
 import json
 import re
+import time
 import unittest
+from unittest import mock
 
 import test_verificar as verificando
 import yaml
@@ -261,7 +263,7 @@ class AntesDeGastar(Documentos):
     def test_un_lugar_inventado_en_fuentes_o_en_el_cuerpo(self):
         self.con(fuentes=[f"[[{DOC}|p. 9]]"])
         self.sin_gastar("el lugar «p. 9» no está en el documento")
-        for escrito in ("(p. 9)", "(p. 22)", "(párr. 2)", "(§ Uso)", "(p. 2, p. 9)", "(p. 2 y § Uso diario y abuso)"):
+        for escrito in ("(p. 9)", "(p. 22)", "(párr. 2)", "(§ Us)", "(p. 2, p. 9)", "(p. 2 y § Uso diario y abuso)"):
             with self.subTest(escrito):
                 self.con(f"Según {AUTOR}. Se purga {escrito}.")
                 self.sin_gastar("el cuerpo cita un lugar que no está en su documento")
@@ -320,6 +322,22 @@ class AntesDeGastar(Documentos):
             self.assertIn(texto, dicho)
         self.assertNotIn("quitar vecina", dicho)
 
+    def test_la_orden_quita_tambien_las_publicadas_que_no_viajaban(self):
+        self.con()
+        self.destino(WEB, "privado\n")
+        sellos = {"aprobado": datetime.date(2026, 1, 3), "revisar": datetime.date(2026, 7, 3)}
+        for slug, tema in (("cercana", "automatizacion"), ("lejana", "webs")):
+            texto = nota("Cuerpo ajeno.\n", atribuir=False, tags=[tema], fuentes=[f"[[{WEB}|p. 1]]"], **sellos)
+            self.escribir(f"conocimientos/{slug}.md", texto)
+        self.confirmar("notas")
+        dicho = self.verificar().stderr
+        (orden,) = re.findall(r"uv run scripts/cerebro\.py (quitar [a-z0-9 -]+)$", dicho, re.M)
+        self.assertEqual(orden, "quitar cercana lejana")
+        self.assertNotIn(WEB, dicho)
+        resultado = self.cerebro(*orden.split())
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertNotIn("algo que ahora es privado", self.verificar().stderr)
+
     def no_se_manda(self, *rutas):
         self.sin_gastar("algo que ahora es privado")
         resultado = self.verificar()
@@ -363,6 +381,146 @@ class AntesDeGastar(Documentos):
         self.escribir("borradores/lejana.md", lejana)
         self.borrador_de()
         self.sale(0)
+
+
+APARTADOS = (
+    "9.2. Common Methods",
+    "9.2.1. Safe Methods",
+    "9.2.2. Idempotent Methods",
+    "10.2.3. Content",
+    "15.6.4. Unavailable",
+    "Artículo 14. Plazos",
+    "Artículo 15: Multas, recargos (y otros)",
+    "Anexo A",
+    "Anexo B",
+)
+
+
+def numerado(*titulos):
+    """Un apartado por título, con un párrafo tan largo que no viaja como vecino de otro."""
+    return "".join(f"## {titulo}\n{parrafo(f'§ {titulo}', 'esto', 1600)}" for titulo in titulos)
+
+
+class PorSuComienzo(Documentos):
+    TEXTO = numerado(*APARTADOS) + "[p. 1] Portada.\n"
+
+    def enviados(self, escrito):
+        """Los títulos de los apartados que viajan al citar `escrito` en el cuerpo."""
+        self.borrador_de(f"Según {AUTOR}.\n\n- Mira {escrito}.", [f"[[{DOC}|p. 1]]"])
+        self.responde([entrada(n) for n in range(1, 8)])
+        self.sale(0)
+        return re.findall(r"^\[§ (.*?)\] ", self.original(), re.M)
+
+    def test_el_comienzo_de_un_solo_titulo_cuenta_como_ese_lugar(self):
+        self.leido(texto=self.TEXTO)
+        casos = {
+            "(§ 9.2.2)": [2],
+            "(§ 9.2)": [0],
+            "(§ 9.2.)": [0],
+            "(§ 9.2.1. Safe)": [1],
+            "(§ Artículo 14)": [5],
+            "(§ Artículo 15)": [6],
+            "(§ Artículo 15: Multas, recargos)": [6],
+            "(§ 9.2.2, § 10.2.3 y § 15.6.4)": [2, 3, 4],
+            "(§ 9.2.2 y § Artículo 15: Multas, recargos (y otros), § 10.2.3)": [2, 3, 6],
+        }
+        for escrito, posiciones in casos.items():
+            with self.subTest(escrito):
+                self.assertEqual(self.enviados(escrito), [APARTADOS[n] for n in posiciones])
+
+    def test_el_titulo_entero_manda(self):
+        self.leido(texto=numerado("Uso", "Uso diario", "Uso de noche") + "[p. 1] Portada.\n")
+        self.assertEqual(self.enviados("(§ Uso)"), ["Uso"])
+
+    def test_dos_documentos_con_el_mismo_titulo_el_entero_vale_y_su_comienzo_no(self):
+        self.leido(texto=self.TEXTO)
+        self.leido(WEB, numerado("9.2. Common Methods") + "[p. 1] Otra portada.\n")
+        citas = [f"[[{DOC}|p. 1]]", f"[[{WEB}|p. 1]]"]
+        self.borrador_de(f"Según {AUTOR}.\n\n- Mira (§ 9.2. Common Methods).", citas)
+        self.responde([entrada(n) for n in range(1, 8)])
+        self.sale(0)
+        self.borrador_de(f"Según {AUTOR}.\n\n- Mira (§ 9.2).", citas)
+        self.falta("vale para más de un título")
+
+    def test_un_comienzo_dudoso_o_inventado_no_se_adivina_y_no_gasta(self):
+        self.leido(texto=self.TEXTO)
+        self.paginas({})
+        dudosos = ("(§ Anexo)", "(§ Artículo)", "(§ 9.2.2, § Anexo y § 10.2.3)")
+        inventados = ("(§ 9)", "(§ 9.2.3)", "(§ 9.2.2. Idem)", "(§ Artículo 1)", "(§ Anexo C)", "(§ 9.2.2, § 9.9)")
+        for motivo, casos in (("vale para más de un título", dudosos), ("que no está en su documento", inventados)):
+            for escrito in casos:
+                with self.subTest(escrito):
+                    self.borrador_de(f"Según {AUTOR}. Se purga {escrito}.", [f"[[{DOC}|p. 1]]"])
+                    self.sin_gastar(motivo)
+        self.borrador_de(f"Según {AUTOR}. Se purga (§ Anexo).", [f"[[{DOC}|p. 1]]"])
+        dicho = self.verificar().stderr
+        self.assertIn("(§ Anexo)", dicho)
+        self.assertIn("entero", dicho)
+        for titulo in ("Anexo A", "Anexo B"):
+            self.assertNotIn(titulo, dicho)
+
+    def test_en_fuentes_hace_falta_el_titulo_entero(self):
+        self.leido(texto=self.TEXTO)
+        self.paginas({})
+        self.borrador_de(f"Según {AUTOR}.", [f"[[{DOC}|§ 9.2.2]]"])
+        self.sin_gastar("el lugar «§ 9.2.2» no está en el documento")
+
+    def test_un_comienzo_entre_parentesis_no_es_un_dato(self):
+        self.leido(texto=self.TEXTO)
+        lineas = {
+            "- Revisa la bomba (§ 9.2.2).": "consejo",
+            "- Revisa las dos (§ 9.2.2, § 15.6.4 y p. 1).": "consejo",
+            "- Usa 3 filtros (§ 9.2.2).": "consejo_con_dato",
+        }
+        for linea, veredicto in lineas.items():
+            with self.subTest(linea):
+                self.borrador_de(f"Según {AUTOR}. Se purga.\n\n{linea}", [f"[[{DOC}|p. 1]]"])
+                self.responde([entrada(n) for n in range(1, 7)])
+                self.verificar()
+                self.assertEqual(set(self.registro()["recuento"]), {"consejo", veredicto})
+
+
+class MilesDeTitulos(unittest.TestCase):
+    TITULOS = 3_000
+
+    def test_no_atascan_ni_con_un_cuerpo_hecho_para_ello(self):
+        texto = "".join(f"[§ {n}. Regla {n} del reglamento de pruebas] Algo.\n" for n in range(1, self.TITULOS + 1))
+        lista = ", ".join(f"§ {n}" for n in range(1, self.TITULOS + 1))
+        cuerpo = f"- Todas ({lista}).\n- Una y otra vez: {'(§ 1) (§ 2.) ' * 1_000}\n" + "- (§ 7, " * 1_000 + "§ 7)\n"
+        campos = {"fuentes": [f"[[{DOC}|§ 1. Regla 1 del reglamento de pruebas]]"]}
+        with mock.patch.object(verificar.cerebro, "lectura_terminada", return_value=texto):
+            # Tiempo de procesador: las pruebas corren repartidas y el reloj mediría también a las demás.
+            inicio = time.process_time()
+            textos, sin_dato = verificar.textos_de(f"---\n---\n{cuerpo}", campos)
+            # También una lista sin cerrar, como la que puede traer un campo de la cabecera.
+            for linea in (*cuerpo.splitlines(), f"cuando_usar: ({lista} y sin cerrar"):
+                sin_dato.sub("", linea)
+            tardo = time.process_time() - inicio
+        self.assertIn("§ 3000.", textos[DOC][0])
+        self.assertLess(tardo, 2)
+
+
+class NoCabe(Documentos):
+    def apartado(self, parrafos):
+        return "## Uso diario\n" + "".join(parrafo("§ Uso diario", "bombas", 1000) for _ in range(parrafos))
+
+    def test_si_es_por_lo_citado_lo_dice_y_no_culpa_a_la_documentacion(self):
+        self.leido(texto=self.apartado(600))
+        self.borrador_de(f"Según {AUTOR}.", [f"[[{DOC}|§ Uso diario]]"])
+        self.sin_gastar("cita un apartado más concreto")
+        dicho = self.verificar().stderr
+        self.assertGreater(int(re.search(r"lo citado de los documentos trae (\d+) caracteres", dicho)[1]), 600_000)
+        for texto in ("documentación más corta", "bombas", "Uso diario"):
+            self.assertNotIn(texto, dicho)
+
+    def test_si_es_por_la_documentacion_el_aviso_de_siempre(self):
+        self.paginas({verificando.DOC: ("text/markdown", "palabra " * 70_000)})
+        for caso, parrafos in (("poco citado", 1), ("mucho citado, pero menos que la documentación", 400)):
+            with self.subTest(caso):
+                self.leido(texto=self.apartado(parrafos))
+                self.borrador_de(f"Según {AUTOR}.", [f"[[{DOC}|§ Uso diario]]"], contrastado=verificando.DOC)
+                self.falta("caracteres): usa documentación más corta", "reintentos", "--entera")
+                self.assertFalse(self.llamo_al_modelo())
 
 
 class Privada(Documentos):

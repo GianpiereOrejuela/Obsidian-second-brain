@@ -245,6 +245,21 @@ class Formatos(Leer):
         self.assertEqual(self.ficha(fuente), ficha | {"consultado": hoy().isoformat(), "url": PAGINA})
         self.assertEqual(self.resumen(fuente)["tipo"], "web")
 
+    def test_un_salto_de_linea_del_html_no_es_un_parrafo(self):
+        casos = {
+            "en un párrafo": ("<p>uno\ndos\n   tres</p>", ["uno dos tres"]),
+            "entre elementos en línea": ("<div>\n<em>uno</em>\n<a>dos</a>\n</div>", ["uno dos"]),
+            "en un elemento de lista": ("<ul>\n<li>uno\ndos</li>\n<li>tres</li>\n</ul>", ["uno dos", "tres"]),
+            "en celdas": ("<table><tr><td>uno\ndos</td>\n<td>tres\ncuatro</td></tr></table>", ["uno dos | tres cuatro"]),
+            "br y bloques separan": ("<p>uno<br>dos<br/>\ntres</p>\n<div>cuatro</div>cinco", "uno dos tres cuatro cinco".split()),
+            "en pre no se junta": ("<pre>uno\ndos\n<b>tres\n4</b></pre>\n<p>cinco\nseis</p>", ["uno", "dos", "tres", "4", "cinco seis"]),
+        }
+        for caso, (cuerpo, lineas) in casos.items():
+            with self.subTest(caso):
+                self.assertEqual([bloque.texto for bloque in leer.de_html(html(cuerpo)).bloques], lineas)
+        # Lo que `verificar.py` manda de una página de documentación no cambia.
+        self.assertEqual(descarga.a_texto("<p>uno\ndos</p>"), "uno\ndos")
+
     # Tablas: {caso: (filas, líneas)}. Una celda es un texto, una lista de párrafos, un título o una tabla (`dict`).
     TABLAS = {
         "una fila es una línea": ([["Pieza", "Precio"], ["Filtro", "20 soles"]], ["Pieza | Precio", "Filtro | 20 soles"]),
@@ -596,6 +611,8 @@ class Destinos(Leer):
             "en-dos-celdas": (html(articulo(f"<table><tr><td>{nombre}</td><td>{apellido}</td></tr></table>")), "lista privada"),
             "con-celda-vacia": (html(articulo(f"<table><tr><td>{nombre}<td><td>{apellido}</table>")), "lista privada"),
             "en-el-titulo": (html(articulo(), titulo=f"Guía de {PRIVADA}"), "lista privada"),
+            "partida-por-un-salto": (html(articulo(f"<p>El {nombre}\n{apellido} llega.</p>")), "lista privada"),
+            "partida-en-un-pre": (html(articulo(f"<pre>El {nombre}\n{apellido} llega.</pre>")), "lista privada"),
             "clave": (html(articulo(f"<p>{clave}</p>")), "una clave"),
         }
         for nombre_caso, (cuerpo, motivo) in casos.items():

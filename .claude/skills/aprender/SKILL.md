@@ -83,7 +83,7 @@ la rellena; tú no la abres ni la cambias. Tampoco abres ni cambias `intereses.m
 
 ## Salida
 
-Las notas publicadas y los borradores sin aprobar. Para quitar una nota: `uv run "<RAIZ>/scripts/cerebro.py" quitar <slug>`.
+Las notas publicadas y los borradores sin aprobar. Para quitar notas: `uv run "<RAIZ>/scripts/cerebro.py" quitar <slug> [<slug>…]`.
 
 ## Cierre
 

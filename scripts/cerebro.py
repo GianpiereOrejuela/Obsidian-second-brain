@@ -801,29 +801,24 @@ def exigir_sin_nada_privado(raiz, privada, enviadas):
     halladas = [ruta for ruta, texto in sorted(enviadas.items()) if nombra(ruta.stem) or viaja_algo_privado(texto)]
     if not halladas:
         return
-    publicadas = {slug: nota for slug, nota in leer_publicadas(raiz, Terminos())[0].items() if nota[0]}
-
-    def se_puede_quitar(slug):
-        """`quitar` se niega si lo que reescribe, el índice o la ficha de una fuente que sigue en uso, nombra algo privado."""
-        otras = {otra: nota for otra, nota in publicadas.items() if otra != slug}
-        suyas = fuentes_citadas(publicadas[slug][0]) if slug in publicadas else set()
-        siguen = suyas & {fuente for campos, _ in otras.values() for fuente in fuentes_citadas(campos)}
-        return not (nombra(generar_indice(otras)) or revisar_fuentes(raiz, siguen))
-
-    salidas, retenidas = [], False
+    salidas = []
     for ruta in halladas:
         nombre = nombrar(f"{ruta.parent.name}/{ruta.name}", terminos)
-        if ruta.parent.name == "borradores":
-            salidas.append(f"- {nombre}: corrige o borra ese borrador")
-        elif se_puede_quitar(ruta.stem):
-            salidas.append(f"- {nombre}: uv run scripts/cerebro.py quitar {nombrar(ruta.stem, terminos)}")
-        else:
-            retenidas = True
-            salidas.append(f"- {nombre}: no se puede quitar todavía, porque otra nota pública nombra lo mismo o algo también privado")
-    if retenidas:
+        salidas.append(f"- {nombre}: corrige o borra ese borrador" if ruta.parent.name == "borradores" else f"- {nombre}")
+    # Todas las publicadas, viajen o no: quitar solo unas reescribiría el índice o una ficha con lo de las demás.
+    publicadas = leer_publicadas(raiz, Terminos())[0]
+    a_quitar = [slug for slug, (_, texto) in sorted(publicadas.items()) if nombra(slug) or viaja_algo_privado(texto)]
+    dichas = [slug for slug in a_quitar if nombrar(slug, terminos) == slug]
+    calladas = len(a_quitar) - len(dichas)
+    if dichas:
         salidas.append(
-            "Para las que no se pueden quitar todavía, con uv run scripts/cerebro.py: destino <id> publico, quitar <slug>"
-            " cada una y destino <id> privado"
+            "Las publicadas que nombran algo privado, viajen o no aquí, se quitan juntas, en una sola orden:"
+            f" uv run scripts/cerebro.py quitar {' '.join(dichas)}"
+        )
+    if calladas:
+        como = "añade su nombre a esa orden" if dichas else "quítalas juntas con uv run scripts/cerebro.py quitar <nombre>"
+        salidas.append(
+            f"Publicadas cuyo nombre es algo privado, que aquí no se repite: {calladas}. Búscalas en conocimientos/ y {como}"
         )
     raise Rechazo(
         "\n".join(
@@ -837,11 +832,12 @@ def exigir_sin_nada_privado(raiz, privada, enviadas):
     )
 
 
-def exigir_sin_enlaces_privados(privada, slug):
+def exigir_sin_enlaces_privados(privada, slugs):
     """Quitar una nota pública que una privada enlaza dejaría la privada con el enlace roto."""
     for ruta in sorted((privada.carpeta / "conocimientos").glob("*.md")):
         texto = leer(ruta)
-        if slug in enlazados(texto, leer_cabecera(texto)[0] or {}):
+        enlaza = set(enlazados(texto, leer_cabecera(texto)[0] or {}))
+        if slug := next((slug for slug in slugs if slug in enlaza), None):
             raise Rechazo(
                 f"conocimientos/{slug}.md: la enlaza una nota privada; quita antes ese enlace (busca [[{slug}]]"
                 " en privado/conocimientos/)"
@@ -1093,21 +1089,17 @@ def temas_sin_usar(temas, publicadas, terminos):
     return avisos
 
 
-def preparar_retirada(raiz, slug, terminos):
-    """({ruta: bytes, o None si se borra}, título) de lo que cambia `quitar`."""
-    if not re.fullmatch(SLUG, slug):
-        raise Rechazo(f"slug mal formado: {nombrar(slug, terminos)}")
+def preparar_retirada(raiz, slugs, terminos):
+    """({ruta: bytes, o None si se borra}, el título de cada una) de lo que cambia `quitar` esas notas, todas a la vez."""
     if fallos := atajos(raiz, terminos):
         raise Rechazo(*fallos)
     notas, fallos = leer_publicadas(raiz, terminos)
     if fallos:
         raise Rechazo(*fallos)
-    if slug not in notas:
-        raise Rechazo(f"{raiz.prefijo}conocimientos/{nombrar(slug, terminos)}.md: no existe la nota")
-    campos = notas.pop(slug)[0]
+    quitadas = [notas.pop(slug)[0] for slug in slugs]
 
-    archivos = {f"conocimientos/{slug}.md": None}
-    for fuente in sorted(fuentes_citadas(campos)):
+    archivos = {f"conocimientos/{slug}.md": None for slug in slugs}
+    for fuente in sorted(set().union(*map(fuentes_citadas, quitadas))):
         ruta = raiz.carpeta / "fuentes" / f"{fuente}.md"
         if not ruta.is_file():
             continue
@@ -1132,7 +1124,7 @@ def preparar_retirada(raiz, slug, terminos):
 
     archivos["INDICE.md"] = generar_indice(notas).encode()
     revisar_generados(raiz, archivos, terminos)
-    return archivos, campos["title"].strip()
+    return archivos, [campos["title"].strip() for campos in quitadas]
 
 
 def raiz_de_la_lista(publica, privada, archivo):
@@ -1614,15 +1606,22 @@ def aprobar(slug, huella_vista):
     print(f"Publicada: {raiz.prefijo}conocimientos/{slug}.md")
 
 
-def quitar(slug):
+def quitar(slugs):
+    """Retira esas notas de una raíz en un solo commit: todas o ninguna."""
     publica, privada = las_raices()
-    raiz = raiz_de(publica, privada, "conocimientos", slug)
+    slugs = list(dict.fromkeys(slugs))
+    raices = {raiz_de(publica, privada, "conocimientos", slug) for slug in slugs}
+    if len(raices) > 1:
+        raise Rechazo("la orden mezcla notas públicas y privadas: no se quita ninguna")
+    (raiz,) = raices
     terminos = terminos_de(raiz, privada)
     if not raiz.privada:
-        exigir_sin_enlaces_privados(privada, slug)
-    archivos, titulo = preparar_retirada(raiz, slug, terminos)
-    publicar(raiz, archivos, f"nota: quitar {nombrar(titulo, terminos)}", [], terminos)
-    print(f"Retirada: {raiz.prefijo}conocimientos/{slug}.md")
+        exigir_sin_enlaces_privados(privada, slugs)
+    archivos, titulos = preparar_retirada(raiz, slugs, terminos)
+    cuales = nombrar(titulos[0], terminos) if len(slugs) == 1 else f"{len(slugs)} notas"
+    publicar(raiz, archivos, f"nota: quitar {cuales}", [], terminos)
+    for slug in slugs:
+        print(f"Retirada: {raiz.prefijo}conocimientos/{slug}.md")
 
 
 def clasificar(archivo):
@@ -1723,7 +1722,7 @@ def main():
     forma = orden_aprobar.add_mutually_exclusive_group(required=True)
     forma.add_argument("--huella", help="la que enseñó `mostrar`, tras leer la nota")
     forma.add_argument("--verificada", action="store_true", help="sin huella: exige la comprobación de verificar.py")
-    orden("quitar", "retira una nota publicada en un commit", lambda a: quitar(a.slug)).add_argument("slug")
+    orden("quitar", "retira notas publicadas en un commit", lambda a: quitar(a.slug)).add_argument("slug", nargs="+")
     orden_clasificar = orden("clasificar", "cambia área, tipo y temas de notas publicadas", lambda a: clasificar(a.archivo))
     orden_clasificar.add_argument("archivo", help="líneas «slug, área, tipo, temas», separadas por tabuladores")
     orden("indice", "genera INDICE.md", lambda a: indice())
