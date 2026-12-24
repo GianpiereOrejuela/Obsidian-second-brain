@@ -136,7 +136,18 @@ MINUTO = r"\d{1,3}(?::\d\d){1,2}"
 SIN_DATO = re.compile(rf"\({MINUTO}(?:(?:[ ,–-]| y )+{MINUTO})*\)|^\d+\.(?=\s)")
 CON_DATO = re.compile(r"[\d`]")
 # Un paréntesis que empieza así cita lugares de un documento, como «(p. 12)», «(párr. 3)» o «(§ Título)».
-EMPIEZA_LUGAR = r"(?:p\. \d|p[aá]rr\. \d|§ )"
+EMPIEZA_LUGAR = r"(?:pp?\. \d|p[aá]rr\. \d|§ )"
+
+
+def lista_de_paginas(numero):
+    """El patrón de una página o varias, como «p. 4», «pp. 4-6» o «p. 2, 4-5 y 9»."""
+    tramo = rf"{numero}(?:[-–]{numero})?"
+    return rf"pp?\. {tramo}(?:(?:[,;]\s*| y\s+){tramo})*"
+
+
+PAGINAS = re.compile(lista_de_paginas(r"\d+"))
+TRAMO_DE_PAGINAS = re.compile(r"(\d+)(?:[-–](\d+))?")
+COMO_SE_CITA = "se escribe (p. 4), (p. 4-5), (p. 4 y 5), (párr. 3) o (§ Título), con lugares que estén en el texto"
 LUGAR_ESCRITO = re.compile(r"\[(?:p\. \d+|p[aá]rr\. \d+|§ [^\]\n]*)\]")  # como va delante de un párrafo
 
 
@@ -344,18 +355,37 @@ def patron_de(lugares):
     return "(?:" + ("|".join(map(re.escape, sorted(lugares, key=len, reverse=True))) or "(?!)") + ")"
 
 
+def paginas_de(escrito, conocidos):
+    """Los lugares de «p. 4-6» o «p. 4, 5 y 9», uno por página, o ninguno si falta alguna o un tramo va al revés."""
+    lugares = set()
+    for primera, ultima in TRAMO_DE_PAGINAS.findall(escrito):
+        extremos = {f"p. {primera}", f"p. {ultima or primera}"}
+        # Antes de contar: un número enorme no llega a desplegarse.
+        if not extremos <= conocidos or int(primera) > int(ultima or primera):
+            return set()
+        lugares |= {f"p. {n}" for n in range(int(primera), int(ultima or primera) + 1)}
+    return lugares if lugares <= conocidos else set()
+
+
 def lugares_del_cuerpo(cuerpo, conocidos):
     """Los lugares citados entre paréntesis, solos o varios. Uno que no está en `conocidos` es un fallo."""
-    lugar = re.compile(rf"{patron_de(conocidos)}(?=[),;]| y {EMPIEZA_LUGAR})")
+    fin = rf"(?:[),;]| y {EMPIEZA_LUGAR})"
+    uno = re.compile(rf"{patron_de(conocidos)}(?={fin})")
+    # El fin de unas páginas se mira aparte: junto, «p. 4, 5 y siguientes» se daría por bueno leyendo solo «p. 4».
+    termina = re.compile(fin)
     sigue = re.compile(rf"(?:[,;]| y)\s*(?={EMPIEZA_LUGAR})")
     citados = set()
     for apertura in re.finditer(rf"\((?={EMPIEZA_LUGAR})", cuerpo):
         posicion = apertura.end()
         while posicion is not None:
-            if not (hallado := lugar.match(cuerpo, posicion)):
+            if hallado := PAGINAS.match(cuerpo, posicion):
+                lugares = paginas_de(hallado[0], conocidos)
+            else:
+                lugares = {hallado[0]} if (hallado := uno.match(cuerpo, posicion)) else set()
+            if not lugares or not termina.match(cuerpo, hallado.end()):
                 escrito = extraer.limpiar(cuerpo[apertura.start() :].split("\n")[0], 60)
-                raise Fallo(f"el cuerpo cita un lugar que no está en su documento: {escrito}")
-            citados.add(hallado[0])
+                raise Fallo(f"el cuerpo cita un lugar que no está en su documento: {escrito}\n{COMO_SE_CITA}")
+            citados |= lugares
             otro = sigue.match(cuerpo, hallado.end())
             posicion = otro.end() if otro else None
     return citados
@@ -379,7 +409,10 @@ def textos_de(texto, campos):
     for fuente, suyos in parrafos.items():
         citados = del_cuerpo | {cita["lugar"] for cita in cerebro.citas_de(campos) if cita["documento"] == fuente}
         textos[fuente] = extracto(suyos, citados)
-    lugar = patron_de(conocidos)
+    # Las páginas, solo en su lista: con dos maneras de leer la misma, el patrón se dispararía al no encajar.
+    hojas = {lugar for lugar in conocidos if PAGINAS.fullmatch(lugar)}
+    numero = patron_de({lugar.removeprefix("p. ") for lugar in hojas}) + r"(?!\d)"
+    lugar = f"(?:{lista_de_paginas(numero)}|{patron_de(conocidos - hojas)})"
     return textos, re.compile(rf"{SIN_DATO.pattern}|\({lugar}(?:(?:[,;]| y)\s*{lugar})*\)")
 
 

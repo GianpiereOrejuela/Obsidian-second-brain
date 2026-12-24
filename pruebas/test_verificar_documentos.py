@@ -172,6 +172,23 @@ class Extracto(Documentos):
         citados = [linea.split("]")[0] for linea in enviado.splitlines() if linea != "[…]"]
         self.assertEqual(citados, ["[p. 1", "[p. 3", "[p. 5", "[§ Costes (2026)"])
 
+    def test_varias_paginas_cuentan_como_cada_una(self):
+        hojas = "".join(parrafo(f"p. {n}", f"hoja{n}", 1600) for n in range(1, 13))
+        casos = {
+            "(p. 4-6)": [4, 5, 6],
+            "(p. 4–5)": [4, 5],
+            "(pp. 4-5)": [4, 5],
+            "(p. 4 y 6)": [4, 6],
+            "(p. 4, 6)": [4, 6],
+            "(p. 3, 5-6 y 8)": [3, 5, 6, 8],
+            "(p. 4-5 y p. 11)": [4, 5, 11],
+        }
+        for escrito, paginas in casos.items():
+            with self.subTest(escrito):
+                enviado = self.enviado(hojas, "p. 1", cuerpo=f"Según {AUTOR}.\n\n- Mira la hoja {escrito}.")
+                citadas = [int(n) for n in re.findall(r"^\[p\. (\d+)\]", enviado, re.M)]
+                self.assertEqual(citadas, [1, *paginas])
+
     def test_con_sus_titulos_a_la_vista(self):
         relleno = parrafo("§ Inicio", "inicio", 1600)
         texto = f"# Manual\n## Inicio\n{relleno}## Uso\n### Bomba\n[§ Bomba] Se purga.\n## Cierre\n[§ Cierre] Se apaga.\n"
@@ -217,6 +234,10 @@ class Citas(Documentos):
             "- Revisa la bomba (p. 2).": "consejo",
             "- Revisa los depósitos (§ Costes (2026)).": "consejo",
             "- Revisa las dos (p. 1, p. 2 y § Uso diario).": "consejo",
+            "- Revisa la caldera (p. 1-2).": "consejo",
+            "- Revisa la caldera (pp. 1–3 y § Uso diario).": "consejo",
+            "- Revisa la caldera (p. 1, 2 y 3).": "consejo",
+            "- Usa 3 filtros (p. 1-2).": "consejo_con_dato",
             "- Usa 3 filtros (p. 2).": "consejo_con_dato",
             "- Revisa la sección (2026).": "consejo_con_dato",
         }
@@ -244,6 +265,20 @@ class AntesDeGastar(Documentos):
             with self.subTest(escrito):
                 self.con(f"Según {AUTOR}. Se purga {escrito}.")
                 self.sin_gastar("el cuerpo cita un lugar que no está en su documento")
+
+    def test_unas_paginas_que_no_existen_o_no_se_entienden_dicen_como_se_escriben(self):
+        self.leido(texto=TEXTO + "[p. 5] Otra hoja.\n")
+        inventadas = ("(p. 2-9)", "(p. 3-5)", "(p. 3-2)", "(p. 2, 9)", "(p. 2 y 9)", "(p. 1-999999999999)", f"(p. 1-{'9' * 5000})")
+        confusas = ("(p. 2 y siguientes)", "(p. 1, 2 y siguientes)", "(p. 1-2-3)", "(p. 2-)", "(p. 2 a 3)")
+        for escrito in (*inventadas, *confusas):
+            with self.subTest(escrito[:30]):
+                self.con(f"Según {AUTOR}. Se purga {escrito}.")
+                self.sin_gastar("el cuerpo cita un lugar que no está en su documento")
+                self.assertIn("se escribe (p. 4), (p. 4-5), (p. 4 y 5)", self.verificar().stderr)
+
+    def test_en_fuentes_va_un_lugar_por_cita(self):
+        self.con(fuentes=[f"[[{DOC}|p. 1-2]]"])
+        self.sin_gastar("el borrador no cumple el formato")
 
     def test_un_texto_que_falta(self):
         casos = {
