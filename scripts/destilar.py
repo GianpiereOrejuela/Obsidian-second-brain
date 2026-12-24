@@ -725,6 +725,11 @@ def corregir(recibida, fuente):
     # Las reglas prohíben añadir lo que la fuente no dice, así que el modelo lo deja vacío; la persona lo completa luego.
     if isinstance(cuando_no := propuesta.get("cuando_no"), str) and not cuando_no.strip(" "):
         propuesta["cuando_no"] = f"El {fuente.que} no lo dice."
+    # Un número suelto, como un código de error, no es un asunto: sobra si queda algún tema que lo sea.
+    if isinstance(temas := propuesta.get("tags"), list):
+        con_letras = [tema for tema in temas if not isinstance(tema, str) or any(map(str.isalpha, tema))]
+        if any(isinstance(tema, str) and cerebro.es_tema(tema) for tema in con_letras):
+            propuesta["tags"] = con_letras
     if isinstance(posiciones := propuesta.get(fuente.posiciones), list):
         propuesta[fuente.posiciones] = [fuente.arreglar(donde) for donde in posiciones]
     return propuesta

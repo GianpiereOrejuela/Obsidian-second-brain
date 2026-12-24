@@ -234,6 +234,11 @@ class Respuesta(Documento):
                 self.assertEqual(self.cabecera("reintentar-con-espera.md")["fuentes"], [f"[[{DOC}|{lugar}]]"])
                 self.assertEqual(self.listas_de()[0]["ideas"][0]["idea"]["lugares"], [recibido])
 
+    def test_un_tema_que_es_solo_un_numero_tambien_se_quita(self):
+        self.guionizar(respuesta=respuesta(idea(tags=["202", "reparto"])))
+        self.bien()
+        self.assertEqual(self.cabecera("reintentar-con-espera.md")["tags"], ["reparto"])
+
     def test_un_lugar_que_no_encabeza_ningun_parrafo_rechaza_la_idea(self):
         malos = ["§ horarios", "§ Horario", "§ Manual inventado de entregas", "p. 7", "pág. 2", "p.2", "[p. 2", "00:15", "", 2]
         for malo in malos:

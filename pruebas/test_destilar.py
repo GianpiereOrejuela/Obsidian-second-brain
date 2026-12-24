@@ -295,6 +295,23 @@ class Borradores(Destilar):
                 self.assertEqual(self.destilar().returncode, 1)
                 self.assertEqual(self.escritos(), [])
 
+    def test_un_tema_que_es_solo_un_numero_no_pierde_la_nota(self):
+        self.guionizar(respuesta=respuesta(borrador(tags=["202", "reintentos", "4-29"])))
+        self.bien()
+        self.assertEqual(self.cabecera("reintentar-con-espera.md")["tags"], ["reintentos"])
+        self.assertEqual(self.listas()[0]["ideas"][0]["idea"]["tags"], ["202", "reintentos", "4-29"])
+
+    def test_sin_ningun_tema_que_valga_o_con_otro_mal_se_rechaza_como_siempre(self):
+        malos = {"solo números": ["202", "429"], "con uno mal escrito": ["202", "Mal Tema", "reintentos"], "sin temas": []}
+        for nombre, temas in malos.items():
+            with self.subTest(nombre):
+                self.setUp()
+                self.guionizar(respuesta=respuesta(borrador(tags=temas)))
+                resultado = self.destilar()
+                self.assertEqual(resultado.returncode, 1, resultado.stdout)
+                self.assertIn("campo «tags»" if temas else "no tiene temas", resultado.stdout)
+                self.assertEqual(self.escritos(), [])
+
     def test_completa_el_cero_que_falta_en_un_minuto(self):
         self.guionizar(respuesta=respuesta(borrador(minutos=["1:50", "00:15", "1:02:03"])))
         salida = self.bien()
