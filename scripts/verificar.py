@@ -531,6 +531,15 @@ def revisar_forma(respuesta, modo):
     raise Fallo(OTRA_FORMA)
 
 
+def exigir_que_no_sobre_lo_citado(peticion, citado, documentacion):
+    """Si no cabe por lo que ocupa lo citado, se dice: acortar la documentación no lo arreglaría."""
+    if len(peticion) > TOPE_CONSULTA >= len(peticion) - citado and citado >= documentacion:
+        raise Fallo(
+            f"hay demasiado para una consulta ({len(peticion)} caracteres): lo citado de los documentos trae {citado}"
+            " caracteres; cita un apartado más concreto"
+        )
+
+
 def consultar(orden, peticion, reglas, esquema, fuentes, tope, despues=0):
     """Una consulta sin herramientas, en una carpeta vacía que se borra: no tiene nada que leer fuera de la petición."""
     if len(peticion) > TOPE_CONSULTA:
@@ -691,7 +700,8 @@ def verificar(slug, docs, tope, entera=False):
 
     cuerpos, tramos, apartados = lo_que_se_envia(paginas, lineas, peticion_con, fuentes, tope, entera, modo)
     peticion = peticion_con(cuerpos)
-    respuesta = revisar_forma(consultar("verificar", peticion, modo.reglas, modo.esquema, fuentes, tope), modo)
+    exigir_que_no_sobre_lo_citado(peticion, sum(map(len, enviados.values())), sum(map(len, cuerpos.values())))
+    respuesta =revisar_forma(consultar("verificar", peticion, modo.reglas, modo.esquema, fuentes, tope), modo)
     originales = [" ".join(dicho for _, dicho in parrafos) for parrafos in videos.values()]
     originales += [tramo for _, suyos in textos.values() for tramo in suyos]
     juicios = juzgar_todas(lineas, respuesta["lineas"], tramos, originales, fichas, sin_dato)

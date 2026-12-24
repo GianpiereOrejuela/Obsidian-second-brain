@@ -499,6 +499,29 @@ class MilesDeTitulos(unittest.TestCase):
         self.assertLess(tardo, 2)
 
 
+class NoCabe(Documentos):
+    def apartado(self, parrafos):
+        return "## Uso diario\n" + "".join(parrafo("§ Uso diario", "bombas", 1000) for _ in range(parrafos))
+
+    def test_si_es_por_lo_citado_lo_dice_y_no_culpa_a_la_documentacion(self):
+        self.leido(texto=self.apartado(600))
+        self.borrador_de(f"Según {AUTOR}.", [f"[[{DOC}|§ Uso diario]]"])
+        self.sin_gastar("cita un apartado más concreto")
+        dicho = self.verificar().stderr
+        self.assertGreater(int(re.search(r"lo citado de los documentos trae (\d+) caracteres", dicho)[1]), 600_000)
+        for texto in ("documentación más corta", "bombas", "Uso diario"):
+            self.assertNotIn(texto, dicho)
+
+    def test_si_es_por_la_documentacion_el_aviso_de_siempre(self):
+        self.paginas({verificando.DOC: ("text/markdown", "palabra " * 70_000)})
+        for caso, parrafos in (("poco citado", 1), ("mucho citado, pero menos que la documentación", 400)):
+            with self.subTest(caso):
+                self.leido(texto=self.apartado(parrafos))
+                self.borrador_de(f"Según {AUTOR}.", [f"[[{DOC}|§ Uso diario]]"], contrastado=verificando.DOC)
+                self.falta("caracteres): usa documentación más corta", "reintentos", "--entera")
+                self.assertFalse(self.llamo_al_modelo())
+
+
 class Privada(Documentos):
     def test_un_borrador_privado_se_comprueba_con_su_documento_privado(self):
         self.leido(destino="privado\n")
