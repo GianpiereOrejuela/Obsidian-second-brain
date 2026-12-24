@@ -205,7 +205,7 @@ class Raices(Verificar):
         self.assertIn("la verificación es de otro borrador", aprobacion.stderr)
 
     def test_un_borrador_publico_que_cita_una_fuente_privada_no_se_manda(self):
-        (self.datos / "trabajo" / VIDEO / "destino").write_text("privado\n", encoding="utf-8")
+        self.destino(VIDEO)
         self.falta("cita una fuente privada")
         self.assertFalse(self.llamo_al_modelo())
 

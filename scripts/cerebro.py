@@ -54,6 +54,8 @@ CABECERA_CRUDA = re.compile(r"\A\ufeff?---\r?\n.*?\r?\n(?=---[ \t]*\r?(?:\n|\Z))
 SELLOS = re.compile(r"^(?:aprobado|revisar)[ \t]*:.*\n(?:[ \t]+.*\n)*", re.M)
 LISTA_DE_FICHA = re.compile(rf"\s*(?:## Notas\s*(?:- \[\[{SLUG}\]\]\s*)*)?")
 MARCA_DE_TIEMPO = re.compile(r"\b\d{1,3}(?::\d{2}){1,2}\b")
+# El lugar que `leer.py` pone delante de cada párrafo. No es texto: una frase que cruza de página sigue siendo una.
+LUGAR = re.compile(r"^\[(?:p\. \d+|p[aá]rr\. \d+|§ [^\]\n]*)\] ", re.M)
 CORREO = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 RUTA_HOME = re.compile(r"(?<![\w.-])/home/(\w[\w.-]*)")
 HOME_GENERICOS = {"usuario", "user", "username", "node"}
@@ -316,7 +318,7 @@ def videos_citados(campos):
 
 
 def palabras(texto):
-    limpio = MARCA_DE_TIEMPO.sub(" ", sin_acentos(texto)).replace("'", "").replace("’", "")
+    limpio = MARCA_DE_TIEMPO.sub(" ", LUGAR.sub("", sin_acentos(texto))).replace("'", "").replace("’", "")
     return re.findall(r"[^\W_]+", limpio)
 
 

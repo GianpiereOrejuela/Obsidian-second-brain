@@ -169,6 +169,12 @@ class Cerebro(unittest.TestCase):
         carpeta.mkdir(parents=True, exist_ok=True)
         (carpeta / "transcript.md").write_text(texto, encoding="utf-8")
 
+    def destino(self, fuente, texto="privado\n"):
+        ruta = self.datos / "destinos" / fuente
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        ruta.write_text(texto, encoding="utf-8")
+        return ruta
+
     def borrador(self, slug="reintentos", texto=None, con_ficha=True):
         self.escribir(f"borradores/{slug}.md", nota() if texto is None else texto)
         if con_ficha and not (self.repo / "fuentes" / f"{VIDEO}.md").exists():
