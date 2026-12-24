@@ -130,15 +130,17 @@ class Peticion(Documento):
                 self.falla(1, "leer.py")
                 self.assertEqual(self.llamadas("claude"), [])
 
-    def test_uno_que_pasa_de_120000_caracteres_no_se_consulta(self):
+    def test_hasta_120000_caracteres_va_entero_y_sin_elegir_partes(self):
         justo = "[p. 1] " + "a" * (120_000 - 8) + "\n"
-        self.leido(texto=justo)
+        carpeta = self.leido(texto=justo)
         self.guionizar(respuesta=respuesta())
         self.bien()
         self.assertEqual(len(self.llamadas("claude")), 1)
-        self.leido(texto=justo.replace("\n", "a\n"))
-        error = self.falla(2, "120.001 caracteres").stderr
-        self.assertIn("120.000", error)
+        self.assertIn(f"\n{EMPIEZA}\n{justo}{TERMINA}\n", self.peticion())
+        self.assertFalse((carpeta / "partes.md").exists())
+        # Una sola línea más larga no se puede partir.
+        self.leido(texto=justo.replace("\n", "aa\n"))
+        self.falla(2, "ninguna parte cabe en 120.000 caracteres")
         self.assertEqual(len(self.llamadas("claude")), 1)
 
     def test_sin_una_lectura_terminada_pide_leer_sin_repetir_el_nombre(self):
