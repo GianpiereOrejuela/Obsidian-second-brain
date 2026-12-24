@@ -229,8 +229,10 @@ real del que miró, y `aprobar --verificada` exige que sea ese.
 
 **Qué documentación recibe.** De un borrador público, solo la de direcciones que serían públicas según la
 [tabla de destinos](#el-destino-de-una-fuente): la de `contrastado` y las de `--doc`. Si una sería privada (nube compartida,
-usuario, firma o clave en la dirección, una red no pública en algún salto, o un texto con algo de tu lista privada o una clave),
-sale con 2 y no manda nada. De un borrador privado vale cualquier dirección `https`.
+usuario, firma, clave o código en la dirección, una red no pública en algún salto, o un texto con algo de tu lista privada o una
+clave), o si su texto no se puede leer (otra codificación), sale con 2 y no manda nada. Decide la misma función que en `leer.py`,
+que busca en el texto con y sin sus títulos. De un borrador privado vale cualquier dirección `https`. Si una página falla, el aviso
+nombra solo el servidor: la dirección entera puede llevar una firma.
 
 ## Leer un documento o una página
 
@@ -252,12 +254,19 @@ con un id de video. Leer otra vez lo mismo no repite el trabajo: para rehacerlo,
 | `[párr. 14]` | sin título encima: el número de párrafo |
 
 Los títulos van además en su propia línea, como `#` a `######`. En un PDF salen de sus marcadores y van al principio de su página;
-un párrafo acaba en una línea corta que cierra una frase, y una palabra partida a fin de línea se une. En Word, del estilo de título o del nivel de esquema, con listas y tablas en orden de lectura. De HTML solo entra el
-texto visible. Los lugares no cuentan como palabras al buscar copias: no parten una frase.
+un párrafo acaba en una línea corta que cierra una frase, y una palabra partida a fin de línea se une. En Word, del estilo de título o del nivel de esquema, con listas y tablas en orden de
+lectura. De HTML solo entra el texto visible. Los lugares no cuentan como palabras al buscar copias: no parten una frase.
+
+En Word y en HTML, una fila de tabla es una línea, con sus celdas separadas por ` | `: `[§ Horarios] Filtro | 20 soles`. Los
+párrafos de una celda se juntan y una celda vacía conserva su sitio. Salen en párrafos sueltos, en orden, la tabla que nunca tiene
+dos celdas con texto en la misma fila (es maquetación) y la fila que lleva dentro un título u otra tabla, que sigue esta misma
+regla. Las barras tampoco parten una frase al buscar algo privado.
 
 **Lo que no se lee.** Sale con 2, dice por qué y no guarda nada si el archivo está cifrado, roto, vacío o es de otro tipo, o si
 un PDF parece escaneado: menos de la mitad de sus páginas tienen 40 letras o más (no hay OCR). Una página web con menos de 50
-palabras cuenta como vacía: casi siempre la pinta JavaScript. No se siguen enlaces ni se inicia sesión.
+palabras tampoco se guarda, y el aviso dice cuántas halló: casi siempre la pinta JavaScript y llega casi vacía. En un archivo de
+este equipo no hay mínimo. No se siguen enlaces ni se inicia sesión. Sale con 1 si lo que falla no es el documento: no existe, no se
+pudo bajar o falta la biblioteca que abre los PDF.
 
 **Límites.** Un archivo, 50 MB; un PDF, además, 1.000 páginas, y se abre en otro proceso con tiempo y memoria acotados; un
 `.docx`, 50 MB ya descomprimido y sin declaraciones `DTD`, así que sin entidades externas. Una página se baja con 60 segundos y
@@ -330,7 +339,17 @@ está en la raíz privada. Una privada sí puede enlazar notas públicas, y `qui
 |---|---|
 | Un archivo de este equipo | privado, siempre |
 | Una dirección `https` cuya dirección final, tras las redirecciones, es de un servidor público, sin firma ni clave, y cuyo texto no trae nada de `privadas.txt` ni claves | publico |
-| Nube compartida (Google Drive y Docs, Dropbox, OneDrive, SharePoint, Notion, iCloud, WeTransfer), dirección con usuario, firma o clave, o que en algún salto resuelve a una red no pública | privado, por duda |
+| Nube compartida, dirección con usuario, firma, clave o un código imposible de adivinar, o que en algún salto resuelve a una red no pública | privado, por duda |
+
+**Nube compartida** es un servicio donde cada cual guarda lo suyo; que un enlace se abra sin sesión no lo hace público. La lista
+está en `NUBES`, en `scripts/descarga.py`: Google Drive, Docs y Sites, Dropbox, OneDrive, SharePoint, iCloud, Box, MEGA, pCloud,
+WeTransfer, Notion, Airtable, Atlassian, Coda, Evernote, Loom, Typeform, los gists de GitHub y las conversaciones de ChatGPT,
+Claude, Gemini y Perplexity. De Canva, Figma, Miro y Trello, solo las rutas de diseños y tableros. De `notion.com`, `/help` y
+`/integrations` son documentación.
+
+**Un código imposible de adivinar** en la ruta quiere decir que la página es de quien tenga el enlace. Lo es un UUID, o un trozo de
+16 o más letras y cifras seguidas con al menos una de cada; un guion, un punto, `_` o `~` separan trozos, así que un título con
+guiones y un año no lo es. Excepción: 40 cifras hexadecimales en `github.com` y `raw.githubusercontent.com`, que son un commit.
 
 La dirección se mira en cada salto. Cuenta como firma o clave un parámetro (también tras `#`) cuyo nombre sea de firma, clave,
 testigo, sesión o contraseña, un valor largo que mezcla letras y cifras, o una clave conocida en cualquier parte. Lo que no se
