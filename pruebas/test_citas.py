@@ -1,6 +1,7 @@
 """Citar en una nota un documento o una página leídos: el lugar, la copia, lo privado, con textos inventados."""
 
 import json
+import sys
 import unittest
 
 import yaml
@@ -52,14 +53,12 @@ class Citas(Cerebro):
             self.destino(fuente, destino)
         return carpeta
 
-    def ficha_doc(self, fuente=DOC, carpeta="borradores/fuentes", **cambios):
-        campos = {"title": "Manual inventado de entregas", "autor": AUTOR, "consultado": "2026-01-03"}
+    def ficha_doc(self, fuente=DOC, **cambios):
+        campos = {"title": "Manual inventado de entregas", "autor": AUTOR, "consultado": hoy()}
         campos |= {"archivo": "manual.pdf"} if fuente.startswith("doc-") else {"url": "https://example.com/guia"}
         campos = {clave: valor for clave, valor in (campos | cambios).items() if valor is not None}
         cabecera = yaml.safe_dump(campos, allow_unicode=True, sort_keys=False, width=1000)
-        # La fecha, sin comillas: así es una fecha y no un texto.
-        cabecera = cabecera.replace("consultado: '2026-01-03'", "consultado: 2026-01-03")
-        return self.escribir(f"{carpeta}/{fuente}.md", f"---\n{cabecera}---\n")
+        return self.escribir(f"borradores/fuentes/{fuente}.md", f"---\n{cabecera}---\n")
 
     def citar(self, texto=None, fuente=DOC):
         """El borrador y la ficha del documento, y lo que dice `validar`."""
@@ -215,6 +214,150 @@ class LugarPublicado(Citas):
         antes = self.estado()
         self.assertIn(self.MOTIVO, self.cerebro("clasificar", str(lista)).stderr)
         self.assertEqual(self.estado(), antes)
+
+
+class Ficha(Citas):
+    def setUp(self):
+        super().setUp()
+        self.lectura()
+        self.lectura(WEB)
+
+    def test_la_del_documento_lleva_archivo_y_la_de_la_pagina_url(self):
+        casos = {
+            "documento completo": (DOC, {"fecha": hoy()}, None),
+            "documento sin autor ni fecha": (DOC, {"autor": None}, None),
+            "página": (WEB, {}, None),
+            "documento con url": (DOC, {"archivo": None, "url": "https://example.com/a"}, "falta el campo «archivo»"),
+            "documento con las dos": (DOC, {"url": "https://example.com/a"}, "campo «url» no permitido"),
+            "página con archivo": (WEB, {"url": None, "archivo": "a.pdf"}, "falta el campo «url»"),
+            "página con las dos": (WEB, {"archivo": "a.pdf"}, "campo «archivo» no permitido"),
+            "archivo con carpeta": (DOC, {"archivo": "docs/a.pdf"}, "campo «archivo» con tipo o valor"),
+            "archivo con barra de Windows": (DOC, {"archivo": "docs\\a.pdf"}, "campo «archivo» con tipo o valor"),
+            "url sin https": (WEB, {"url": "http://example.com/a"}, "campo «url» con tipo o valor"),
+            "sin consultado": (DOC, {"consultado": None}, "falta el campo «consultado»"),
+            "consultado que no es fecha": (DOC, {"consultado": "ayer"}, "campo «consultado» con tipo o valor"),
+            "sin title": (DOC, {"title": None}, "falta el campo «title»"),
+            "con canal": (DOC, {"canal": "Canal"}, "campo «canal» no permitido"),
+        }
+        for nombre, (fuente, cambios, motivo) in casos.items():
+            with self.subTest(nombre):
+                según = cambios.get("autor", AUTOR) or "Manual inventado de entregas"
+                texto = nota_doc(f"Según {según}.\n", fuentes=[cita("§ Horarios", fuente)])
+                self.borrador(texto=texto, con_ficha=False)
+                ficha = self.ficha_doc(fuente, **cambios)
+                resultado = self.cerebro("validar", "reintentos")
+                if motivo is None:
+                    self.assertEqual(resultado.returncode, 0, resultado.stderr)
+                else:
+                    self.assertIn(motivo, resultado.stderr)
+                ficha.unlink()
+
+    def test_falta_la_ficha(self):
+        self.borrador(texto=nota_doc(), con_ficha=False)
+        self.rechaza(f"fuentes/{DOC}.md: falta la ficha del documento (borradores/fuentes/)")
+
+    def test_cerebro_escribe_su_lista_de_notas_y_la_retira_sin_ninguna(self):
+        self.borrador(texto=nota_doc(), con_ficha=False)
+        self.ficha_doc()
+        self.aprobar()
+        self.assertFalse((self.repo / "borradores" / "fuentes" / f"{DOC}.md").exists())
+        self.assertIn("## Notas\n\n- [[reintentos]]\n", self.leer(f"fuentes/{DOC}.md"))
+        segunda = nota_doc(lugares=["p. 2"], fuentes=[cita("p. 2"), f"[[{VIDEO}|02:15]]"], title="Otra nota")
+        self.borrador("otra-nota", segunda)
+        self.aprobar("otra-nota")
+        self.assertIn("- [[otra-nota]]\n- [[reintentos]]\n", self.leer(f"fuentes/{DOC}.md"))
+        self.assertEqual(self.cerebro("validar").returncode, 0)
+
+        self.assertEqual(self.cerebro("quitar", "reintentos").returncode, 0)
+        self.assertNotIn("reintentos", self.leer(f"fuentes/{DOC}.md"))
+        self.assertEqual(self.cerebro("quitar", "otra-nota").returncode, 0)
+        self.assertFalse((self.repo / "fuentes" / f"{DOC}.md").exists())
+        self.assertFalse((self.repo / "fuentes" / f"{VIDEO}.md").exists())
+
+    def test_en_la_raiz_privada_si_se_cita_un_documento_privado(self):
+        self.destino(DOC)
+        self.escribir_privado("borradores/reparto-del-norte.md", nota_doc())
+        self.escribir_privado(f"borradores/fuentes/{DOC}.md", self.ficha_doc().read_text(encoding="utf-8"))
+        self.aprobar("reparto-del-norte")
+        self.assertTrue((self.privada / "fuentes" / f"{DOC}.md").is_file())
+        resultado = self.cerebro("validar")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+
+class Segun(Citas):
+    def setUp(self):
+        super().setUp()
+        self.lectura()
+
+    def validar(self, frase, **ficha):
+        self.borrador(texto=nota_doc(f"{frase}\n"), con_ficha=False)
+        self.ficha_doc(**ficha)
+        return self.cerebro("validar", "reintentos")
+
+    def test_nombra_al_autor_o_si_no_lo_tiene_el_titulo(self):
+        titulo = "Manual de reparto | Edición del norte"
+        for frase, autor, vale in (
+            (f"Según {AUTOR}.", AUTOR, True),
+            (f"Según el taller de {AUTOR}.", AUTOR, True),
+            ("Según Manual de reparto.", AUTOR, False),
+            ("Según Manual de reparto | Edición del norte.", None, True),
+            ("Según Manual de reparto.", None, True),
+            ("Según Manual.", None, False),
+            (f"Según {AUTOR}.", None, False),
+        ):
+            with self.subTest(frase, autor=autor):
+                resultado = self.validar(frase, title=titulo, autor=autor)
+                self.assertEqual(resultado.returncode == 0, vale, resultado.stderr)
+
+    def test_el_motivo_dice_que_escribir(self):
+        for autor, pide in ((AUTOR, f"«según {AUTOR}»"), (None, "«según Manual de reparto»")):
+            with self.subTest(autor=autor):
+                errores = self.validar("Sin atribuir.", title="Manual de reparto | Norte", autor=autor).stderr
+                self.assertIn(f"su primer párrafo tiene que decir {pide}", errores)
+        self.borrador(texto=nota_doc("Sin atribuir.\n"), con_ficha=False)
+        (self.repo / "borradores" / "fuentes" / f"{DOC}.md").unlink()
+        self.rechaza("tiene que decir «según» y el autor o el título de su ficha")
+
+
+class SinTexto(Citas):
+    """Otra copia del repo: lo publicado está, el texto leído no."""
+
+    def setUp(self):
+        super().setUp()
+        self.carpeta = self.lectura()
+        self.borrador(texto=nota_doc(), con_ficha=False)
+        self.ficha_doc()
+        self.aprobar()
+
+    def test_validar_avisa_sin_fallar(self):
+        (self.carpeta / "documento.json").unlink()
+        resultado = self.cerebro("validar")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        aviso = f"aviso: sin el texto del documento {DOC}, no se comprobó la copia ni los lugares\n"
+        self.assertEqual(resultado.stderr, aviso)
+
+    def test_el_aviso_no_ensena_el_nombre_de_una_fuente_privada(self):
+        self.destino(DOC)
+        (self.carpeta / "documento.json").unlink()
+        resultado = self.cerebro("validar")
+        self.assertIn("cita una fuente privada", resultado.stderr)
+        self.assertNotIn(f"[[{DOC}", resultado.stderr)
+        self.assertNotIn(f"documento {DOC}", resultado.stderr)
+
+
+class ConLeer(Citas):
+    def test_el_id_y_el_lugar_que_da_leer_valen_en_una_cita(self):
+        original = self.repo.parent / "Manual de Reparto (v2).md"
+        original.write_text("# Manual\n\n## Costes [2026]\n\nCada depósito se apunta en la hoja.\n", encoding="utf-8")
+        leida = self.correr([sys.executable, str(self.repo / "scripts" / "leer.py"), str(original)])
+        self.assertEqual(leida.returncode, 0, leida.stderr)
+        fuente = leida.stdout.splitlines()[0].removeprefix("id: ")
+        texto = nota_doc(fuentes=[cita("§ Costes (2026)", fuente)])
+        self.escribir_privado("borradores/reparto-del-norte.md", texto)
+        ficha = self.ficha_doc(fuente)
+        self.escribir_privado(f"borradores/fuentes/{fuente}.md", ficha.read_text(encoding="utf-8"))
+        resultado = self.cerebro("validar", "reparto-del-norte")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
 
 
 class Privado(Citas):
