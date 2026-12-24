@@ -378,9 +378,10 @@ borrador no puede estar en las dos raíces. Las fichas sí se repiten: cada raí
 
 `destinos/<id>`, en la carpeta de datos, dice `publico` o `privado`. Está fuera de `trabajo/<id>/` para que borrar lo extraído no
 convierta en público algo privado. Sin ese archivo, un id de video es público; el de un documento o una página, solo si su ficha
-ya está en el último commit del repo público (así quien lo clona puede validar lo publicado), y cualquier otro, privado. Con
-archivo manda el archivo: con otro contenido, o si no se puede leer, privado. Una nota pública no puede citar una fuente privada, enlazar una nota privada ni usar una ficha que solo
-está en la raíz privada. Una privada sí puede enlazar notas públicas, y `quitar` una pública que una privada enlaza se niega.
+ya se publicó, y cualquier otro, privado. Publicada quiere decir que está en algún commit de una rama remota conocida: así quien
+clona el repo puede validar lo que trae. Un commit que todavía no se ha subido no prueba nada, y si no se puede comprobar, privado.
+Con archivo manda el archivo: con otro contenido, o si no se puede leer, privado. Una nota pública no puede citar una fuente
+privada, enlazar una nota privada ni usar una ficha que solo está en la raíz privada. Una privada sí puede enlazar notas públicas, y `quitar` una pública que una privada enlaza se niega.
 `destilar.py` todavía no estudia fuentes privadas: sale con 2 antes de leerlas.
 
 ### El destino de una fuente
@@ -432,6 +433,8 @@ Mira cada commit que sube, aunque uno posterior lo borre, y sus avisos no repite
 - el nombre de una nota o un borrador privado, o el id de una fuente privada, como palabra entera (con letras, cifras, `_` o `-`
   pegados no cuenta), en contenido, rutas, mensajes, autores, ramas o etiquetas. Cuentan los de hoy y los de todo el historial del
   git privado, aunque la nota ya se haya retirado;
+- la ficha de un documento o una página de destino privado, o una nota que los cita, aunque de ellos no quede nada en la carpeta
+  de datos;
 - un tramo de 8 palabras seguidas de una nota o un borrador privado, de su historial, o del texto de una fuente privada
   (`trabajo/<id>/transcript.md`, `texto.md`, su ficha y cada texto de sus listas `ideas/<id>/*.json`, aunque de ella ya solo quede
   esa carpeta). Se compara el cuerpo y cada texto de la cabecera por separado, sin URL ni nombres de campo: dos notas que citan la
@@ -443,6 +446,10 @@ Mira cada commit que sube, aunque uno posterior lo borre, y sus avisos no repite
 
 De un enlace `[[…]]` solo se ignora el destino, y solo si es el nombre de una nota o el id de una fuente: enlazar la misma nota o
 citar el mismo video no es copiar. Lo que va tras `#` o tras `|`, y cualquier otro destino, es texto y se compara.
+
+El título de un apartado de una página pública tampoco es privado: si una nota privada la cita en `fuentes`, esa cita no cuenta
+como texto privado. Cuenta si el documento es privado, si falta su texto o si el lugar no está en él, y también si la misma cita
+se repite en otro campo o en el cuerpo.
 
 Nombres, claves, correos y tu lista privada se buscan en el archivo tal como está escrito y, además, en cada texto ya interpretado
 de su cabecera YAML, sea nombre de campo o valor, de cualquier tipo y aunque el campo se repita: ahí un escape (`"\x74arifa"`) se lee
@@ -480,7 +487,7 @@ mensaje de commit: así se ve antes de tener un commit que rehacer.
 - contiene una palabra de tu lista privada (no importan mayúsculas, acentos ni saltos de línea, tampoco dentro del código);
 - copia 12 o más palabras seguidas de la transcripción de uno de sus videos, o del texto de uno de sus documentos o páginas. De
   este se miran los párrafos, también el que sigue en otra página, sin sus líneas de título: citar en `fuentes` un apartado de
-  título largo no es copiar;
+  título largo no es copiar. Repetir esa cita en otro campo o en el cuerpo, sí;
 - hay un enlace simbólico en `borradores/`, `conocimientos/` o `fuentes/`;
 - nombra algo privado o copia 8 palabras seguidas de algo privado, o cita una fuente privada ([notas privadas](#notas-privadas)).
 
