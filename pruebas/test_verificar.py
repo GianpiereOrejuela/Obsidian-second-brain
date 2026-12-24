@@ -17,7 +17,7 @@ import urllib.response
 from pathlib import Path
 from unittest import mock
 
-from base import CUERPO, VIDEO, Cerebro, ficha, hoy, nota, nota_privada
+from base import CUERPO, PRIVADA, VIDEO, Cerebro, ficha, hoy, nota, nota_privada
 
 sys.path.insert(0, str(__import__("base").RAIZ / "scripts"))
 import descarga  # noqa: E402
@@ -47,7 +47,7 @@ sys.exit(guion["codigo"])
 """
 
 # Corre `verificar.py` de verdad, con las páginas del guion en lugar de la red.
-CORRER = """import email.message, io, json, sys, urllib.error
+CORRER = """import email.message, io, json, socket, sys, urllib.error
 from pathlib import Path
 base = Path({base!r})
 sys.path.insert(0, {scripts!r})
@@ -66,10 +66,18 @@ def abrir(url, saltos):
     paginas = json.loads((base / "paginas.json").read_text(encoding="utf-8"))
     if url not in paginas:
         raise urllib.error.URLError("sin red")
-    return Pagina(*paginas[url])
+    tipo, cuerpo, *redirige = paginas[url]
+    saltos += redirige
+    return Pagina(tipo, cuerpo)
+
+
+def getaddrinfo(host, puerto, *args, **opciones):
+    ip = "10.0.0.7" if host.startswith("intranet") else "93.184.216.34"
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, puerto))]
 
 
 descarga.abrir = abrir
+socket.getaddrinfo = getaddrinfo
 verificar.main()
 """
 
@@ -213,6 +221,50 @@ class Raices(Verificar):
         self.escribir_privado("conocimientos/reintentos.md", nota_privada())
         self.falta("está en las dos raíces")
         self.assertFalse(self.llamo_al_modelo())
+
+
+class DocumentacionPublica(Verificar):
+    """A un borrador público no lo acompaña la documentación de una dirección que sería privada (FORMATO.md)."""
+
+    def casos(self):
+        """{caso: (URL de --doc, página, motivo)}."""
+        normal = ("text/markdown", TEXTO_DOC)
+        con_lista = ("text/markdown", f"{TEXTO_DOC} El {PRIVADA} llega.")
+        return {
+            "nube": ("https://docs.google.com/document/d/abc", normal, "nube compartida"),
+            "usuario": ("https://ana@docs.example.com/a.md", normal, "usuario"),
+            "firma": ("https://docs.example.com/a.md?sig=abc123", normal, "firma o clave"),
+            "red": ("https://intranet.example.com/a.md", normal, "red no pública"),
+            "salto": ("https://docs.example.com/salta.md", (*normal, "https://intranet.example.com/a.md"), "red no pública"),
+            "texto": ("https://docs.example.com/con-lista.md", con_lista, "lista privada"),
+        }
+
+    def test_en_uno_publico_no_se_manda_nada(self):
+        for caso, (url, pagina, motivo) in self.casos().items():
+            with self.subTest(caso):
+                self.paginas({DOC: ("text/markdown", TEXTO_DOC), url: pagina})
+                error = self.sale(2, "reintentos", "--doc", url).stderr
+                self.assertIn(motivo, error)
+                for valor in (url, PRIVADA):
+                    self.assertNotIn(valor, error)
+                self.assertIsNone(self.registro())
+                self.assertFalse(self.llamo_al_modelo())
+
+    def test_tambien_la_de_contrastado(self):
+        url = "https://docs.google.com/document/d/abc"
+        self.paginas({url: ("text/markdown", TEXTO_DOC)})
+        self.borrador(texto=nota(CUERPO_LARGO, contrastado=url))
+        self.falta("nube compartida")
+        self.assertFalse(self.llamo_al_modelo())
+
+    def test_en_uno_privado_vale(self):
+        slug = "apunte-reservado"
+        self.borrador_privado(slug, nota(CUERPO_LARGO, contrastado=DOC))
+        for url, pagina, _ in self.casos().values():
+            with self.subTest(url):
+                self.paginas({DOC: ("text/markdown", TEXTO_DOC), url: pagina})
+                self.sale(0, slug, "--doc", url)
+                self.assertIn(url, self.registro(slug)["documentos"])
 
 
 class Consulta(Verificar):

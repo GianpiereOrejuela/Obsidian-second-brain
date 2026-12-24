@@ -100,6 +100,7 @@ CON_DATO = re.compile(r"[\d`]")
 class Pagina(NamedTuple):
     texto: str  # como se envía entera
     partible: str  # el mismo con los títulos a la vista, que es por donde se parte
+    saltos: tuple  # las direcciones por las que se llegó, de la pedida a la final
 
 
 def documento(url):
@@ -113,7 +114,14 @@ def documento(url):
         raise Fallo(f"{url} no es texto ni HTML")
     if len(texto.split()) < descarga.MINIMO_PALABRAS:
         raise Fallo(f"{url} queda casi vacía (¿necesita JavaScript?): usa otra página o su versión .md")
-    return Pagina(texto, partible)
+    return Pagina(texto, partible, bajada.saltos)
+
+
+def exigir_publicas(paginas):
+    """A un borrador público no lo acompaña documentación de una dirección que sería privada (FORMATO.md)."""
+    for numero, pagina in enumerate(paginas.values(), 1):
+        if motivo := descarga.motivo_privado(pagina.saltos, [pagina.texto]):
+            raise Fallo(f"la documentación {numero} sería privada ({motivo}): un borrador público no la manda al modelo")
 
 
 # Los apartados de una página larga
@@ -447,6 +455,8 @@ def verificar(slug, docs, tope, entera=False):
     videos = videos_de(texto, campos)
     fichas = {video: ficha_de(raiz, video) for video in videos}
     paginas = {url: documento(url) for url in urls}
+    if not raiz.privada:
+        exigir_publicas(paginas)
     lineas = lineas_de(texto, campos)
     otras = otras_notas(visibles, slug, campos["tags"][0])
 
