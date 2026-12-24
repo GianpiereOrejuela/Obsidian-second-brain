@@ -166,6 +166,34 @@ class Copia(Citas):
                 self.citar(nota_doc(f"Según {AUTOR}. {frase}.\n"))
                 self.rechaza(f"copia 12 o más palabras seguidas del documento {DOC}")
 
+    def test_el_titulo_del_propio_documento_no_es_una_copia_pero_lo_que_le_sigue_si(self):
+        titulo = TITULO_LARGO
+        sigue = "firmado por quien cierra la caja despues de apagar las luces del almacen grande"
+        carpeta = self.lectura(texto=f"{TEXTO}[p. 4] {titulo} {sigue}\n")
+
+        def validar(cuerpo, ficha_leida):
+            (carpeta / "ficha.json").write_text(ficha_leida, encoding="utf-8")
+            self.borrador(texto=nota_doc(cuerpo), con_ficha=False)
+            self.ficha_doc(title=titulo, autor=None)
+            return self.cerebro("validar", "reintentos")
+
+        suya = json.dumps({"title": titulo})
+        resultado = validar(f"Según {titulo}. Reparte temprano.\n", suya)
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        casos = {
+            "lo que sigue": (f"Según {titulo}. Va {sigue}.\n", suya),
+            "el título y su continuación": (f"Según {titulo}. {titulo} {sigue}.\n", suya),
+            "el final del título y lo que sigue": (f"Según {titulo}. La planta de llenado {sigue[:45]}.\n", suya),
+            "sin ficha leída": (f"Según {titulo}.\n", "{"),
+            "con otro título": (f"Según {titulo}.\n", json.dumps({"title": "Manual inventado de entregas"})),
+            "con un título que no es texto": (f"Según {titulo}.\n", json.dumps({"title": 7})),
+        }
+        for nombre, (cuerpo, ficha_leida) in casos.items():
+            with self.subTest(nombre):
+                errores = validar(cuerpo, ficha_leida).stderr
+                self.assertIn(f"reintentos.md: copia 12 o más palabras seguidas del documento {DOC}", errores)
+                self.assertNotIn("Traceback", errores)
+
     def test_tambien_en_la_cabecera_y_en_la_ficha(self):
         frase = "Los sábados nadie reparte fuera del barrio aunque el cliente insista mucho"
         for nombre, texto, ficha in (("cabecera", nota_doc(para_que=frase), {}), ("ficha", nota_doc(), {"title": frase})):

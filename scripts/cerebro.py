@@ -517,6 +517,7 @@ class Clase(NamedTuple):
     copiada: str  # de dónde salen las palabras copiadas
     falta: str  # lo que no está y un borrador necesita
     sin_comprobar: str  # lo que no se pudo mirar en lo ya publicado
+    titulo_citable: bool = False  # repetir su título entero no es copiar
 
 
 VIDEO = Clase(
@@ -536,6 +537,7 @@ ARCHIVO = Clase(
     "del documento {}",
     "el texto del documento {}",
     "sin el texto del documento {}, no se comprobó la copia ni los lugares",
+    titulo_citable=True,
 )
 PAGINA = ARCHIVO._replace(ficha={**CAMPOS_DE_DOCUMENTO, "url": es_url})
 
@@ -597,6 +599,17 @@ def comparable(texto):
     return [propio, *valores(leer_cabecera(propio)[0])]
 
 
+def tramos_del_titulo(fuente):
+    """Los tramos que caben enteros en el título que `leer.py` sacó del documento: repetirlos no es copiar."""
+    if not clase_de(fuente).titulo_citable:
+        return set()
+    try:
+        titulo = json.loads(leer(carpeta_de_datos() / "trabajo" / fuente / "ficha.json"))["title"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()  # sin saber cuál es, se compara todo
+    return tramos(titulo, TRAMO_COPIADO) if es_linea(titulo) else set()
+
+
 def revisar_copia(texto, fuentes, terminos):
     """(motivos de copia, fuentes sin texto con el que comparar)."""
     propios = [tramos(parte, TRAMO_COPIADO) for parte in comparable(texto)]
@@ -606,7 +619,7 @@ def revisar_copia(texto, fuentes, terminos):
         if original is None:
             sin_texto.append(fuente)
         else:
-            suyos = tramos(original, TRAMO_COPIADO)
+            suyos = tramos(original, TRAMO_COPIADO) - tramos_del_titulo(fuente)
             if any(propio & suyos for propio in propios):
                 copiada = clase_de(fuente).copiada.format(mencion(fuente, terminos))
                 motivos.append(f"copia {TRAMO_COPIADO} o más palabras seguidas {copiada}")
