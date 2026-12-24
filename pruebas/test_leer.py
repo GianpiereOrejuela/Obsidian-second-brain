@@ -1,0 +1,462 @@
+"""`leer.py` con documentos hechos en la prueba y una red de mentira: sin red y sin datos de nadie."""
+
+import base64
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from base import PRIVADA, Cerebro, hoy
+from documentos import docx, parrafo, pdf, tabla
+
+sys.path.insert(0, str(__import__("base").RAIZ / "scripts"))
+import extraer  # noqa: E402
+import leer  # noqa: E402
+
+# Lo que no puede salir nunca en pantalla: está en el texto de los documentos de prueba.
+SECRETO = "marmolillo"
+RELLENO = "Cada entrega se apunta en la libreta del mostrador antes de cerrar la tienda por la tarde."
+PAGINA = "https://docs.example.com/guia/reintentos"
+PUBLICA = "93.184.216.34"
+
+# Corre `leer.py` de verdad, con las páginas y los nombres del guion en lugar de la red.
+CORRER = """import base64, email.message, io, json, runpy, socket, sys, urllib.error, urllib.request, urllib.response
+from pathlib import Path
+base = Path(sys.argv[1])
+guion = json.loads((base / "red.json").read_text(encoding="utf-8"))
+
+
+def https_open(manejador, peticion):
+    url = peticion.full_url
+    with open(base / "pedidas.txt", "a", encoding="utf-8") as registro:
+        registro.write(url + "\\n")
+    if url not in guion["paginas"]:
+        raise urllib.error.URLError("sin red")
+    pagina = guion["paginas"][url]
+    cabeceras = email.message.Message()
+    cabeceras["Content-Type"] = pagina["tipo"]
+    codigo = 200
+    if pagina.get("redirige"):
+        cabeceras["Location"], codigo = pagina["redirige"], 302
+    respuesta = urllib.response.addinfourl(io.BytesIO(base64.b64decode(pagina["cuerpo"])), cabeceras, url, codigo)
+    respuesta.msg = ""
+    return respuesta
+
+
+def getaddrinfo(host, puerto, *args, **opciones):
+    ip = guion["dns"].get(host, "93.184.216.34")
+    if ip is None:
+        raise socket.gaierror("no se conoce")
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, puerto))]
+
+
+urllib.request.HTTPSHandler.https_open = https_open
+socket.getaddrinfo = getaddrinfo
+sys.argv = sys.argv[2:]
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def html(cuerpo, titulo="Guía de reintentos", cabeza=""):
+    return f"<!doctype html><html><head><title>{titulo}</title>{cabeza}</head><body>{cuerpo}</body></html>"
+
+
+def articulo(extra=""):
+    return f"<h1>Reintentos</h1><p>{(RELLENO + ' ') * 4}El {SECRETO} manda.</p>{extra}"
+
+
+class Leer(Cerebro):
+    def setUp(self):
+        super().setUp()
+        self.base = self.repo.parent.resolve()
+        self.originales = self.base / "documentos"
+        self.originales.mkdir()
+        (self.base / "correr.py").write_text(CORRER, encoding="utf-8")
+        self.paginas, self.dns = {}, {}
+
+    # La red de mentira
+
+    def pagina(self, url=PAGINA, cuerpo=None, tipo="text/html; charset=utf-8", redirige=None):
+        cuerpo = html(articulo()) if cuerpo is None else cuerpo
+        datos = cuerpo if isinstance(cuerpo, bytes) else cuerpo.encode()
+        self.paginas[url] = {"tipo": tipo, "cuerpo": base64.b64encode(datos).decode(), "redirige": redirige}
+
+    def pedidas(self):
+        ruta = self.base / "pedidas.txt"
+        return ruta.read_text(encoding="utf-8").splitlines() if ruta.exists() else []
+
+    # Lo que se corre y lo que deja
+
+    def archivo(self, nombre, contenido):
+        ruta = self.originales / nombre
+        ruta.write_bytes(contenido if isinstance(contenido, bytes) else contenido.encode())
+        return ruta
+
+    def leer_fuente(self, fuente):
+        guion = {"paginas": self.paginas, "dns": self.dns}
+        (self.base / "red.json").write_text(json.dumps(guion), encoding="utf-8")
+        script = str(self.repo / "scripts" / "leer.py")
+        resultado = self.correr([sys.executable, str(self.base / "correr.py"), str(self.base), script, str(fuente)])
+        self.assertNotIn("Traceback", resultado.stderr)
+        self.assertNotIn(SECRETO, resultado.stdout + resultado.stderr)
+        return resultado
+
+    def lee(self, fuente):
+        """El id de lo leído, que es lo primero que dice."""
+        resultado = self.leer_fuente(fuente)
+        self.assertEqual(resultado.returncode, 0, resultado.stdout + resultado.stderr)
+        self.salida = resultado.stdout
+        return re.match(r"id: (\S+)\n", resultado.stdout)[1]
+
+    def texto(self, fuente):
+        return (self.datos / "trabajo" / fuente / "texto.md").read_text(encoding="utf-8")
+
+    def ficha(self, fuente):
+        return json.loads((self.datos / "trabajo" / fuente / "ficha.json").read_text(encoding="utf-8"))
+
+    def resumen(self, fuente):
+        return json.loads((self.datos / "trabajo" / fuente / "documento.json").read_text(encoding="utf-8"))
+
+    def decidido(self, fuente):
+        return (self.datos / "destinos" / fuente).read_text(encoding="utf-8").strip()
+
+    def nada_guardado(self):
+        for carpeta in ("trabajo", "destinos"):
+            hallados = [r.name for r in (self.datos / carpeta).glob("*") if r.name != "vid-Ejemplo"]
+            self.assertEqual(hallados, [], carpeta)
+
+
+class Formatos(Leer):
+    def test_un_pdf_sale_por_paginas_con_los_marcadores_de_titulos(self):
+        paginas = [
+            [f"El {SECRETO} de la primera pagina explica algo que es muy impor-", "tante para todos los del turno.", "Fin."],
+            ["La segunda pagina sigue con el mismo asunto y no tiene marcador alguno."],
+            ["La tercera abre otro apartado con sus propias palabras y sus datos."],
+        ]
+        datos = pdf(
+            paginas,
+            marcadores=[("Cómo [se] hace", 0), ("Detalle", 2, 2)],
+            info={"Title": "Manual del turno", "Author": "Ana Inventada", "CreationDate": "D:20260102030405Z"},
+        )
+        fuente = self.lee(self.archivo("Manual de Café 2026.pdf", datos))
+        self.assertRegex(fuente, r"\Adoc-manual-de-cafe-2026-[0-9a-f]{6}\Z")
+        lineas = self.texto(fuente).splitlines()
+        self.assertEqual(lineas[0], "# Cómo [se] hace")
+        self.assertIn("es muy importante para todos los del turno.", lineas[1])
+        self.assertTrue(lineas[1].startswith("[p. 1] "), lineas)
+        self.assertIn("[p. 2] La segunda pagina sigue con el mismo asunto y no tiene marcador alguno.", lineas)
+        self.assertEqual(lineas[-2:], ["## Detalle", "[p. 3] La tercera abre otro apartado con sus propias palabras y sus datos."])
+        ficha = {"title": "Manual del turno", "autor": "Ana Inventada", "fecha": "2026-01-02"}
+        ficha |= {"consultado": hoy().isoformat(), "archivo": "Manual de Café 2026.pdf"}
+        self.assertEqual(self.ficha(fuente), ficha)
+        resumen = self.resumen(fuente)
+        esperado = ("pdf", 3, len(self.texto(fuente)), True)
+        self.assertEqual(tuple(resumen[c] for c in ("tipo", "paginas", "caracteres", "terminado")), esperado)
+        self.assertRegex(resumen["huella"], r"\A[0-9a-f]{64}\Z")
+        for dicho in ("tipo: PDF", "3 páginas", "destino: privado", "archivo de este equipo", f"destino {fuente} publico"):
+            self.assertIn(dicho, self.salida)
+        self.assertNotIn(str(self.originales), json.dumps(self.ficha(fuente)))
+
+    def test_un_word_sigue_sus_estilos_sus_listas_y_sus_tablas(self):
+        cuerpo = "".join(
+            [
+                parrafo(f"Antes de cualquier título va el {SECRETO}."),
+                parrafo("Plan", "Ttulo1"),
+                parrafo("Uno\tdos [[tres]]"),
+                tabla(["celda a", "celda b"], ["celda c", "celda d"]),
+                parrafo("Con nivel en el estilo", "Apartado"),
+                parrafo("dentro del nivel tres"),
+                parrafo("Heredado del estilo", "Heredado"),
+                parrafo("Con nivel en el párrafo", nivel=1),
+                parrafo("Plan", "Ttulo1"),
+                parrafo("fin"),
+            ]
+        )
+        propiedades = "<dc:title>Plan del año</dc:title><dc:creator>Ana</dc:creator>"
+        propiedades += "<dcterms:created>2026-03-04T10:00:00Z</dcterms:created>"
+        fuente = self.lee(self.archivo("plan.docx", docx(cuerpo, propiedades)))
+        self.assertEqual(
+            self.texto(fuente).splitlines(),
+            [
+                f"[párr. 1] Antes de cualquier título va el {SECRETO}.",
+                "# Plan",
+                "[§ Plan] Uno dos [tres]]",
+                "[§ Plan] celda a",
+                "[§ Plan] celda b",
+                "[§ Plan] celda c",
+                "[§ Plan] celda d",
+                "### Con nivel en el estilo",
+                "[§ Con nivel en el estilo] dentro del nivel tres",
+                "### Heredado del estilo",
+                "## Con nivel en el párrafo",
+                "# Plan",
+                "[§ Plan (2)] fin",
+            ],
+        )
+        self.assertEqual(self.resumen(fuente)["tipo"], "word")
+        ficha = self.ficha(fuente)
+        self.assertEqual((ficha["title"], ficha["autor"], ficha["fecha"]), ("Plan del año", "Ana", "2026-03-04"))
+
+    def test_markdown_y_texto(self):
+        marcado = f"# Turno\n\nUna línea\nque sigue {SECRETO}.\n\n- uno\n- dos\n\n```\n# no es título\n```\n\n## C#\notra\n"
+        fuente = self.lee(self.archivo("turno.md", marcado))
+        self.assertEqual(
+            self.texto(fuente).splitlines(),
+            [
+                "# Turno",
+                f"[§ Turno] Una línea que sigue {SECRETO}.",
+                "[§ Turno] - uno",
+                "[§ Turno] - dos",
+                "[§ Turno] # no es título",
+                "## C#",
+                "[§ C#] otra",
+            ],
+        )
+        self.assertEqual((self.ficha(fuente)["title"], self.resumen(fuente)["apartados"]), ("Turno", 2))
+        fuente = self.lee(self.archivo("acta.txt", f"primer {SECRETO}\r\nsigue\r\n\r\n# segundo\r\n"))
+        self.assertEqual(self.texto(fuente), f"[párr. 1] primer {SECRETO} sigue\n[párr. 2] # segundo\n")
+        self.assertEqual(self.ficha(fuente)["title"], "acta")
+        self.assertNotIn("autor", self.ficha(fuente))
+
+    def test_de_una_pagina_solo_entra_el_texto_visible(self):
+        ocultos = "<script>var nada='oculto uno'</script><style>.x{content:'oculto dos'}</style>"
+        ocultos += "<noscript>oculto tres</noscript><template><p>oculto cuatro</p></template>"
+        ocultos += "<div hidden><div>oculto cinco</div><p>oculto seis</div><span style='display: none'>oculto siete</span>"
+        ocultos += "<svg><title>oculto ocho</title></svg><p>visible al final</p><pre># una orden\n  seguida</pre>"
+        cabeza = '<meta name="author" content="Equipo Inventado">'
+        cabeza += '<meta property="article:published_time" content="2026-05-06T07:08:09Z">'
+        self.pagina(cuerpo=html(articulo(ocultos), cabeza=cabeza))
+        fuente = self.lee(PAGINA)
+        texto = self.texto(fuente)
+        self.assertNotIn("oculto", texto)
+        self.assertNotIn("Guía de reintentos", texto)
+        self.assertEqual(texto.splitlines()[0], "# Reintentos")
+        self.assertIn("[§ Reintentos] visible al final\n[§ Reintentos] # una orden\n[§ Reintentos] seguida\n", texto)
+        self.assertRegex(fuente, r"\Aweb-guia-de-reintentos-[0-9a-f]{6}\Z")
+        ficha = {"title": "Guía de reintentos", "autor": "Equipo Inventado", "fecha": "2026-05-06"}
+        self.assertEqual(self.ficha(fuente), ficha | {"consultado": hoy().isoformat(), "url": PAGINA})
+        self.assertEqual(self.resumen(fuente)["tipo"], "web")
+
+    def test_una_direccion_puede_traer_un_pdf_o_markdown_y_sin_datos_el_autor_es_el_sitio(self):
+        self.pagina("https://docs.example.com/guia.pdf", pdf([[RELLENO]]), "application/pdf")
+        self.pagina("https://docs.example.com/notas.md", f"# Notas\n\n{(RELLENO + ' ') * 4}\n", "text/plain")
+        for url, tipo, nombre in (("https://docs.example.com/guia.pdf", "pdf", "guia"),
+                                  ("https://docs.example.com/notas.md", "markdown", "notas")):
+            with self.subTest(tipo):
+                fuente = self.lee(url)
+                self.assertRegex(fuente, rf"\Aweb-{nombre}-[0-9a-f]{{6}}\Z")
+                self.assertEqual(self.resumen(fuente)["tipo"], tipo)
+                self.assertEqual((self.ficha(fuente)["autor"], self.ficha(fuente)["url"]), ("docs.example.com", url))
+
+    def test_el_nombre_se_recorta_y_siempre_pasa_de_once(self):
+        for nombre, patron in (("a" * 30 + " " + "b" * 30, r"doc-a{30}-b{9}-"), ("¡!", r"doc-documento-"), ("a", r"doc-a-")):
+            with self.subTest(nombre):
+                fuente = self.lee(self.archivo(f"{nombre}.txt", f"{nombre} {RELLENO}\n"))
+                self.assertRegex(fuente, rf"\A{patron}[0-9a-f]{{6}}\Z")
+                self.assertGreater(len(fuente), 11)
+
+    def test_leer_otra_vez_lo_mismo_no_repite_el_trabajo(self):
+        archivo = self.archivo("acta.txt", f"{RELLENO}\n")
+        self.pagina()
+        for fuente_original in (archivo, PAGINA):
+            with self.subTest(fuente_original):
+                fuente = self.lee(fuente_original)
+                primera, antes = self.salida, len(self.pedidas())
+                (self.datos / "trabajo" / fuente / "texto.md").write_text("intacto\n", encoding="utf-8")
+                self.assertEqual(self.lee(f"{fuente_original}#otra" if fuente_original == PAGINA else archivo), fuente)
+                self.assertEqual(self.salida, primera)
+                self.assertEqual((self.texto(fuente), len(self.pedidas())), ("intacto\n", antes))
+        # Sin el último archivo, la lectura no terminó.
+        fuente = self.lee(archivo)
+        (self.datos / "trabajo" / fuente / "documento.json").unlink()
+        self.lee(archivo)
+        self.assertNotEqual(self.texto(fuente), "intacto\n")
+
+
+class NoSeLee(Leer):
+    def se_niega(self, fuente, motivo, codigo=2):
+        resultado = self.leer_fuente(fuente)
+        self.assertEqual(resultado.returncode, codigo, resultado.stdout + resultado.stderr)
+        self.assertIn(motivo, resultado.stderr)
+        self.nada_guardado()
+
+    def test_escaneado_cifrado_roto_vacio_o_de_otro_tipo(self):
+        casos = {
+            "escaneado.pdf": (pdf([[RELLENO], ["12"], []]), "solo 1 de 3 páginas tienen texto"),
+            "sin-paginas.pdf": (pdf([]), "roto"),
+            "cifrado.pdf": (pdf([[RELLENO]], cifrado=True), "cifrado"),
+            "roto.pdf": (b"%PDF-1.7 roto", "roto"),
+            "vacio.pdf": (b"", "vacío"),
+            "vacio.txt": (b" \n\n", "vacío"),
+            "vacio.docx": (docx(""), "vacío"),
+            "roto.docx": (b"PK\x03\x04 roto", "roto"),
+            "cifrado.docx": (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(64), "cifrado"),
+            "otro-zip.docx": (docx("", otros={"word/document.xml": "<a>"}), "roto"),
+            "imagen.png": (b"\x89PNG\r\n", "de ese tipo no se lee"),
+            "latin.txt": ("camión".encode("latin-1"), "no es texto UTF-8"),
+            "binario.txt": (b"a\x00b", "no es texto"),
+        }
+        for nombre, (contenido, motivo) in casos.items():
+            with self.subTest(nombre):
+                self.se_niega(self.archivo(nombre, contenido), motivo)
+
+    def test_lo_que_no_existe_o_no_se_puede_bajar(self):
+        self.pagina("https://docs.example.com/vacia", html("<div id=app></div>"))
+        self.pagina("https://docs.example.com/foto", b"\x89PNG", "image/png")
+        self.pagina("https://docs.example.com/rara", "camión ".encode("latin-1") * 40, "text/plain")
+        casos = (
+            (self.originales / "no-esta.pdf", "no es un archivo", 1),
+            (self.originales, "de ese tipo no se lee", 2),
+            ("http://docs.example.com/a", "solo se baja por https", 2),
+            ("https://docs.example.com/no-hay", "no se pudo bajar", 1),
+            ("https://docs.example.com/vacia", "casi vacía", 2),
+            ("https://docs.example.com/foto", "de ese tipo no se lee", 2),
+            ("https://docs.example.com/rara", "no se puede leer el texto", 2),
+        )
+        for fuente, motivo, codigo in casos:
+            with self.subTest(str(fuente)):
+                self.se_niega(fuente, motivo, codigo)
+
+    def test_cada_limite(self):
+        enorme = self.originales / "enorme.txt"
+        with enorme.open("wb") as archivo:
+            archivo.truncate(leer.TOPE_ARCHIVO + 1)
+        bomba = docx("", otros={"word/media/relleno.bin": bytes(leer.TOPE_DESCOMPRIMIDO)})
+        entidad = '<!DOCTYPE w:document [<!ENTITY fuera SYSTEM "file:///etc/hostname">]>'
+        casos = {
+            "enorme.txt": (None, "pesa más de 50 MB"),
+            "largo.pdf": (pdf([[]] * (leer.TOPE_PAGINAS + 1)), "más de 1.000 páginas"),
+            "bomba.docx": (bomba, "descomprimido"),
+            "entidad.docx": (docx(parrafo("hola"), prologo=entidad), "DTD"),
+        }
+        for nombre, (contenido, motivo) in casos.items():
+            with self.subTest(nombre):
+                self.se_niega(enorme if contenido is None else self.archivo(nombre, contenido), motivo)
+        self.pagina(cuerpo=html("<p>" + "a " * 3_000_000 + "</p>"))
+        self.se_niega(PAGINA, "pesa más de 5 MB")
+
+    def test_un_pdf_que_tarda_se_corta(self):
+        with tempfile.TemporaryDirectory() as datos, mock.patch.dict(os.environ, {"APRENDER_DIR": datos}):
+            with mock.patch.object(leer, "TIEMPO_PDF", 0.01), self.assertRaises(extraer.Fallo) as fallo:
+                leer.de_pdf(pdf([[RELLENO]]))
+            self.assertEqual(fallo.exception.codigo, 2)
+            self.assertIn("tardó demasiado", str(fallo.exception))
+            self.assertEqual(os.listdir(datos), [])
+
+
+class Destinos(Leer):
+    def test_un_archivo_del_equipo_es_siempre_privado(self):
+        fuente = self.lee(self.archivo("folleto.txt", f"{RELLENO}\n"))
+        self.assertEqual(self.decidido(fuente), "privado")
+
+    def test_una_pagina_publica_sin_nada_privado_es_publica(self):
+        self.pagina("https://docs.example.com/vieja?hl=es&view=net-8.0#apartado-2", "", redirige=PAGINA)
+        self.pagina()
+        fuente = self.lee("https://docs.example.com/vieja?hl=es&view=net-8.0#apartado-2")
+        self.assertEqual(self.decidido(fuente), "publico")
+        self.assertEqual(self.ficha(fuente)["url"], PAGINA)
+        self.assertIn("destino: publico", self.salida)
+        self.assertIn(f"destino {fuente} privado", self.salida)
+
+    def test_por_duda_es_privada(self):
+        opaco = "4f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c"
+        direcciones = {
+            "https://drive.google.com/file/d/abc/view": "nube compartida",
+            "https://docs.google.com/document/d/abc": "nube compartida",
+            "https://empresa.sharepoint.com/sites/x": "nube compartida",
+            "https://www.dropbox.com/s/abc/x.txt": "nube compartida",
+            "https://equipo.notion.site/pagina": "nube compartida",
+            "https://ana@docs.example.com/a": "usuario",
+            "https://docs.example.com/a?access_token=abc": "firma o clave",
+            "https://docs.example.com/a?X-Amz-Signature=abc": "firma o clave",
+            "https://docs.example.com/a#key=abc": "firma o clave",
+            f"https://docs.example.com/a?v={opaco}": "firma o clave",
+            "https://intranet.example.com/a": "red no pública",
+            "https://local.example.com/a": "red no pública",
+            "https://fantasma.example.com/a": "red no pública",
+        }
+        self.dns = {"intranet.example.com": "10.0.0.7", "local.example.com": "127.0.0.1", "fantasma.example.com": None}
+        saltos = {
+            "https://docs.example.com/salta-dentro": "https://intranet.example.com/dentro",
+            "https://docs.example.com/salta-nube": "https://docs.google.com/x",
+            "https://docs.example.com/salta-firmada": "https://docs.example.com/b?sig=abc",
+        }
+        for destino in saltos.values():
+            self.pagina(destino, "", redirige=f"{PAGINA}-final")
+        for origen, destino in saltos.items():
+            self.pagina(origen, "", redirige=destino)
+            direcciones[origen] = ""
+        self.pagina(f"{PAGINA}-final")
+        for url, motivo in direcciones.items():
+            with self.subTest(url):
+                if url not in saltos:
+                    self.pagina(url)
+                fuente = self.lee(url)
+                self.assertEqual(self.decidido(fuente), "privado")
+                self.assertIn(motivo, self.salida)
+
+    def test_un_texto_con_algo_de_la_lista_o_una_clave_es_privado(self):
+        clave = "AKIA" + "ABCDEFGHIJKLMNOP"
+        nombre, apellido = PRIVADA.split()
+        casos = {
+            "lista": (html(articulo(f"<p>El {PRIVADA} llega.</p>")), "lista privada"),
+            "partida": (html(articulo(f"<p>El {nombre}</p><h2>Otro</h2><p>{apellido} llega.</p>")), "lista privada"),
+            "en-el-titulo": (html(articulo(), titulo=f"Guía de {PRIVADA}"), "lista privada"),
+            "clave": (html(articulo(f"<p>{clave}</p>")), "una clave"),
+        }
+        for nombre_caso, (cuerpo, motivo) in casos.items():
+            with self.subTest(nombre_caso):
+                self.pagina(f"{PAGINA}/{nombre_caso}", cuerpo)
+                fuente = self.lee(f"{PAGINA}/{nombre_caso}")
+                self.assertEqual(self.decidido(fuente), "privado")
+                self.assertIn(motivo, self.salida)
+                self.assertNotIn(clave, self.salida)
+
+    def test_sin_la_lista_no_se_puede_decidir_y_es_privada(self):
+        (self.datos / "privadas.txt").unlink()
+        self.pagina()
+        self.assertEqual(self.decidido(self.lee(PAGINA)), "privado")
+
+    def test_el_destino_que_ya_habia_no_se_cambia(self):
+        self.pagina()
+        archivo = self.archivo("acta.txt", f"{RELLENO}\n")
+        for original, puesto in ((PAGINA, "privado"), (archivo, "publico")):
+            with self.subTest(puesto):
+                fuente = self.lee(original)
+                self.destino(fuente, f"{puesto}\n")
+                (self.datos / "trabajo" / fuente / "documento.json").unlink()
+                self.assertEqual(self.lee(original), fuente)
+                self.assertEqual(self.decidido(fuente), puesto)
+                self.assertIn(f"destino: {puesto}", self.salida)
+        self.assertIn("ya estaba decidido", self.salida)
+
+    def test_una_pagina_privada_sigue_privada_aunque_cambie_de_titulo(self):
+        self.pagina()
+        primera = self.lee(PAGINA)
+        self.destino(primera)
+        __import__("shutil").rmtree(self.datos / "trabajo" / primera)
+        self.pagina(cuerpo=html(articulo(), titulo="Otro nombre"))
+        segunda = self.lee(PAGINA)
+        self.assertNotEqual(segunda, primera)
+        self.assertEqual(self.decidido(segunda), "privado")
+
+    def test_el_destino_se_escribe_antes_que_el_texto(self):
+        archivo = self.archivo("acta.txt", f"{RELLENO}\n")
+        fuente = self.lee(archivo)
+        carpeta = self.datos / "trabajo" / fuente
+        (self.datos / "destinos" / fuente).unlink()
+        for nombre in ("documento.json", "texto.md"):
+            (carpeta / nombre).unlink()
+        (carpeta / "texto.md").mkdir()  # el texto no se puede escribir
+        self.assertEqual(self.leer_fuente(archivo).returncode, 1)
+        self.assertEqual(self.decidido(fuente), "privado")
+        self.assertFalse((carpeta / "documento.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

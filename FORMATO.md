@@ -251,13 +251,13 @@ con un id de video. Leer otra vez lo mismo no repite el trabajo: para rehacerlo,
 | `[§ Título]` | bajo un título; si el mismo título se repite, `[§ Título (2)]` |
 | `[párr. 14]` | sin título encima: el número de párrafo |
 
-Los títulos van además en su propia línea, como `#` a `######`. En un PDF salen de sus marcadores, y una palabra partida a fin de
-línea se une. En Word, del estilo de título o del nivel de esquema, con listas y tablas en orden de lectura. De HTML solo entra el
+Los títulos van además en su propia línea, como `#` a `######`. En un PDF salen de sus marcadores y van al principio de su página;
+un párrafo acaba en una línea corta que cierra una frase, y una palabra partida a fin de línea se une. En Word, del estilo de título o del nivel de esquema, con listas y tablas en orden de lectura. De HTML solo entra el
 texto visible. Los lugares no cuentan como palabras al buscar copias: no parten una frase.
 
 **Lo que no se lee.** Sale con 2, dice por qué y no guarda nada si el archivo está cifrado, roto, vacío o es de otro tipo, o si
-un PDF parece escaneado: menos de la mitad de sus páginas tienen 40 letras o más (no hay OCR). No se siguen enlaces ni se inicia
-sesión.
+un PDF parece escaneado: menos de la mitad de sus páginas tienen 40 letras o más (no hay OCR). Una página web con menos de 50
+palabras cuenta como vacía: casi siempre la pinta JavaScript. No se siguen enlaces ni se inicia sesión.
 
 **Límites.** Un archivo, 50 MB; un PDF, además, 1.000 páginas, y se abre en otro proceso con tiempo y memoria acotados; un
 `.docx`, 50 MB ya descomprimido y sin declaraciones `DTD`, así que sin entidades externas. Una página se baja con 60 segundos y

@@ -2,10 +2,13 @@
 
 import html.parser
 import http.client
+import ipaddress
 import re
+import socket
 import time
 import urllib.request
 from typing import NamedTuple
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import cerebro
 from extraer import Fallo
@@ -34,7 +37,7 @@ class Redireccion(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not cerebro.es_url(newurl):
-            raise Fallo("la documentación redirige fuera de https: no se baja")
+            raise Fallo("una redirección sale de https: no se baja")
         self.saltos.append(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -138,13 +141,76 @@ class Texto(html.parser.HTMLParser):
         self.trozos.append(data)
 
 
-def a_texto(pagina, titulos=True, lector=Texto):
-    """El texto de una página HTML, una línea por bloque. `lector` es la subclase de `Texto` que la recorre."""
-    recorrido = lector(titulos)
+def es_html(tipo, texto):
+    return "html" in tipo or texto.lstrip()[:100].lower().startswith(("<!doctype html", "<html"))
+
+
+def a_texto(pagina, titulos=True, recorrido=None):
+    """El texto de una página HTML, una línea por bloque. `recorrido` es un `Texto` propio, si quien llama lo quiere."""
+    recorrido = recorrido or Texto(titulos)
     recorrido.feed(pagina)
     recorrido.close()
     lineas = (" ".join(linea.split()) for linea in "".join(recorrido.trozos).split("\n"))
     return "\n".join(linea for linea in lineas if linea)
+
+
+# Qué direcciones son públicas (FORMATO.md). Ante la duda, no: una fuga no tiene arreglo.
+
+# Servicios donde cada cual guarda lo suyo: que un enlace se abra sin sesión no lo hace público.
+NUBES = tuple(
+    "drive.google.com docs.google.com forms.gle googleusercontent.com usercontent.google.com dropbox.com"
+    " dropboxusercontent.com db.tt onedrive.com onedrive.live.com 1drv.com 1drv.ms sharepoint.com notion.so notion.site"
+    " notion.com icloud.com wetransfer.com we.tl".split()
+)
+NOMBRE_SECRETO = re.compile(r"sig|token|key|auth|secret|pass|pwd|credential|session|ticket|jwt|code|invite|share|hmac|otp", re.I)
+# Largo y con letras y cifras: es más probable un testigo que una palabra.
+VALOR_OPACO = re.compile(r"(?=[^0-9]*[0-9])(?=[^A-Za-z]*[A-Za-z])[A-Za-z0-9+/=._~-]{24,}")
+
+
+def es_red_publica(host):
+    """Si todas las direcciones de `host` son de internet. Lo que no se resuelve no se sabe."""
+    try:
+        halladas = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+        direcciones = [ipaddress.ip_address(hallada[4][0].split("%")[0]) for hallada in halladas]
+    except (OSError, ValueError):
+        return False
+    direcciones = [getattr(ip, "ipv4_mapped", None) or ip for ip in direcciones]
+    return bool(direcciones) and all(ip.is_global and not ip.is_multicast for ip in direcciones)
+
+
+def motivo_de_direccion(url):
+    """Por qué esa dirección no es pública, o None. El motivo nunca la repite."""
+    try:
+        partes = urlsplit(url)
+        host = (partes.hostname or "").rstrip(".")
+    except ValueError:
+        return "la dirección no se entiende"
+    if partes.scheme != "https" or not host:
+        return "la dirección no es https"
+    if "@" in partes.netloc:
+        return "la dirección lleva usuario"
+    if any(host == nube or host.endswith(f".{nube}") for nube in NUBES):
+        return "es de una nube compartida"
+    parametros = parse_qsl(partes.query, keep_blank_values=True) + parse_qsl(partes.fragment)
+    if any(NOMBRE_SECRETO.search(nombre) or VALOR_OPACO.fullmatch(valor) for nombre, valor in parametros):
+        return "la dirección lleva firma o clave"
+    if not es_red_publica(host):
+        return "resuelve a una red no pública, o no se puede resolver"
+    return None
+
+
+def motivo_privado(saltos, textos):
+    """Por qué lo bajado por esas direcciones no puede tratarse como público, o None."""
+    if motivo := next(filter(None, map(motivo_de_direccion, saltos)), None):
+        return motivo
+    try:
+        terminos = cerebro.Terminos(tuple(cerebro.cargar_privadas()), personales=False)
+    except cerebro.Rechazo:
+        return "privadas.txt no se puede leer"
+    for texto in (*map(unquote, saltos), *textos):
+        if motivos := cerebro.privado(texto, terminos):
+            return f"la dirección o el texto {motivos[0]}"
+    return None
 
 
 # Los apartados de una página larga

@@ -322,6 +322,12 @@ def palabras(texto):
     return re.findall(r"[^\W_]+", limpio)
 
 
+def corrido(texto):
+    """El texto de una fuente como se leía en el original: sin los lugares, y con y sin sus títulos."""
+    sin_lugares = LUGAR.sub("", texto)
+    return [sin_lugares, re.sub(r"^#.*\n?", "", sin_lugares, flags=re.M)]
+
+
 def tramos(texto, largo):
     lista = palabras(texto)
     return {tuple(lista[i : i + largo]) for i in range(len(lista) - largo + 1)}

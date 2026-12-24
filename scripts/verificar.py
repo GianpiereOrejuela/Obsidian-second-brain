@@ -107,7 +107,7 @@ def documento(url):
     bajada = descarga.bajar(url)
     tipo, texto = bajada.tipo, bajada.texto
     partible = texto
-    if "html" in tipo or texto.lstrip()[:100].lower().startswith(("<!doctype html", "<html")):
+    if descarga.es_html(tipo, texto):
         texto, partible = descarga.a_texto(texto, titulos=False), descarga.a_texto(texto)
     elif not (tipo.startswith("text/") or tipo == "application/markdown"):
         raise Fallo(f"{url} no es texto ni HTML")
