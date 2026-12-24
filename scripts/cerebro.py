@@ -718,6 +718,11 @@ def exigir_sin_repetir(publica, privada, slugs=None):
         )
 
 
+def raiz_de_fuente(publica, privada, fuente):
+    """La raíz de lo que sale de una fuente, según su destino de ahora. Ante la duda, la privada."""
+    return privada if destino_de(fuente, publica.repo) == PRIVADO else publica
+
+
 def raiz_de(publica, privada, carpeta, slug):
     """La raíz donde está `carpeta/slug.md`. Si no está en ninguna, no se elige una por defecto."""
     if not re.fullmatch(SLUG, slug):

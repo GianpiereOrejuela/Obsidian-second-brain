@@ -10,6 +10,7 @@ import sys
 import unittest
 
 from base import CUERPO, PRIVADA, VIDEO, Cerebro, ficha, hoy, nota, nota_privada
+from test_destilar import borrador
 from test_pre_push import CLAVE, ConRemoto
 
 NOMBRE = "tarifa-del-proveedor"
@@ -122,9 +123,19 @@ class DoceIntentos(ConSecretos):
         self.fuga("copia 8 o más palabras")
 
     def test_10_rescatar_una_idea_de_una_fuente_que_ahora_es_privada(self):
+        carpeta = self.datos / "trabajo" / ID_PRIVADO
+        ficha_del_video = {"title": TITULO, "canal": "Canal Privado", "fecha": "2026-01-02", "url": "https://example.com/v"}
+        (carpeta / "ficha.json").write_text(json.dumps(ficha_del_video), encoding="utf-8")
+        (carpeta / "video.json").write_text(json.dumps({"duracion": 60, "origen": "audio"}), encoding="utf-8")
+        lista = self.ideas(ID_PRIVADO, borrador(minutos=["00:00"]))
+        guardado = json.loads(lista.read_text(encoding="utf-8")) | {"fecha": "2026-01-02T10:00:00+00:00"}
+        guardado["ideas"][0]["puntos"] = None
+        lista.write_text(json.dumps(guardado), encoding="utf-8")
         resultado = self.correr([sys.executable, "scripts/destilar.py", ID_PRIVADO, "--rescatar", "1"])
-        self.assertEqual(resultado.returncode, 2, resultado.stderr)
-        self.assertEqual(list((self.repo / "borradores").glob("*.md")), [])
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertEqual(list((self.repo / "borradores").rglob("*.md")), [])
+        escritos = sorted(ruta.name for ruta in (self.privada / "borradores").rglob("*.md"))
+        self.assertEqual(escritos, ["reintentar-con-espera.md", f"{ID_PRIVADO}.md"])
         # A mano, con lo que habría escrito: cita la fuente privada.
         idea = nota("Una idea contada de nuevo.\n", fuentes=[f"[[{ID_PRIVADO}|00:00]]"], aprobado=hoy(), revisar=hoy())
         self.con_archivo("conocimientos/idea-rescatada.md", idea)

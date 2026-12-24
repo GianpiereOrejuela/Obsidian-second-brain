@@ -6,8 +6,10 @@ import shlex
 import sys
 import unittest
 
+import yaml
+
 import test_destilar as destilando
-from base import nota
+from base import nota, nota_privada
 from falsos import RAIZ
 
 sys.path.insert(0, str(RAIZ / "scripts"))
@@ -18,6 +20,7 @@ DOC = "doc-manual-de-entregas-a1b2c3"
 WEB = "web-guia-de-esperas-0f9e8d"
 AUTOR = "Taller Inventado"
 TITULO = "Manual inventado de entregas"
+SELLOS = {"aprobado": datetime.date(2026, 1, 3), "revisar": datetime.date(2026, 7, 3)}
 # Como lo deja `leer.py`: los títulos en su línea y cada párrafo con su lugar delante.
 TEXTO = """# Manual inventado de entregas
 ## Horarios
@@ -323,17 +326,225 @@ class Borradores(Documento):
         self.valida("floja")
 
     def test_amplia_una_nota_publica_que_ya_cita_el_documento(self):
-        sellos = {"aprobado": datetime.date(2026, 1, 3), "revisar": datetime.date(2026, 7, 3)}
         fuentes = [f"[[{DOC}|p. 2]]"]
         (self.repo / "conocimientos").mkdir()
         publicada = self.repo / "conocimientos" / "reparto.md"
-        publicada.write_text(nota(f"Según {AUTOR}. Cuerpo que ya estaba.\n", atribuir=False, fuentes=fuentes, **sellos), "utf-8")
+        cuerpo = f"Según {AUTOR}. Cuerpo que ya estaba.\n"
+        publicada.write_text(nota(cuerpo, atribuir=False, fuentes=fuentes, **SELLOS), encoding="utf-8")
         self.guionizar(respuesta=respuesta(idea(relacion="amplia", nota="reparto", aporta="Un horario.")))
         salida = self.bien()
         self.assertIn('=== Nota publicada «reparto», que ya cita este documento ===', self.peticion())
         self.assertIn("Cuerpo que ya estaba.", self.peticion())
         self.assertIn("- reparto: Un horario.\n  lugares: § Horarios\n", salida)
         self.assertEqual(self.cabecera("reparto.md")["fuentes"], [*fuentes, f"[[{DOC}|§ Horarios]]"])
+
+
+CITA = f"[[{DOC}|p. 2]]"
+DE_UN_VIDEO = f"[[{destilando.OTRO_VIDEO}|00:10]]"
+
+
+class ConNotas(Documento):
+    """Con el repo público en git y notas publicadas en las dos raíces."""
+
+    def setUp(self):
+        super().setUp()
+        self.con_git()
+        self.privada = self.datos / "privado"
+
+    def publicar(self, slug, cuerpo, cita=DE_UN_VIDEO, en=None):
+        ruta = (en or self.repo) / "conocimientos" / f"{slug}.md"
+        ruta.parent.mkdir(exist_ok=True)
+        escribir = nota_privada if en else nota
+        ruta.write_text(escribir(f"Según {AUTOR}. {cuerpo}\n", atribuir=False, fuentes=[cita], **SELLOS), "utf-8")
+        return ruta
+
+    def publicar_en_privada(self, slug, cuerpo, cita=DE_UN_VIDEO):
+        return self.publicar(slug, cuerpo, cita, self.privada)
+
+    def borrador_privado(self, slug="reintentar-con-espera"):
+        texto = (self.privada / "borradores" / f"{slug}.md").read_text(encoding="utf-8")
+        return yaml.safe_load(texto.split("---\n")[1])
+
+    def destino(self):
+        return (self.datos / "destinos" / DOC).read_text(encoding="utf-8").strip()
+
+    def nombres_posibles(self):
+        esquema = json.loads(self.llamadas("claude")[0]["argv"][-1])
+        return esquema["properties"]["borradores"]["items"]["properties"]["nota"]["enum"]
+
+
+class FuentePrivada(ConNotas):
+    def setUp(self):
+        super().setUp()
+        self.leido(destino="privado\n")
+        self.publicar("horarios-de-reparto", "Cuerpo público que cita este documento.", CITA)
+        self.publicar("otra-cosa-publica", "Cuerpo público ajeno.")
+        self.publicar_en_privada("turno-de-tarde", "Cuerpo privado que cita este documento.", CITA)
+        self.publicar_en_privada("caja-chica", "Cuerpo privado ajeno.")
+
+    def test_recibe_los_dos_indices_y_las_notas_de_las_dos_que_la_citan(self):
+        self.bien()
+        peticion = self.peticion()
+        todas = ["caja-chica", "horarios-de-reparto", "otra-cosa-publica", "turno-de-tarde"]
+        for slug in todas:
+            self.assertIn(f"- [[{slug}]]", peticion)
+        for texto in ("Cuerpo público que cita este documento.", "Cuerpo privado que cita este documento."):
+            self.assertIn(texto, peticion)
+        self.assertNotIn("ajeno", peticion)
+        self.assertEqual(self.nombres_posibles(), ["", *todas])
+
+    def test_una_publica_no_ve_nada_privado(self):
+        self.leido()
+        self.bien()
+        enviado = self.peticion() + json.dumps(self.llamadas("claude")[0]["argv"])
+        for texto in ("caja-chica", "turno-de-tarde", "Cuerpo privado"):
+            self.assertNotIn(texto, enviado)
+        self.assertEqual(self.nombres_posibles(), ["", "horarios-de-reparto", "otra-cosa-publica"])
+        self.assertEqual(self.escritos(), [f"fuentes/{DOC}.md", "reintentar-con-espera.md"])
+        self.assertEqual(self.escritos_en_privada(), [])
+
+    def test_el_borrador_y_la_ficha_van_a_la_privada(self):
+        antes = self.foto(self.repo / "conocimientos")
+        salida = self.bien()
+        self.assertIn("Borradores nuevos en privado/borradores/:", salida)
+        self.assertEqual(self.escritos(), [])
+        self.assertEqual(self.escritos_en_privada(), [f"fuentes/{DOC}.md", "reintentar-con-espera.md"])
+        self.assertEqual(self.foto(self.repo / "conocimientos"), antes)
+        validacion = self.script("cerebro.py", "validar", "reintentar-con-espera")
+        self.assertEqual(validacion.returncode, 0, validacion.stderr)
+
+    def test_amplia_una_privada_donde_esta(self):
+        cambios = {"relacion": "amplia", "nota": "turno-de-tarde", "aporta": "Un horario."}
+        self.guionizar(respuesta=respuesta(idea(**cambios)))
+        salida = self.bien()
+        self.assertIn("Ampliaciones en privado/borradores/", salida)
+        self.assertIn("turno-de-tarde.md", self.escritos_en_privada())
+        texto = (self.privada / "borradores" / "turno-de-tarde.md").read_text(encoding="utf-8")
+        self.assertIn("## Por unir", texto)
+        self.assertEqual(self.escritos(), [])
+
+    def test_ampliar_una_publica_es_una_privada_nueva_que_la_complementa(self):
+        antes = self.foto(self.repo / "conocimientos")
+        cambios = {"relacion": "amplia", "nota": "horarios-de-reparto", "aporta": "Un horario."}
+        self.guionizar(respuesta=respuesta(idea(**cambios)))
+        salida = self.bien()
+        self.assertIn("- reintentar-con-espera: ", salida)
+        self.assertIn("complementa la nota pública «horarios-de-reparto», que no se toca", salida)
+        self.assertEqual(self.borrador_privado()["complementa"], ["[[horarios-de-reparto]]"])
+        self.assertNotIn("Por unir", (self.privada / "borradores" / "reintentar-con-espera.md").read_text("utf-8"))
+        self.assertEqual(self.foto(self.repo / "conocimientos"), antes)
+        self.assertEqual(self.escritos(), [])
+        self.assertEqual(self.listas_de()[0]["ideas"][0]["estado"], "nueva")
+        validacion = self.script("cerebro.py", "validar", "reintentar-con-espera")
+        self.assertEqual(validacion.returncode, 0, validacion.stderr)
+
+    def test_un_nombre_que_no_vale_para_una_privada_lleva_el_sufijo(self):
+        (self.repo / "apuntes.txt").write_text("la palabra clave-del-almacen ya se publicó\n", encoding="utf-8")
+        self.con_git()
+        amplia = {"relacion": "amplia", "nota": "horarios-de-reparto", "aporta": "Un horario."}
+        casos = {
+            "una sola palabra": ({"slug": "reparto"}, "reparto-privada"),
+            "el de una nota pública": ({"slug": "otra-cosa-publica"}, "otra-cosa-publica-privada"),
+            "ya en el repo público": ({"slug": "clave-del-almacen"}, "clave-del-almacen-privada"),
+            "el de la nota que amplía": ({"slug": "horarios-de-reparto", **amplia}, "horarios-de-reparto-privada"),
+        }
+        for nombre, (cambios, slug) in casos.items():
+            with self.subTest(nombre):
+                self.guionizar(respuesta=respuesta(idea(**cambios)))
+                self.assertIn(f"- {slug}: ", self.bien())
+                self.assertIn(f"{slug}.md", self.escritos_en_privada())
+
+    def test_si_ni_con_el_sufijo_vale_se_rechaza_con_su_motivo(self):
+        self.publicar_en_privada("reparto-privada", "Ya se llama así.")
+        self.guionizar(respuesta=respuesta(idea(slug="reparto")))
+        resultado = self.destilar()
+        self.assertEqual(resultado.returncode, 1, resultado.stderr)
+        self.assertIn("su nombre no vale para una nota privada, ni con «-privada»", resultado.stdout)
+        self.assertEqual(self.escritos_en_privada(), [])
+        self.assertEqual(self.escritos(), [])
+
+    def test_no_pisa_un_borrador_privado(self):
+        (self.privada / "borradores").mkdir(exist_ok=True)
+        (self.privada / "borradores" / "reintentar-con-espera.md").write_text("mío\n", encoding="utf-8")
+        salida = self.destilar().stdout
+        self.assertIn("ya existe privado/borradores/reintentar-con-espera.md y no se pisa", salida)
+
+    def test_los_motivos_que_repiten_tus_intereses_no_se_guardan_en_su_lista(self):
+        frase = "Quiero vender más pan de masa madre los domingos por la mañana en la plaza."
+        (self.datos / "intereses.md").write_text(f"{frase}\n", encoding="utf-8")
+        puntos = destilando.puntos(util=0)
+        puntos["util"]["motivo"] = f"No ayuda con esto: {frase}"
+        self.guionizar(respuesta=respuesta(idea()), puntos={"1": puntos})
+        self.assertIn(frase, self.bien())
+        self.assertNotIn(frase, json.dumps(self.listas_de(), ensure_ascii=False))
+        self.assertIn("No llegan", self.bien())
+
+
+class DatosPrivados(ConNotas):
+    """Una fuente pública que resulta traer datos privados."""
+
+    def setUp(self):
+        super().setUp()
+        self.publicar("horarios-de-reparto", "Cuerpo público que cita este documento.", CITA)
+        self.borradores.mkdir(exist_ok=True)
+        (self.borradores / "apunte-suelto.md").write_text(nota("Cita el documento.\n", fuentes=[CITA]), "utf-8")
+        # Lo que dice el destino en el momento en que se puntúa: para entonces ya se ha guardado la lista.
+        self.falso(
+            "claude",
+            "destino = base / 'datos' / 'destinos' / 'doc-manual-de-entregas-a1b2c3'\n"
+            "if 'borradores' not in json.loads(argv[-1])['properties']:\n"
+            "    (base / 'destino-al-puntuar.txt').write_text(destino.read_text(), encoding='utf-8')\n"
+            "    if (base / 'pasa-a-privado').exists():\n"
+            "        destino.write_text('privado\\n')\n" + CLAUDE,
+        )
+
+    def test_pasa_a_privado_antes_de_guardar_nada_y_lo_dice(self):
+        self.guionizar(respuesta=respuesta(idea(), datos_privados=["personas", "clientes", "personas"]))
+        salida = self.bien()
+        self.assertEqual(self.destino(), "privado")
+        self.assertEqual((self.base / "destino-al-puntuar.txt").read_text(encoding="utf-8").strip(), "privado")
+        for texto in (
+            "!!! DOCUMENTO CON DATOS PRIVADOS (personas, clientes)",
+            f"cerebro.py destino {DOC} publico",
+            "conocimientos/horarios-de-reparto.md",
+            "borradores/apunte-suelto.md",
+            "Borradores nuevos en privado/borradores/:",
+        ):
+            self.assertIn(texto, salida)
+        self.assertEqual(self.escritos(), ["apunte-suelto.md"])
+        self.assertEqual(self.escritos_en_privada(), [f"fuentes/{DOC}.md", "reintentar-con-espera.md"])
+
+    def test_si_no_lo_dice_como_se_pide_tambien(self):
+        buena = respuesta(idea())
+        casos = {
+            "sin decirlo": ({k: v for k, v in buena.items() if k != "datos_privados"}, "privado"),
+            "con un tipo inventado": ({**buena, "datos_privados": ["secretos"]}, "privado"),
+            "otro fallo de forma": ({**buena, "pide_fotogramas": []}, "publico"),
+        }
+        for nombre, (mala, destino) in casos.items():
+            with self.subTest(nombre):
+                (self.datos / "destinos" / DOC).write_text("publico\n", encoding="utf-8")
+                self.guionizar(respuesta=mala)
+                resultado = self.destilar()
+                self.assertEqual(resultado.returncode, 1, resultado.stdout)
+                self.assertEqual(self.destino(), destino)
+
+    def test_si_pasa_a_privado_mientras_tanto_manda_privado(self):
+        (self.base / "pasa-a-privado").write_text("", encoding="utf-8")
+        cambios = {"relacion": "amplia", "nota": "horarios-de-reparto", "aporta": "Un horario."}
+        self.guionizar(respuesta=respuesta(idea(**cambios)))
+        self.assertIn("Borradores nuevos en privado/borradores/:", self.bien())
+        self.assertEqual(self.escritos(), ["apunte-suelto.md"])
+        self.assertEqual(self.borrador_privado()["complementa"], ["[[horarios-de-reparto]]"])
+
+    def test_rescatar_usa_el_destino_de_ese_momento_y_sus_reglas(self):
+        self.guionizar(respuesta=respuesta(idea(slug="floja")), puntos={"1": destilando.puntos(util=0)})
+        self.assertNotIn("DATOS PRIVADOS", self.bien())
+        (self.datos / "destinos" / DOC).write_text("privado\n", encoding="utf-8")
+        resultado = self.destilar("--rescatar", "1", "--", DOC)
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertEqual(self.escritos(), ["apunte-suelto.md"])
+        self.assertEqual(self.escritos_en_privada(), ["floja-privada.md", f"fuentes/{DOC}.md"])
 
 
 class Ordenes(Documento):

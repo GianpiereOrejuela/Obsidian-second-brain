@@ -95,6 +95,17 @@ class Destilar(Maquina):
     def destilar(self, *args):
         return self.script("destilar.py", *(args or (VIDEO, "--para", OBJETIVO)))
 
+    def con_git(self):
+        """El repo público con su primer commit: los nombres de las notas privadas se buscan en él."""
+        autor = ["-c", "user.name=Persona de Prueba", "-c", "user.email=persona@example.com"]
+        for orden in (["init", "-q", "-b", "main"], ["add", "-A"], [*autor, "commit", "-q", "--allow-empty", "-m", "inicio"]):
+            resultado = self.correr(["git", *orden])
+            self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def escritos_en_privada(self):
+        carpeta = self.datos / "privado" / "borradores"
+        return sorted(str(r.relative_to(carpeta)) for r in carpeta.rglob("*") if r.is_file())
+
     def bien(self):
         resultado = self.destilar()
         self.assertEqual(resultado.returncode, 0, resultado.stdout + resultado.stderr)
@@ -1340,52 +1351,42 @@ class Fallos(Destilar):
 
 
 class FuentePrivada(Destilar):
-    """Todavía no se estudian: se niega antes de leerla, consultar o escribir, también al rescatar."""
+    """Se estudia como una pública, pero todo lo suyo va a la raíz privada."""
 
-    def cerrar(self):
-        for ruta in self.trabajo.glob("*.*"):
-            ruta.chmod(0)
-            self.addCleanup(ruta.chmod, 0o600)
-
-    def se_niega(self, *args):
-        antes = self.llamadas(), self.escritos(), self.listas()
-        resultado = self.destilar(*args)
-        self.assertEqual(resultado.returncode, 2, resultado.stdout + resultado.stderr)
-        self.assertIn("privada", resultado.stderr)
-        self.assertNotIn("Traceback", resultado.stderr)
-        self.assertEqual((self.llamadas(), self.escritos(), self.listas()), antes)
+    def setUp(self):
+        super().setUp()
+        self.con_git()
 
     def destino_del_video(self, texto="privado\n"):
         (self.datos / "destinos").mkdir(exist_ok=True)
         (self.datos / "destinos" / VIDEO).write_text(texto, encoding="utf-8")
 
-    def test_un_documento_privado_todavia_no_se_estudia(self):
-        (self.datos / "destinos").mkdir()
-        for fuente in ("doc-manual-interno-1a2b3c", "web-guia-de-reintentos-4d5e6f", "doc-a-000000"):
-            (self.datos / "trabajo" / fuente).mkdir(parents=True)
-            (self.datos / "destinos" / fuente).write_text("privado", encoding="utf-8")
-            for args in (("--para", OBJETIVO), ("--rescatar", "1")):
-                with self.subTest(fuente=fuente, args=args[0]):
-                    self.se_niega(*args, "--", fuente)
-        self.assertEqual(self.llamadas(), [])
-
-    def test_destilar_una_fuente_privada(self):
+    def test_un_video_privado_se_estudia_con_las_reglas_de_video_y_va_a_la_privada(self):
         self.destino_del_video()
-        self.cerrar()
-        self.se_niega()
-        self.assertEqual(self.llamadas(), [])
+        salida = self.bien()
+        self.assertIn("Borradores nuevos en privado/borradores/:", salida)
+        argv = self.llamadas("claude")[0]["argv"]
+        self.assertEqual(argv[argv.index("--system-prompt") + 1], destilar.REGLAS)
+        self.assertEqual(self.escritos(), [])
+        self.assertEqual(self.escritos_en_privada(), [f"fuentes/{VIDEO}.md", "reintentar-con-espera.md"])
 
     def test_rescatar_una_idea_de_una_fuente_que_ahora_es_privada(self):
         self.guionizar(respuesta=respuesta(borrador()), puntos={"1": puntos(util=0)})
         self.bien()
         self.assertEqual(self.escritos(), [])
         self.destino_del_video()
-        self.se_niega("--rescatar", "1", "--", VIDEO)
+        resultado = self.destilar("--rescatar", "1", "--", VIDEO)
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertEqual(self.escritos(), [])
+        self.assertEqual(self.escritos_en_privada(), [f"fuentes/{VIDEO}.md", "reintentar-con-espera.md"])
 
-    def test_una_fuente_que_no_es_un_video_es_privada(self):
-        carpeta = self.datos / "trabajo" / "manual-interno-2026"
-        carpeta.mkdir()
-        self.se_niega("manual-interno-2026", "--para", OBJETIVO)
+    def test_lo_que_no_es_un_video_ni_un_documento_no_se_lee(self):
+        (self.datos / "trabajo" / "manual-interno-2026").mkdir()
+        resultado = self.destilar("manual-interno-2026", "--para", OBJETIVO)
+        self.assertEqual(resultado.returncode, 1, resultado.stdout)
+        self.assertIn("eso no es el id de un video", resultado.stderr)
+        self.assertNotIn("manual", resultado.stderr)
+        self.assertEqual(self.llamadas(), [])
 
 
 if __name__ == "__main__":
