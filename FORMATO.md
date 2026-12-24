@@ -447,8 +447,8 @@ no validan mientras siga privada.
 
 **Una nota pública que nombra algo ahora privado** lleva ese nombre, y a veces lo que decía, en lo que se manda. Por eso
 `destilar.py` con una fuente pública, y `verificar.py` con un borrador público, no consultan ni gastan si algo de lo que iban a
-mandar nombra una fuente o una nota privada, esté donde esté: en `fuentes`, en un `[[enlace]]`, suelto en una frase, dentro de una
-dirección o entre comillas de código. `destilar.py` manda el índice de todas las notas públicas; `verificar.py`, el propio borrador
+mandar nombra una fuente o una nota privada, esté donde esté: en su nombre, en `fuentes`, en un `[[enlace]]`, suelto en una frase, dentro
+de una dirección o entre comillas de código. `destilar.py` manda el índice de todas las notas públicas; `verificar.py`, el propio borrador
 y las notas y borradores públicos del mismo tema. Salen con 2, nombran esas notas, sin decir qué es lo privado, y dicen las salidas:
 
 - Un borrador: corregirlo o borrarlo.
