@@ -68,7 +68,7 @@ el texto se pareció un 94 % a sus subtítulos.
 El formato de una nota está en [FORMATO.md](FORMATO.md). También puedes escribir un borrador a mano en `borradores/<slug>.md`,
 revisarlo con `uv run scripts/cerebro.py validar <slug>`, leerlo con `uv run scripts/cerebro.py mostrar <slug>` y publicarlo con
 la huella que enseña: `uv run scripts/cerebro.py aprobar <slug> --huella <huella>`. La nota necesita la transcripción del video
-que cita.
+que cita o, si cita un documento o una página, su texto leído.
 
 ## Leer documentos y páginas web
 
@@ -77,8 +77,11 @@ uv run scripts/leer.py <archivo o https://…>
 ```
 
 Deja el texto de un PDF, un Word (`.docx`), un Markdown, un texto o una página web en tu carpeta de datos, con la página o el
-apartado delante de cada párrafo para poder citarlo. No lo imprime. **De momento solo lee: estudiar esas fuentes y citarlas en una
-nota todavía no está.** No hay OCR, así que un PDF escaneado no se lee.
+apartado delante de cada párrafo para poder citarlo. No lo imprime. No hay OCR, así que un PDF escaneado no se lee.
+
+Una nota escrita a mano ya puede [citar esas fuentes](FORMATO.md#citar-un-documento-o-una-página): con la página, el apartado o el
+párrafo, y `cerebro.py` rechaza un lugar que no esté en el texto. **Proponer notas desde un documento y comprobarlas con el modelo
+todavía no está**: esas notas se publican leídas, con la huella que enseña `mostrar`.
 
 Cada lectura dice si lo que salga de ella podrá ser público y por qué. Un archivo de tu equipo es privado siempre; una página solo
 es pública si su dirección es de un servidor público, sin usuario, firma ni clave, y su texto no trae nada de `privadas.txt` ni
@@ -161,7 +164,8 @@ Enlaza las skills del repo en `~/.claude/skills/` (o en `$CLAUDE_CONFIG_DIR/skil
 
 - `/aprender`, que guarda las notas en este repo.
 - `conocimientos`, que busca en el índice las notas que aplican a tu tarea. Para una tarea abre como máximo tres, más las que
-  estas requieren. Descarta las que no convienen, avisa de las vencidas o sin contrastar y cita cada una con su minuto. Solo
+  estas requieren. Descarta las que no convienen, avisa de las vencidas o sin contrastar y cita cada una con su minuto, página o
+  sección. Solo
   lee y nunca usa borradores. Está descrita para que Claude la use al diseñar automatizaciones, agentes o contenido. También
   puedes preguntar: «¿qué sabes de reintentos?». Si pones delante un área, un tipo o un tema («solo programación: …»), usa
   solo esas notas.
@@ -194,7 +198,7 @@ Las notas borradas siguen en el historial de git. Si el repo no trae ninguna, gi
 1. En [Obsidian](https://obsidian.md), elige «Abrir carpeta como bóveda» y la carpeta del repo.
 2. Abre [conocimientos.base](conocimientos.base): tablas con las notas por área y por tipo, las que toca revisar en 30 días y
    los borradores. Necesita una versión de Obsidian con «Bases».
-3. La vista de gráfico enseña cómo se relacionan las notas y de qué video sale cada una.
+3. La vista de gráfico enseña cómo se relacionan las notas y de qué video, documento o página sale cada una.
 
 Hay un plugin opcional que ayuda a Claude a escribir Markdown y bases de Obsidian. Se instala con
 `claude plugin install obsidian@obsidian-skills --scope project`. Todo funciona sin él.

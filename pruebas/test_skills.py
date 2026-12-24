@@ -331,6 +331,13 @@ class Conocimientos(Skill):
         pasos = en_una_linea(self.partes["Pasos"])
         self.assertDice(pasos, "título", "`[[slug]]`", "minuto", "extracto", "no la carpeta")
 
+    def test_cita_un_documento_por_su_pagina_o_su_seccion(self):
+        self.assertDice(self.paso(7), "minuto", "página o la sección")
+        self.assertDice(self.paso(6), "`autor`", "`title`")
+        self.assertIn("De qué video, documento o página salió", self.partes["Herramientas"])
+        cita = (SKILLS / self.nombre / "assets" / "cita.md").read_text(encoding="utf-8")
+        self.assertDice(cita, "minuto <MM:SS>, p. <número>, § <sección> o párr. <número>")
+
     def test_lee_tambien_las_privadas_y_dice_cuales_lo_son(self):
         pasos = en_una_linea(self.partes["Pasos"])
         self.assertDice(pasos, "<carpeta de datos>/privado/INDICE.md", "`APRENDER_DIR`", "`~/.local/share/aprender`")
