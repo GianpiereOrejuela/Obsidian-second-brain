@@ -130,9 +130,8 @@ De un documento o una página se decide igual.
 - **Cómo llega el texto.** Va dentro de la petición, sin herramientas y en una carpeta vacía que se borra, entre las líneas
   `=== Empieza el texto del documento ===` y `=== Termina el texto del documento ===`. Toda línea de `texto.md` empieza por
   `[lugar] ` o por `#`, así que el documento no puede imitarlas. Sin fotogramas.
-- **Cuánto cabe.** Hasta 120.000 caracteres. Con más, sale con 2 antes de consultar y dice cuántos tiene y cuál es el tope:
-  estudiar por partes los documentos largos todavía no está. Sin una lectura terminada, sale con 1 y pide ejecutar `leer.py`, sin
-  repetir el nombre del archivo.
+- **Cuánto cabe.** Hasta 120.000 caracteres va entero. Con más, se estudian [las partes que sirven](#documentos-largos). Sin una
+  lectura terminada, sale con 1 y pide ejecutar `leer.py`, sin repetir el nombre del archivo.
 - **Las reglas** de las dos consultas salen por código de las de video: «video» pasa a «documento», «minuto» a «lugar», y se
   cambian las frases de la transcripción, los fotogramas y el formato del minuto. Lo de un video no cambia.
 - **La respuesta** trae `lugares` en vez de `minutos`, no pide fotogramas y añade `datos_privados`, una lista cerrada de
@@ -144,6 +143,44 @@ De un documento o una página se decide igual.
 - **Órdenes para una IA.** Se dice cuántas vio, sin repetirlas: el texto de un documento no se imprime.
 - **La ficha** del borrador sale de `trabajo/<id>/ficha.json`, con los campos de
   [su clase](#ficha-de-un-documento-o-de-una-página). El gasto y las [ideas](#datos-locales) se apuntan con su id.
+
+### Documentos largos
+
+Uno de más de 120.000 caracteres no se lee entero: una consulta barata elige las partes que sirven al objetivo, el código toma
+las que caben y solo entonces se hace la consulta que propone, con esas partes. Lo que cabe entero, y los videos, no cambian.
+
+- **Las partes.** Las mismas en que `verificar.py` corta una [página larga](#cómo-se-comprueba-un-borrador): por títulos y líneas
+  enteras, de hasta 3.000 caracteres, salvo una sola línea más larga. Van numeradas desde 1 y juntas dan el texto entero. El
+  mismo `texto.md` da siempre los mismos números.
+- **Su índice**, `trabajo/<id>/partes.md`: una línea por parte, `[n] <todos sus títulos, separados por « > »> — <primer lugar> →
+  <último lugar> — <cómo empieza, hasta 120 caracteres>`. Se escribe antes de consultar, también si luego algo falla. Es para ti:
+  es texto del documento, así que no se imprime ni lo abre la skill.
+- **Antes de elegir** se comprueba todo lo que no gasta (el objetivo, el catálogo, lo privado nombrado en notas públicas) y que
+  en el tope de gasto quepa **el total**: elegir, estudiar 120.000 caracteres y puntuar. Si no cabe, sale con 4 sin gastar. Sale
+  con 2, sin gastar, si ninguna parte cabe en 120.000 caracteres o si el índice pasa de 200.000; en este caso, con `--partes` sí
+  se puede.
+- **Elegir.** Una consulta aparte, sin herramientas y en una carpeta vacía, recibe solo el objetivo, el índice y los primeros
+  6.000 caracteres cortados en línea entera, los dos entre las líneas que delimitan el documento. No recibe notas, el catálogo ni
+  tus intereses. Responde `{"partes": [enteros]}`, del que más sirve al que menos. Los números que no existen o se repiten se
+  ignoran. Con otra forma, o si no elige ninguno o ninguno cabe, sale con 1, no escribe nada y dice las salidas: otro objetivo o
+  `--partes`.
+- **Cuánto se toma.** En el orden en que se eligieron, mientras quepan en 120.000 caracteres contando títulos y marcas. La que no
+  cabe se salta y se sigue con la siguiente. Se mandan en el orden del documento.
+- **Lo que se dice**, sin una palabra del documento y antes de la consulta grande: cuántas partes tiene, cuáles se leen, sus
+  páginas si es un PDF, cuáles se eligieron y no cupieron, dónde está `partes.md` y el gasto previsto.
+- **Lo que recibe quien propone**: las partes elegidas, con `[…]` donde falta algo y, delante de una suelta, los títulos que le
+  faltan, en una línea que empieza por `#`: toda línea del texto sigue empezando por `[` o `#`. La petición dice que son partes de
+  un documento más largo y que no dé por ausente lo que no está en ellas.
+- **Lugares.** Uno que está en el documento pero no en lo que se mandó rechaza la idea: no lo ha leído. La lista de ideas guarda
+  `partes` y `--rescatar` mira los lugares contra esas mismas partes.
+
+**`--partes`** estudia las que digas, sin elegir: números y rangos, como `4`, `4,7` o `4,7-9`, los de `partes.md`. Sale con 2 y sin
+gastar si está mal escrito, si un número no existe, con un rango al revés, si suman más de 120.000 caracteres (dice cuántos), con
+un video o un documento que cabe entero (no hace falta) y junto a `--rescatar`. Una sola línea de más de 120.000 caracteres no
+cabe nunca.
+
+**Un límite:** `verificar.py` manda enteros los párrafos del lugar citado. Un `§ Título` con un capítulo muy largo debajo gasta
+más al comprobar la nota, o no cabe.
 
 ## Índice y temas
 
@@ -583,6 +620,7 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
   `[H:MM:SS] texto`, con títulos de capítulo `### …` entre medias. **Sin la transcripción de un video citado, la nota no se aprueba.**
 - `trabajo/<id>/texto.md`, `ficha.json` y `documento.json`: lo que deja [`leer.py`](#leer-un-documento-o-una-página). **Sin el
   texto de un documento citado, la nota no se aprueba.**
+- `trabajo/<id>/partes.md`: el índice por partes de un [documento largo](#documentos-largos). Lo escribe `destilar.py`.
 - `destinos/<id>`: opcional, `publico` o `privado` ([el destino de una fuente](#el-destino-de-una-fuente)).
 - `verificaciones/<slug>.json`: lo que dejó `verificar.py`: huella SHA-256 del borrador, `borrador` (su ruta real), fecha, URL de
   los documentos, recuento, número de avisos, si había órdenes para una IA y `apartados`: `{URL: [leídos, total]}`, solo de las
@@ -590,9 +628,10 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
 - `intereses.md`: opcional, en qué trabajas y qué te interesa. Sin nombres de clientes ni datos de una empresa.
 - `ideas/<id>/<fecha y hora>.json`: **todas** las ideas de un video, documento o página, cada una con su número, estado (`nueva`, `amplia`,
   `no-llega`, `repetida` o `rechazada`), motivo, puntos con sus motivos y total sobre 8 (vacíos si no se puntuó) y la idea tal
-  como llegó. Un archivo por cada vez que se destila y hay ideas. Se escribe antes de puntuar: si se corta ahí, quedan con el
-  estado `sin-puntuar`, sin borrador, y se pueden rescatar. Si la respuesta de quien propone no tiene la forma pedida, no se
-  escribe ningún borrador y se guarda aquí entera, con el estado `respuesta-rechazada` y su motivo.
+  como llegó; de un documento largo, además, `partes`: las que se leyeron. Un archivo por cada vez que se destila y hay ideas. Se
+  escribe antes de puntuar: si se corta ahí, quedan con el estado `sin-puntuar`, sin borrador, y se pueden rescatar. Si la
+  respuesta de quien propone no tiene la forma pedida, no se escribe ningún borrador y se guarda aquí entera, con el estado
+  `respuesta-rechazada` y su motivo.
 - `gastos/<id>.jsonl`: una línea por consulta a un modelo: fecha con zona, orden, tokens, si son medidos o previstos y, si
   viene, el coste en USD. Nada del contenido. Suman para el tope de esa fuente; si no se puede leer, no se consulta.
 
@@ -604,6 +643,7 @@ Las órdenes sobre notas son las mismas para las [privadas](#notas-privadas), y 
 uv run scripts/leer.py <archivo o https://…>          # deja el texto con sus lugares en trabajo/<id>/; no lo imprime
 uv run scripts/cerebro.py destino <id> [publico|privado]   # dice o cambia adónde pueden ir las notas de esa fuente
 uv run scripts/destilar.py --para '<objetivo>' -- <id>   # borradores de un video, un documento o una página ya leídos
+uv run scripts/destilar.py --para '<objetivo>' --partes 4,7-9 -- <id>   # de un documento largo, las partes que digas
 uv run scripts/destilar.py --rescatar N -- <id>       # borrador con la idea N de la última lista de esa fuente; no gasta
 uv run scripts/cerebro.py validar <slug>              # revisa un borrador
 uv run scripts/cerebro.py validar                     # revisa todo lo publicado y el índice
