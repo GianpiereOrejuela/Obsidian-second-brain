@@ -470,7 +470,10 @@ class Visible(descarga.Texto):
         if self.en_titulo_de_pagina:
             self.titulo += data
         elif not self.dentro:
-            super().handle_data(data.replace("\x01", "").replace("\x02", ""))
+            data = data.replace("\x01", "").replace("\x02", "")
+            # Como en el navegador: fuera de `<pre>`, un salto del código es un espacio. Aquí y no en `Texto`, del que
+            # salen las peticiones de documentación ya medidas.
+            super().handle_data(data if self.en_pre else data.replace("\n", " "))
 
 
 def de_html(pagina):
