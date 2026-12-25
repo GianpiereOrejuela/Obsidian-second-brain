@@ -8,3 +8,4 @@ url: https://github.com/microsoft/ai-agents-for-beginners/blob/main/10-ai-agents
 ## Notas
 
 - [[describir-bien-las-herramientas]]
+- [[trazas-y-spans-de-un-agente]]

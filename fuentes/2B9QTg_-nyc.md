@@ -13,3 +13,4 @@ url: https://www.youtube.com/watch?v=2B9QTg_-nyc
 - [[inyeccion-de-dependencias]]
 - [[patron-adapter]]
 - [[repartir-trabajo-entre-subagentes]]
+- [[trazas-y-spans-de-un-agente]]
