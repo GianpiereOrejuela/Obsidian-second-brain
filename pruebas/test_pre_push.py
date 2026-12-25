@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 from base import PRIVADA, RAIZ, Cerebro, hoy, nota
 
@@ -186,9 +187,40 @@ class AnteLaDudaBloquea(ConRemoto):
 
 
 class EsteRepo(Cerebro):
+    """Sobre el repo real, con una carpeta de datos vacía. Pasa igual con sus notas subidas o sin subir."""
+
     def setUp(self):
         super().setUp()
         self.privadas("palabra-que-no-" + "existe-en-el-repo")
+        self.dar_por_publicas_sus_paginas(RAIZ)
+
+    def dar_por_publicas_sus_paginas(self, repo):
+        """El destino público de cada `web-…` que el repo tiene o tuvo: sin él, lo que no se ha subido sería privado.
+
+        De un `doc-…`, que sale de un archivo, nunca.
+        """
+        orden = ["git", "log", "--full-history", "--format=", "--name-only", "HEAD", "--", "fuentes/web-*.md"]
+        historia = subprocess.run(orden, cwd=repo, capture_output=True, text=True, check=True).stdout.split()
+        for ruta in [*map(Path, historia), *(repo / "fuentes").glob("web-*.md")]:
+            self.destino(ruta.stem, "publico\n")
+
+    def test_una_nota_de_un_archivo_se_sigue_rechazando(self):
+        casos = {
+            "apunte-de-pagina": ("web-guia-inventada-0f9e8d", "url: https://example.com/guia"),
+            "apunte-de-archivo": ("doc-manual-inventado-a1b2c3", "archivo: manual.pdf"),
+        }
+        for slug, (fuente, origen) in casos.items():
+            self.escribir(f"fuentes/{fuente}.md", f"---\ntitle: Guía inventada\nconsultado: 2026-01-03\n{origen}\n---\n")
+            campos = {"fuentes": [f"[[{fuente}|§ Uso]]"], "contrastado": "https://docs.example.com/uso"}
+            self.escribir(f"conocimientos/{slug}.md", nota(aprobado=hoy(), revisar=hoy(), **campos))
+        self.confirmar("dos apuntes")
+        self.dar_por_publicas_sus_paginas(self.repo)
+        cabeza = self.git("rev-parse", "HEAD").strip()
+        entrada = f"HEAD {cabeza} refs/heads/prueba {'0' * 40}\n"
+        resultado = self.correr([sys.executable, "scripts/cerebro.py", "pre-push", "sin-remoto", "url"], entrada=entrada)
+        self.assertNotEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertIn("conocimientos/apunte-de-archivo.md: cita una fuente privada", resultado.stderr)
+        self.assertNotIn("apunte-de-pagina", resultado.stderr)
 
     def test_lo_publicado_es_valido_y_el_indice_esta_al_dia(self):
         resultado = self.correr([sys.executable, "scripts/cerebro.py", "validar"], cwd=RAIZ)

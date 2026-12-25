@@ -442,6 +442,75 @@ class Juicio(Verificar):
         self.assertTrue(self.registro()["instrucciones_a_ia"])
 
 
+CITA_VIDEO = "volver a intentar la misma llamada"
+# Las tres líneas que `BUENAS` apoya en la documentación, apoyadas solo en el video.
+SIN_DOCUMENTACION = cambiando(entrada(1), entrada(7, "video", CITA_VIDEO, "video"), entrada(8, "video", CITA_VIDEO, "video"))
+OTRO_ASUNTO = "# Limits\n\n" + "This page talks about something else and never mentions the matter at hand. " * 6
+
+
+class Contraste(Verificar):
+    """La página de `contrastado` tiene que respaldar alguna línea."""
+
+    def apoyadas_en(self, fuente):
+        return [{**buena, "fuente": fuente} if buena["veredicto"] == "documentacion" else buena for buena in BUENAS]
+
+    def sin_apoyo(self, *args, avisos=1):
+        salida = self.sale(1, "reintentos", *args).stdout
+        self.assertIn(f"Avisos: {avisos}", salida)
+        self.assertIn("(contraste_sin_apoyo)", salida)
+        self.assertEqual(self.registro()["avisos"], avisos)
+        # `recuento` es de líneas: el aviso de la nota entera no está en él.
+        self.assertEqual(sum(self.registro()["recuento"].values()), 9)
+        self.assertNotIn("contraste_sin_apoyo", self.registro()["recuento"])
+        return salida
+
+    def test_sin_ninguna_linea_apoyada_avisa_tras_los_de_lineas_y_dice_que_hacer(self):
+        lineas = [entrada(3, "sin_respaldo") if linea["n"] == 3 else linea for linea in SIN_DOCUMENTACION]
+        self.responde(lineas)
+        salida = self.sin_apoyo(avisos=2)
+        self.assertLess(salida.index("línea 3 (sin_respaldo)"), salida.index("(contraste_sin_apoyo)"))
+        aviso = salida[salida.index("(contraste_sin_apoyo)") :]
+        for texto in ("«contrastado»", "solo-fuente"):
+            self.assertIn(texto, aviso)
+        self.assertNotIn("--entera", aviso)
+        for de_la_fuente in (CITA_VIDEO, "exponential backoff"):
+            self.assertNotIn(de_la_fuente, salida)
+
+    def test_una_cita_que_solo_esta_en_otra_pagina_no_cuenta(self):
+        self.paginas({DOC: ("text/markdown", OTRO_ASUNTO), OTRO_DOC: ("text/markdown", TEXTO_DOC)})
+        self.responde(self.apoyadas_en(OTRO_DOC))
+        self.sin_apoyo("--doc", OTRO_DOC)
+        self.assertEqual(self.registro()["recuento"]["documentacion"], 3)
+
+    def test_cuenta_la_cita_de_la_pagina_de_contrastado_aunque_el_revisor_nombre_otra_cosa(self):
+        casos = {
+            "un apartado, con la cita solo en ella": ("Retries", OTRO_ASUNTO),
+            "otra página que también la trae": (OTRO_DOC, TEXTO_DOC),
+        }
+        for nombre, (fuente, otra) in casos.items():
+            with self.subTest(nombre):
+                self.paginas({DOC: ("text/markdown", TEXTO_DOC), OTRO_DOC: ("text/markdown", otra)})
+                self.responde(self.apoyadas_en(fuente))
+                salida = self.sale(0, "reintentos", "--doc", OTRO_DOC).stdout
+                self.assertNotIn("contraste_sin_apoyo", salida)
+
+    def test_una_nota_solo_fuente_no_lo_recibe(self):
+        self.borrador(texto=nota(CUERPO_LARGO))
+        self.responde(SIN_DOCUMENTACION)
+        for args in ((), ("--doc", DOC)):
+            with self.subTest(args):
+                self.assertNotIn("contraste_sin_apoyo", self.sale(0, "reintentos", *args).stdout)
+
+    def test_aprobar_verificada_se_niega(self):
+        self.responde(SIN_DOCUMENTACION)
+        self.sin_apoyo()
+        antes = self.estado()
+        resultado = self.cerebro("aprobar", "reintentos", "--verificada")
+        self.assertEqual(resultado.returncode, 1, resultado.stdout + resultado.stderr)
+        self.assertIn("la verificación dejó avisos (1)", resultado.stderr)
+        self.assertEqual(self.estado(), antes)
+
+
 class Documentos(Verificar):
     def test_solo_fuente_sin_doc_se_comprueba_contra_el_video_y_la_ficha_sin_bajar_nada(self):
         self.borrador(texto=nota(CUERPO_LARGO))
@@ -802,6 +871,22 @@ class GastoDeDos(Largas):
         despues, largo = previsto_despues(100)  # 9 líneas por 3 son 27 trozos de unos 1.000
         self.assertGreater(despues, 27_000 / 2.5)
         self.assertLess(despues, 34_000 / 2.5 + 4_000)
+
+
+class ContrasteRecortado(Largas):
+    def aviso(self, *args):
+        self.responde(SIN_DOCUMENTACION)
+        salida = self.sale(1, "reintentos", *args).stdout
+        return salida[salida.index("(contraste_sin_apoyo)") :]
+
+    def test_si_la_pagina_de_contrastado_salio_recortada_propone_entera(self):
+        self.assertIn("--entera", self.aviso())
+        self.assertNotIn("--entera", self.aviso("--entera"))
+
+    def test_si_la_recortada_es_otra_no_la_propone(self):
+        self.paginas({DOC: ("text/markdown", TEXTO_DOC), OTRO_DOC: ("text/markdown", LARGA)})
+        self.assertNotIn("--entera", self.aviso("--doc", OTRO_DOC))
+        self.assertEqual(list(self.registro()["apartados"]), [OTRO_DOC])
 
 
 class Entera(Largas):

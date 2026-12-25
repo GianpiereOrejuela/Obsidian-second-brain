@@ -212,6 +212,11 @@ class Aprender(Skill):
             self.assertIn(texto, paso)
         self.assertNotIn("documentación", paso)
 
+    def test_la_nota_no_se_resume_ni_se_publica_sin_el_si(self):
+        """Protegen el consentimiento de la persona: no se quitan para hacer sitio a otra cosa."""
+        self.assertIn("copia en tu respuesta **toda** su salida, sin resumirla, y di por qué:", self.paso(8))
+        self.assertIn("sin el sí, el borrador se queda donde está", en_una_linea(self.partes["No puede"]))
+
     def test_sin_documentacion_atribuye_y_publica_sin_preguntar(self):
         for texto in (
             "no hay página oficial ni otra fuente independiente",
@@ -296,6 +301,12 @@ class Conocimientos(Skill):
             "contenido",
             "marketing",
             "qué sabe de un tema",
+            "ventas",
+            "anuncios",
+            "código",
+            "imagen o video",
+            "no sabes lo que dicen",
+            "aunque ya sepas la respuesta",
         )
 
     def test_encuentra_la_raiz_del_repo_abierta_desde_otro_proyecto(self):

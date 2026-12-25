@@ -286,7 +286,7 @@ Va en el mismo sitio y sigue las mismas reglas que la de un video, con otros cam
 | Campo | Valor |
 |---|---|
 | `title` | texto en una línea |
-| `autor` | opcional: quién lo firma, o el sitio |
+| `autor` | opcional: quién lo firma, o el sitio; en un repo de GitHub, [su dueño o nada](#leer-un-documento-o-una-página) |
 | `fecha` | opcional: la del documento |
 | `consultado` | fecha en que se leyó |
 | `url` | solo `web-…`: su dirección `https://` |
@@ -429,6 +429,12 @@ descomprimido y sin declaraciones `DTD`, así que sin entidades externas. Una p�
 - `documento.json`, el último: `tipo`, `paginas` o `apartados`, `caracteres`, `huella` del original, el destino decidido con su
   motivo y `terminado`. Sin él, la lectura no terminó.
 
+**El autor de un repo de GitHub.** Ahí el sitio no es quien escribe. Vale para una página HTML de `github.com` (la dirección
+final) sin `<meta name="author">` cuyo título trae `dueño/repo`, los dos primeros tramos de su ruta (sin distinguir
+mayúsculas). En la portada del repo y en `blob`, `tree`, `wiki` y `releases`, `autor` es el dueño, escrito como en el título.
+En las demás (`issues`, `pull`, `discussions`…) escribió otra persona: la ficha va sin `autor`, y «según» nombra el `title`.
+Las otras páginas, de GitHub o de fuera, siguen como arriba.
+
 ## Cómo se aprueba
 
 Hay dos formas, y se pide exactamente una:
@@ -441,6 +447,11 @@ Hay dos formas, y se pide exactamente una:
   igual con `--verificada`. **Ser fiel a la fuente no es ser verdad**: esa comprobación dice que la nota cuenta lo que dice la
   fuente, no que sea cierto. Por eso la nota lo atribuye, el índice la marca y el commit lo dice. Si la comprobación usó documentos, no
   vale: la URL que respalde la nota va en `contrastado` con su `respaldo`; si ninguna la respalda, se repite sin `--doc`.
+  Con una URL en `contrastado`, alguna línea tiene que quedar en `documentacion` con una cita que esté en lo enviado **de esa
+  página**: cuenta dónde está la cita, no la página que nombre el revisor, y lo que solo está en otra de `--doc` no sirve. Si
+  ninguna, es un aviso de la nota entera, `contraste_sin_apoyo`: suma uno a los avisos, así que `--verificada` se niega, y no
+  entra en el `recuento`, que es de líneas. Se arregla poniendo en `contrastado` la página que sí la respalda o dejando la nota
+  en `solo-fuente`; si esa página salió [recortada](#cómo-se-comprueba-un-borrador), y solo entonces, cabe probar antes `--entera`.
 - **Leída** (`--huella`), tras ver lo que enseña `mostrar`. Es la que toca si la nota contradice otra, quedan avisos tras tres
   vueltas de corregirla, el video trae órdenes para una IA, pierde algo de la nota que reemplaza o la persona pidió leerlas
   antes.
@@ -642,8 +653,8 @@ Viven fuera del repo, en `~/.local/share/aprender/` (la variable `APRENDER_DIR` 
 - `trabajo/<id>/partes.md`: el índice por partes de un [documento largo](#documentos-largos). Lo escribe `destilar.py`.
 - `destinos/<id>`: opcional, `publico` o `privado` ([el destino de una fuente](#el-destino-de-una-fuente)).
 - `verificaciones/<slug>.json`: lo que dejó `verificar.py`: huella SHA-256 del borrador, `borrador` (su ruta real), fecha, URL de
-  los documentos, recuento, número de avisos, si había órdenes para una IA y `apartados`: `{URL: [leídos, total]}`, solo de las
-  páginas recortadas; sin ninguna, `{}`.
+  los documentos, recuento (de líneas), número de avisos (los de líneas y el de la [nota entera](#cómo-se-aprueba)), si había
+  órdenes para una IA y `apartados`: `{URL: [leídos, total]}`, solo de las páginas recortadas; sin ninguna, `{}`.
 - `intereses.md`: opcional, en qué trabajas y qué te interesa. Sin nombres de clientes ni datos de una empresa.
 - `ideas/<id>/<fecha y hora>.json`: **todas** las ideas de un video, documento o página, cada una con su número, estado (`nueva`, `amplia`,
   `no-llega`, `repetida` o `rechazada`), motivo, puntos con sus motivos y total sobre 8 (vacíos si no se puntuó) y la idea tal

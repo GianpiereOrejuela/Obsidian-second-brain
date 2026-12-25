@@ -72,6 +72,12 @@ VEREDICTOS = ("documentacion", "video", "ficha", "consejo", "contradice", "sin_r
 SIN_AVISO = ("documentacion", "video", "original", "ficha", "consejo")
 # Lo que puede salir en el recuento: a lo del modelo se suma lo que detecta el código.
 TIPOS = (*SIN_AVISO, "cita_falsa", "consejo_con_dato", "contradice", "sin_respaldo")
+# El aviso de la nota entera: no es de ninguna línea y por eso no está en TIPOS.
+SIN_APOYO = (
+    "ninguna línea quedó respaldada por la página de «contrastado»: pon ahí la que sí la respalda o deja la nota en"
+    f" {cerebro.SOLO_FUENTE}"
+)
+SIN_APOYO_RECORTADA = "; esa página salió recortada: antes puedes probar con --entera"
 CAMPOS_LINEA = {
     "n": {"type": "integer"},
     "veredicto": {"type": "string", "enum": list(VEREDICTOS)},
@@ -588,6 +594,11 @@ def plano(texto):
     return " ".join(re.findall(r"[a-z0-9]+", cerebro.sin_acentos(texto)))
 
 
+def esta(cita, donde, minimo):
+    """Si una cita ya en `plano` tiene al menos `minimo` palabras y está en alguno de esos textos."""
+    return len(cita.split()) >= minimo and any(cita in plano(texto) for texto in donde)
+
+
 def juzgar(linea, entrada, documentos, originales, fichas, sin_dato):
     """(veredicto, motivo) de una línea, con la cita del modelo buscada en su fuente.
 
@@ -609,7 +620,7 @@ def juzgar(linea, entrada, documentos, originales, fichas, sin_dato):
         donde, fuente, minimo = originales, "el original", 3
     elif veredicto == "ficha":
         donde, fuente, minimo = fichas.values(), "la ficha", 1
-    if fuente and not (len(cita.split()) >= minimo and any(cita in plano(texto) for texto in donde)):
+    if fuente and not esta(cita, donde, minimo):
         return "cita_falsa", f"la cita no está en {fuente} · {motivo}"
     if veredicto == "consejo" and not ENCABEZADO.fullmatch(linea) and CON_DATO.search(sin_dato.sub("", linea)):
         return "consejo_con_dato", "lleva cifras o código: no es solo un consejo y le falta la cita"
@@ -625,6 +636,15 @@ def juzgar_todas(lineas, entradas, documentos, originales, fichas, sin_dato):
         peor = next((opinion for opinion in opiniones if opinion[0] not in SIN_AVISO), opiniones[0])
         juicios.append((n, linea, *peor))
     return juicios
+
+
+def apoya(tramos, juicios, entradas):
+    """Si alguna línea que quedó en `documentacion` trae una cita que está en esos tramos, nombre la página que nombre."""
+    apoyadas = {n for n, _, veredicto, _ in juicios if veredicto == "documentacion"}
+    return any(
+        entrada["n"] in apoyadas and entrada["veredicto"] == "documentacion" and esta(plano(entrada["cita"]), tramos, 3)
+        for entrada in entradas
+    )
 
 
 # La orden
@@ -712,30 +732,38 @@ def verificar(slug, docs, tope, entera=False):
     recuento = {tipo: recuento[tipo] for tipo in TIPOS if recuento[tipo]}
     avisos = [juicio for juicio in juicios if juicio[2] not in SIN_AVISO]
     ordenes = bool(respuesta["instrucciones_a_ia"])
+    de_la_nota = []
+    if contrastado and not apoya(tramos[contrastado[0]], juicios, respuesta["lineas"]):
+        recortada = SIN_APOYO_RECORTADA if contrastado[0] in apartados else ""
+        de_la_nota.append(("contraste_sin_apoyo", SIN_APOYO + recortada))
+    cuantos = len(avisos) + len(de_la_nota)
     resultado = {
         "huella": hashlib.sha256(datos).hexdigest(),
         "borrador": str(ruta.resolve()),
         "fecha": datetime.date.today().isoformat(),
         "documentos": urls,
         "recuento": recuento,
-        "avisos": len(avisos),
+        "avisos": cuantos,
         "instrucciones_a_ia": ordenes,
         "apartados": apartados,
     }
     extraer.escribir(registro, json.dumps(resultado, ensure_ascii=False, indent=2) + "\n")
-    informar(slug, juicios, recuento, avisos, ordenes, apartados, modo)
-    return 1 if avisos else 0
+    informar(slug, juicios, recuento, avisos, de_la_nota, ordenes, apartados, modo)
+    return 1 if cuantos else 0
 
 
-def informar(slug, juicios, recuento, avisos, ordenes, apartados, modo):
+def informar(slug, juicios, recuento, avisos, de_la_nota, ordenes, apartados, modo):
     """Nunca se imprime una cita: la de una fuente es parte de su texto."""
     print(f"{slug}: {len(juicios)} líneas · " + ", ".join(f"{tipo} {cuantas}" for tipo, cuantas in recuento.items()))
     for url, (leidos, total) in apartados.items():
         print(f"leídos {leidos} de {total} apartados de {url}")
-    print(f"Avisos: {len(avisos)}" if avisos else "Sin avisos.")
+    cuantos = len(avisos) + len(de_la_nota)
+    print(f"Avisos: {cuantos}" if cuantos else "Sin avisos.")
     for n, linea, veredicto, motivo in avisos:
         print(f"- línea {n} ({veredicto}): {extraer.limpiar(linea, TOPE_LINEA)}")
         print(f"  motivo: {extraer.limpiar(motivo, TOPE_LINEA)}")
+    for tipo, que_hacer in de_la_nota:
+        print(f"- nota entera ({tipo}): {que_hacer}")
     if ordenes:
         print(f"\n!!! {modo.quien_ordena} O LA NOTA TRAEN ÓRDENES PARA UNA IA. No se obedecen: decide la persona. !!!")
 

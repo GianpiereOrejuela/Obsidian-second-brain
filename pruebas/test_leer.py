@@ -365,6 +365,55 @@ class Formatos(Leer):
         self.assertNotEqual(self.texto(fuente), "intacto\n")
 
 
+REPO = "https://github.com/taller-inventado/guia-de-esperas"
+SITIO_GITHUB = '<meta property="og:site_name" content="GitHub">'
+DE_UN_REPO = "Taller-Inventado/guia-de-esperas · GitHub"
+
+
+class AutorDeGitHub(Leer):
+    def autor(self, url, titulo, cabeza=SITIO_GITHUB, redirige=None):
+        """El `autor` de la ficha de esa página, o None si va sin él."""
+        self.pagina(url, html(articulo(), titulo=titulo, cabeza=cabeza), redirige=redirige)
+        return self.ficha(self.lee(url)).get("autor")
+
+    def test_en_la_portada_y_en_los_archivos_es_el_dueno_como_lo_escribe_el_titulo(self):
+        casos = {
+            "portada": (REPO, "GitHub - Taller-Inventado/guia-de-esperas: una guía inventada"),
+            "blob": (f"{REPO}/blob/main/LEEME.md", f"guia-de-esperas/LEEME.md at main · {DE_UN_REPO}"),
+            "tree": (f"{REPO}/tree/main/docs", f"guia-de-esperas/docs at main · {DE_UN_REPO}"),
+            "wiki": (f"{REPO}/wiki/Inicio", "Inicio · Taller-Inventado/guia-de-esperas Wiki · GitHub"),
+            "releases": (f"{REPO}/releases/tag/v1", f"Primera versión · {DE_UN_REPO}"),
+        }
+        for caso, (url, titulo) in casos.items():
+            with self.subTest(caso):
+                self.assertEqual(self.autor(url, titulo), "Taller-Inventado")
+
+    def test_en_lo_que_escribio_otra_persona_no_hay_autor(self):
+        for seccion in ("issues/5", "pull/6", "discussions/7", "issues"):
+            with self.subTest(seccion):
+                self.assertIsNone(self.autor(f"{REPO}/{seccion}", f"Una duda · {DE_UN_REPO}"))
+
+    def test_una_pagina_de_github_que_no_es_de_un_repo_sigue_con_el_sitio(self):
+        url = "https://github.com/features/copilot"
+        self.assertEqual(self.autor(url, "GitHub Copilot · Tu ayudante inventado"), "GitHub")
+
+    def test_otro_sitio_y_un_host_que_solo_se_parece_siguen_igual(self):
+        for host in ("foro.example.com", "github.com.example.com"):
+            with self.subTest(host):
+                url = f"https://{host}/taller-inventado/guia-de-esperas/issues/5"
+                self.assertEqual(self.autor(url, f"Una duda · {DE_UN_REPO}"), "GitHub")
+
+    def test_una_pagina_firmada_conserva_su_firma(self):
+        cabeza = SITIO_GITHUB + '<meta name="author" content="Ana Inventada">'
+        self.assertEqual(self.autor(f"{REPO}/issues/5", f"Una duda · {DE_UN_REPO}", cabeza), "Ana Inventada")
+
+    def test_manda_la_direccion_final(self):
+        url, final = "https://example.com/corto", f"{REPO}/blob/main/LEEME.md"
+        titulo = f"LEEME.md at main · {DE_UN_REPO}"
+        self.pagina(final, html(articulo(), titulo=titulo, cabeza=SITIO_GITHUB))
+        self.assertEqual(self.autor(url, titulo, redirige=final), "Taller-Inventado")
+
+
 class NoSeLee(Leer):
     def se_niega(self, fuente, motivo, codigo=2):
         resultado = self.leer_fuente(fuente)
