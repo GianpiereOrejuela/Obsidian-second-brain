@@ -9,6 +9,7 @@ url: https://www.youtube.com/watch?v=2B9QTg_-nyc
 
 - [[aprobacion-antes-de-ejecutar-herramientas]]
 - [[bucle-del-agente]]
+- [[calcular-coste-por-tokens]]
 - [[describir-bien-las-herramientas]]
 - [[inyeccion-de-dependencias]]
 - [[patron-adapter]]

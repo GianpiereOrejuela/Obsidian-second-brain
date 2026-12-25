@@ -7,5 +7,6 @@ url: https://github.com/microsoft/ai-agents-for-beginners/blob/main/10-ai-agents
 
 ## Notas
 
+- [[calcular-coste-por-tokens]]
 - [[describir-bien-las-herramientas]]
 - [[trazas-y-spans-de-un-agente]]
