@@ -9,3 +9,4 @@ url: https://github.com/microsoft/ai-agents-for-beginners/blob/main/04-tool-use/
 
 - [[bucle-del-agente]]
 - [[conectar-servicios-con-mcp]]
+- [[describir-bien-las-herramientas]]
