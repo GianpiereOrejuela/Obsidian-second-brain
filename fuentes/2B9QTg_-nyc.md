@@ -7,4 +7,5 @@ url: https://www.youtube.com/watch?v=2B9QTg_-nyc
 
 ## Notas
 
+- [[patron-adapter]]
 - [[repartir-trabajo-entre-subagentes]]
