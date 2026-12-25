@@ -35,6 +35,7 @@
 - [[patron-observer]] (tecnica · patrones-de-diseno, comportamiento): Que un objeto avise de sus cambios a otros y cada uno reaccione a su manera. · Cuándo usar: Cuando un cambio en un sitio, como un pedido o un botón, debe provocar acciones en otros, y la lista de interesados puede variar.
 - [[patron-singleton]] (advertencia · patrones-de-diseno, creacional, inyeccion-de-dependencias): Compartir un recurso único, como la conexión a una base de datos, sin complicar las pruebas ni esconder dependencias. · Cuándo usar: Cuando algo es caro de crear o tiene que compartirse en toda la aplicación.
 - [[patron-strategy]] (tecnica · patrones-de-diseno, comportamiento): Que una misma acción tenga varias formas de hacerse y puedas cambiar de una a otra sin tocar el resto. · Cuándo usar: Cuando un condicional enorme elige entre variantes del mismo algoritmo, o hay que cambiarlas mientras el programa corre.
+- [[solo-lectura-para-sql-de-un-agente]] (tecnica · bases-de-datos, seguridad, agentes, postgresql): Que una consulta escrita por el modelo no pueda borrar ni cambiar tus datos. · Cuándo usar: Cuando una herramienta de tu agente ejecuta SQL que ha escrito el modelo.
 
 ## video-e-imagen
 
