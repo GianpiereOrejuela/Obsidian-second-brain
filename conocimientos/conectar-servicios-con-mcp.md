@@ -20,10 +20,11 @@ fuentes:
 - '[[Bf7hfpItrDk|40:20]]'
 - '[[Bf7hfpItrDk|49:54]]'
 - '[[Bf7hfpItrDk|52:13]]'
+- '[[web-ai-agents-for-beginners-04-tool-use-read-c99d28|§ Tools from an MCP server]]'
 respaldo: oficial
 contrastado: https://code.claude.com/docs/en/mcp-quickstart
-aprobado: 2026-12-23
-revisar: 2027-06-23
+aprobado: 2026-12-24
+revisar: 2027-06-24
 ---
 
 **Idea:** un servidor MCP le da a Claude Code herramientas de otro servicio. Lo añades con un comando y decides en qué proyectos vale.
@@ -44,6 +45,7 @@ revisar: 2027-06-23
 - Usa servidores de proveedores en los que confíes, o escribe el tuyo.
 - Anthropic revisa los conectores de su directorio antes de incluirlos, pero no audita la seguridad de ningún servidor.
 - Mira las estrellas y los comentarios del proyecto (49:54). Es una pista, no una garantía.
+- Lo que el modelo le pregunta viaja hasta ese servidor (§ Tools from an MCP server). No lo uses con datos que no deban salir.
 
 **Errores comunes:**
 - Añadirlo desde otra carpeta: luego no aparece en tu proyecto (37:41).
