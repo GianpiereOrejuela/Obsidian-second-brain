@@ -286,7 +286,7 @@ Va en el mismo sitio y sigue las mismas reglas que la de un video, con otros cam
 | Campo | Valor |
 |---|---|
 | `title` | texto en una línea |
-| `autor` | opcional: quién lo firma, o el sitio |
+| `autor` | opcional: quién lo firma, o el sitio; en un repo de GitHub, [su dueño o nada](#leer-un-documento-o-una-página) |
 | `fecha` | opcional: la del documento |
 | `consultado` | fecha en que se leyó |
 | `url` | solo `web-…`: su dirección `https://` |
@@ -428,6 +428,12 @@ descomprimido y sin declaraciones `DTD`, así que sin entidades externas. Una p�
   `archivo` (solo el nombre, nunca la ruta);
 - `documento.json`, el último: `tipo`, `paginas` o `apartados`, `caracteres`, `huella` del original, el destino decidido con su
   motivo y `terminado`. Sin él, la lectura no terminó.
+
+**El autor de un repo de GitHub.** Ahí el sitio no es quien escribe. Vale para una página HTML de `github.com` (la dirección
+final) sin `<meta name="author">` cuyo título trae `dueño/repo`, los dos primeros tramos de su ruta (sin distinguir
+mayúsculas). En la portada del repo y en `blob`, `tree`, `wiki` y `releases`, `autor` es el dueño, escrito como en el título.
+En las demás (`issues`, `pull`, `discussions`…) escribió otra persona: la ficha va sin `autor`, y «según» nombra el `title`.
+Las otras páginas, de GitHub o de fuera, siguen como arriba.
 
 ## Cómo se aprueba
 

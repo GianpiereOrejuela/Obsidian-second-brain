@@ -65,6 +65,7 @@ class Documento(NamedTuple):
     autor: str = ""
     fecha: str = ""
     paginas: int = 0
+    sitio: str = ""  # el nombre que se da una página: firma por ella solo si no la firma nadie
 
 
 def ilegible(motivo):
@@ -487,7 +488,8 @@ def de_html(pagina):
     fecha = next(filter(None, (fecha_de(metas.get(clave, "")) for clave in
                                ("article:published_time", "datepublished", "date"))), "")
     titulo = linea(recorrido.titulo) or metas.get("og:title", "")
-    return Documento("web", lectura.bloques(), titulo, metas.get("author") or metas.get("og:site_name", ""), fecha)
+    autor, sitio = metas.get("author", ""), metas.get("og:site_name", "")
+    return Documento("web", lectura.bloques(), titulo, autor, fecha, sitio=sitio)
 
 
 # El original
@@ -571,7 +573,7 @@ def nombre_corto(texto, defecto):
 
 def ficha_de(documento, titulo, autor, origen):
     ficha = {"title": extraer.limpiar(documento.titulo) or extraer.limpiar(titulo)}
-    if autor := extraer.limpiar(documento.autor) or autor:
+    if autor := extraer.limpiar(documento.autor) or extraer.limpiar(documento.sitio) or autor:
         ficha["autor"] = autor
     if documento.fecha:
         ficha["fecha"] = documento.fecha
@@ -634,6 +636,15 @@ def decidir(bajada, ficha, texto, anteriores):
     return PUBLICO, "es de un servidor público, sin firma ni clave, y su texto no trae nada de privadas.txt ni claves"
 
 
+def dueno_del_repo(documento, partes):
+    """El dueño, como lo escribe el título, de una página sin firma de un repo de github.com; de otra, None."""
+    tramos = partes.path.strip("/").split("/")
+    if documento.tipo != "web" or documento.autor or partes.hostname != "github.com" or len(tramos) < 2:
+        return None
+    hallado = re.search(re.escape(f"{tramos[0]}/{tramos[1]}"), documento.titulo, re.I)
+    return hallado and hallado[0].split("/")[0]
+
+
 def leer_direccion(url):
     """(id, resumen) de una página o de lo que sirva esa dirección."""
     huella = hashlib.sha256(urldefrag(url).url.encode()).hexdigest()
@@ -650,7 +661,13 @@ def leer_direccion(url):
     fuente = f"web-{nombre}-{huella[:6]}"
     final = extraer.limpiar(urldefrag(bajada.final).url, LARGO_DE_DIRECCION)
     sitio = extraer.limpiar(partes.hostname)
-    ficha = ficha_de(documento, ultimo or sitio, sitio, {"url": final})
+    respaldo = sitio
+    if dueno := dueno_del_repo(documento, partes):
+        # La portada, los archivos, la wiki y las versiones son del dueño; un issue o una discusión, de quien lo escribió.
+        del_dueno = partes.path.strip("/").split("/")[2:3] in ([], ["blob"], ["tree"], ["wiki"], ["releases"])
+        documento = documento._replace(autor=dueno if del_dueno else "", sitio="")
+        respaldo = ""
+    ficha = ficha_de(documento, ultimo or sitio, respaldo, {"url": final})
     anteriores = [ruta.name for ruta in (datos / "destinos").glob(f"web-*-{huella[:6]}")]
     destino, motivo = decidir(bajada, ficha, texto, anteriores)
     huellas = {"huella": hashlib.sha256(bajada.datos).hexdigest(), "direccion": huella}
