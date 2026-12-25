@@ -12,6 +12,7 @@ url: https://www.youtube.com/watch?v=2B9QTg_-nyc
 - [[calcular-coste-por-tokens]]
 - [[describir-bien-las-herramientas]]
 - [[inyeccion-de-dependencias]]
+- [[memoria-de-corto-y-largo-plazo-en-agentes]]
 - [[patron-adapter]]
 - [[repartir-trabajo-entre-subagentes]]
 - [[trazas-y-spans-de-un-agente]]
