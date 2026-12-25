@@ -7,6 +7,7 @@ url: https://www.youtube.com/watch?v=2B9QTg_-nyc
 
 ## Notas
 
+- [[aprobacion-antes-de-ejecutar-herramientas]]
 - [[bucle-del-agente]]
 - [[inyeccion-de-dependencias]]
 - [[patron-adapter]]

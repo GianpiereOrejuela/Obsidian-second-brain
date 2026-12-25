@@ -4,6 +4,7 @@
 
 ## ia
 
+- [[aprobacion-antes-de-ejecutar-herramientas]] (practica · agentes, seguridad, herramientas): Que un agente no pague, borre ni envíe nada sin que lo autorices. · Cuándo usar: Cuando un agente o una automatización puede hacer algo caro, delicado o que no se deshace.
 - [[avisos-y-reglas-con-hooks]] (herramienta · claude-code, anthropic, hooks): Que algo ocurra siempre en un momento dado, como avisarte cuando Claude te espera, sin depender de que se acuerde. · Cuándo usar: Para avisos, dar formato tras cada edición o bloquear cambios en archivos protegidos.
 - [[bucle-del-agente]] (concepto · agentes, herramientas): Entender por qué un agente da varios pasos ante una sola petición, y dónde poner tus controles si programas uno. · Cuándo usar: Cuando programas un agente sin framework, o necesitas depurar uno que no termina o termina antes de tiempo.
 - [[claude-code-en-vs-code-visibilidad]] (herramienta · claude-code, anthropic, vscode): Conversar con Claude Code y, a la vez, ver los archivos y el estado del proyecto. · Cuándo usar: Al desarrollar con Claude Code webs, agentes, automatizaciones u otras aplicaciones.
