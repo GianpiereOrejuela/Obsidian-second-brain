@@ -19,10 +19,11 @@ fuentes:
 - '[[rqOaZf4xMlI|11:37]]'
 - '[[rqOaZf4xMlI|12:27]]'
 - '[[rqOaZf4xMlI|12:50]]'
+- '[[2B9QTg_-nyc|20:32]]'
 respaldo: oficial
 contrastado: https://learn.microsoft.com/en-us/dotnet/core/extensions/dependency-injection
-aprobado: 2026-12-23
-revisar: 2027-06-23
+aprobado: 2026-12-24
+revisar: 2027-06-24
 ---
 
 **Idea:** la clase no crea lo que necesita. Se lo entregan desde fuera (12:27).
@@ -37,6 +38,7 @@ revisar: 2027-06-23
 
 **Qué ganas:**
 - En las pruebas entregas una versión falsa en lugar de la base de datos real.
+- Con un modelo de IA es igual: uno simulado, con las mismas funciones, deja probar tu programa sin pagar cada llamada (20:32).
 - Al leer el constructor ves de qué depende la clase.
 
 **Errores comunes:**
