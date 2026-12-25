@@ -5,6 +5,7 @@
 ## ia
 
 - [[avisos-y-reglas-con-hooks]] (herramienta · claude-code, anthropic, hooks): Que algo ocurra siempre en un momento dado, como avisarte cuando Claude te espera, sin depender de que se acuerde. · Cuándo usar: Para avisos, dar formato tras cada edición o bloquear cambios en archivos protegidos.
+- [[bucle-del-agente]] (concepto · agentes, herramientas): Entender por qué un agente da varios pasos ante una sola petición, y dónde poner tus controles si programas uno. · Cuándo usar: Cuando programas un agente sin framework, o necesitas depurar uno que no termina o termina antes de tiempo.
 - [[claude-code-en-vs-code-visibilidad]] (herramienta · claude-code, anthropic, vscode): Conversar con Claude Code y, a la vez, ver los archivos y el estado del proyecto. · Cuándo usar: Al desarrollar con Claude Code webs, agentes, automatizaciones u otras aplicaciones.
 - [[conectar-servicios-con-mcp]] (herramienta · claude-code, anthropic, mcp): Que el agente lea y cambie datos de tus servicios, como Notion o una base de datos, sin copiarlos tú a mano. · Cuándo usar: Cuando repites a mano, en otro servicio, un trabajo que el agente podría hacer por ti.
 - [[contexto-comun-entre-proyectos]] (herramienta · claude-code, anthropic, contexto): Que Claude Code conozca tus reglas y tus otros proyectos sin explicárselo en cada uno. · Cuándo usar: Cuando tienes varios proyectos en tu equipo y repites en cada uno las mismas explicaciones.
