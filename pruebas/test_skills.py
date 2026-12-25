@@ -296,6 +296,12 @@ class Conocimientos(Skill):
             "contenido",
             "marketing",
             "qué sabe de un tema",
+            "ventas",
+            "anuncios",
+            "código",
+            "imagen o video",
+            "no sabes lo que dicen",
+            "aunque ya sepas la respuesta",
         )
 
     def test_encuentra_la_raiz_del_repo_abierta_desde_otro_proyecto(self):
